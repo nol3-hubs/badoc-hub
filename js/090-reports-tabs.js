@@ -106,22 +106,15 @@
           if(batchSearchExportPending)finishBatchSearchReportError(message);
         },timeoutMs);
       }
-      function batchSearchRowsToTsv(rows){
-        const textRows=(Array.isArray(rows)?rows:[]).map(row=>{
-          const out={};
-          for(const [header,value] of Object.entries(row||{})){
-            const raw=String(value??"");
-            // Excel interprets long digit-only IDs as numbers and displays
-            // them in scientific notation. Formula-wrapped text keeps the
-            // full tracking ID visible when pasted into Excel.
-            out[header]=/^\d{7,}$/.test(raw)&&/(?:tracking|track|awb|shipment|waybill|\btn\b|3pl|third)/i.test(String(header))
-              ?'="'+raw+'"':raw;
-          }
-          return out;
-        });
-        return rowsToTsv(textRows);
+      function batchSearchRowsToTsv(rows,headers){
+        if(!Array.isArray(rows)||!rows.length)return "";
+        const columns=Array.isArray(headers)&&headers.length
+          ?headers.map(value=>String(value??""))
+          :Object.keys(rows[0]||{});
+        if(!columns.length)return "";
+        const tab=String.fromCharCode(9),lineBreak=String.fromCharCode(13,10);
+        return [columns.map(cleanCell).join(tab),...rows.map(row=>columns.map(header=>cleanCell(row&&row[header])).join(tab))].join(lineBreak);
       }
-
       function finishBatchSearchReportError(message){
         clearBatchSearchReportWatchdog();
         batchSearchExportPending=false;
@@ -213,6 +206,7 @@
             const rows=typeof parseCsvText==="function"?parseCsvText(String(data.csvText||"")):[];
             if(!rows.length)throw new Error("SPX returned an empty Batch-Search Results file.");
             window.__badocBatchSearchResultRows=rows;
+            window.__badocBatchSearchResultHeaders=Array.isArray(data.headers)?data.headers.map(value=>String(value??"")):Object.keys(rows[0]||{});
             window.__badocBatchSearchResultMeta={
               selectedDate:String(data.selectedDate||assignmentTaskReportDate()),
               sourceTaskId:String(data.sourceTaskId||""),
@@ -241,7 +235,7 @@
             const copyTarget=button||root.querySelector('[data-report-copy="batch-search-result"]');
             window.__badocOperationModalSetCopy?.("Copy Results",()=>copyText(
               copyTarget,
-              batchSearchRowsToTsv(rows),
+              batchSearchRowsToTsv(rows,window.__badocBatchSearchResultHeaders),
               "Copied "+rows.length.toLocaleString()+" Batch Search result row(s) to the clipboard. Long numeric tracking IDs were kept as text."
             ));
             if(button){
@@ -500,10 +494,10 @@
                 setStatus(button,"The Badoc Hub extension check is unavailable on this page. Refresh Badoc Hub and retry.","error");
                 return;
               }
-              setStatus(button,"Checking Badoc Hub Extension v1.5.34 and preparing the direct SPX export…","info");
+              setStatus(button,"Checking Badoc Hub Extension v1.6.9 and preparing the direct SPX export…","info");
               const bridgeReady=await ensureBridge();
               if(!bridgeReady){
-                setStatus(button,"Badoc Hub Extension v1.5.34 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.","error");
+                setStatus(button,"Badoc Hub Extension v1.6.9 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.","error");
                 return;
               }
               assignmentTaskExportPending=true;
@@ -517,7 +511,7 @@
               if(typeof postBadocSpxMessage!=="function"){
                 finishAssignmentTaskReportError("SPX bridge is not available on this dashboard page.");
               }else{
-                armAssignmentTaskReportWatchdog(15000,"The Assignment Task request was not acknowledged by the extension within 15 seconds. Reload Badoc Hub Extension v1.5.34, refresh Test2, and retry. If this repeats, inspect the extension service worker for errors.");
+                armAssignmentTaskReportWatchdog(15000,"The Assignment Task request was not acknowledged by the extension within 15 seconds. Reload Badoc Hub Extension v1.6.9, refresh Test2, and retry. If this repeats, inspect the extension service worker for errors.");
                 postBadocSpxMessage("BADOC_START_ASSIGNMENT_TASK_EXPORT",{selectedDate:today});
               }
             }
@@ -526,7 +520,7 @@
             const resultMeta=window.__badocBatchSearchResultMeta||{};
             const today=assignmentTaskReportDate();
             if(resultRows.length&&resultMeta.selectedDate===today){
-              await copyText(button,batchSearchRowsToTsv(resultRows),"Copied "+resultRows.length.toLocaleString()+" Batch Search result row(s) to the clipboard. Tracking IDs are preserved as text.");
+              await copyText(button,batchSearchRowsToTsv(resultRows,window.__badocBatchSearchResultHeaders),"Copied "+resultRows.length.toLocaleString()+" Batch Search result row(s) to the clipboard. Tracking IDs are preserved as text.");
             }else if(batchSearchExportPending){
               setStatus(button,"SPX Batch Search is already running. Wait for the export result.","warn");
             }else{
