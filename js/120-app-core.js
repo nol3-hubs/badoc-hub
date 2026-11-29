@@ -3410,6 +3410,11 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     });
 
     firstMileCombinedRows=eligibleOrderGroups.concat(taskOnlyRows);
+    // Monitor the complete Pickup result set, not the search-filtered/visible
+    // rows. Rebuild the baseline after each successful data refresh so only
+    // newly appearing unassigned groups trigger the alarm.
+    firstMileAlertRows=firstMileCombinedRows;
+    window.__badocCheckNewUnassigned?.();
 
     const statusCounts=new Map();
     firstMileCombinedRows.forEach(group=>{
@@ -3572,7 +3577,19 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         return ready;
       }catch(e){setSoundState(false,e.message||"autoplay permission is required");return false;}
     }
-    const orderKey=g=>[String(g.pickupPointId||""),...(g.orders||[]).map(o=>String(fmValue(o,["Order ID","Order No","Order Number","Pickup Order ID","order_id","order_sn","order_number"])||"")).filter(Boolean).sort()].join("|");
+    // Keep each order or standalone task distinct, even when several tasks share
+    // one Pickup Point ID. This key is used only for new-unassigned detection.
+    const orderKey=g=>{
+      const orderIds=(g.orders||[]).map(o=>String(fmValue(o,["Order ID","Order No","Order Number","Pickup Order ID","order_id","order_sn","order_number"])||"").trim()).filter(Boolean).sort();
+      const taskIds=(g.tasks||[]).map(task=>String(fmPickupTaskNumber(task)||"").trim()).filter(Boolean).sort();
+      const identity=orderIds.length?"orders:"+orderIds.join(","):
+        taskIds.length?"tasks:"+taskIds.join(","):
+        "fallback:"+JSON.stringify({
+          orders:(g.orders||[]).map(order=>[fmPickupOrderAssignedTime(order),fmEtaDate(order),fmSellerName(order)]),
+          tasks:(g.tasks||[]).map(task=>[fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"]),fmTaskStatusRaw(task),fmTaskDriverName(task)]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
+        });
+      return [String(g.pickupPointId||""),identity].join("|");
+    };
     function currentUnassigned(){
       return new Set((firstMileAlertRows||[])
         .filter(g=>fmAssignedRiderDisplay(g)==="Unassigned")
