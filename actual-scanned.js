@@ -320,7 +320,7 @@ function render(){
   const townRows=[...townMap.values()].sort((a,b)=>a.town.localeCompare(b.town));
   if(townBody)townBody.innerHTML=townRows.length?townRows.map(t=>
     '<tr><td><strong>'+esc(t.town)+'</strong></td><td>'+esc(t.assigned||"Not assigned")+'</td>'+
-    '<td>'+esc([...t.scanners].sort((a,b)=>a.localeCompare(b)).join(", ")||"No scanner identified")+'</td>'+
+    '<td>'+esc([...t.scanners].sort((a,b)=>a.localeCompare(b)).join(", ")||"No rider attribution")+'</td>'+
     '<td class="num">'+t.count.toLocaleString()+'</td><td class="num">'+t.mismatch.toLocaleString()+'</td></tr>'
   ).join(""):'<tr><td colspan="5" class="actual-scan-empty">No town scan data for the current filters.</td></tr>';
   const selectedKey=window.__actualScannedSelectedRider||"";
