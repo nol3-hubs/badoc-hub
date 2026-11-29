@@ -239,7 +239,11 @@
       if(statusEl)statusEl.textContent="Cloud synced · "+rows.toLocaleString()+" rows · "+new Date(savedAt).toLocaleString("en-PH");
       if(resultEl)resultEl.textContent=rows.toLocaleString()+" rows · Shared across devices · SPX task "+taskId;
       if(downloadEl)downloadEl.disabled=false;
-      try{window.__badocRenderFirstMileCombined?.();}catch(e){}
+      try{
+        window.__badocRenderFirstMileCombined?.();
+        // On other devices, check only after the shared Tasks snapshot is applied.
+        if(kind==="tasks")window.__badocCheckNewUnassigned?.();
+      }catch(e){}
     }catch(e){console.warn("Pickup local cache update:",e)}
   }
   function clearLocalKind(kind){
