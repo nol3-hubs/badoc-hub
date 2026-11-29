@@ -567,7 +567,9 @@
       const previousBlob=await get(P.onholdExports);
       let previousRecord=null;
       if(previousBlob){try{previousRecord=JSON.parse(await previousBlob.text())}catch{previousRecord=null}}
-      const previousLedger=Array.isArray(previousRecord?.assignedRiderLedger)?previousRecord.assignedRiderLedger:[];
+      const previousLedger=Array.isArray(previousRecord?.assignedRiderLedger)
+        ?previousRecord.assignedRiderLedger
+        :(Array.isArray(previousRecord?.rows)?buildAssignedTodayRiderLedger(previousRecord.rows,previousRecord.todayDate||assignedLedgerManilaToday()):[]);
       const incomingLedger=buildAssignedTodayRiderLedger(rows,String(meta?.todayDate||assignedLedgerManilaToday()));
       const assignedRiderLedger=mergeAssignedTodayRiderLedger(previousLedger,incomingLedger);
       const currentState=await state();
@@ -588,7 +590,12 @@
       };
       pendingCloudWrites.add("onholdExports");
       await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
-      await setState({onhold_exists:true,onhold_version:version});
+      let stateError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{await setState({onhold_exists:true,onhold_version:version});stateError=null;break;}
+        catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+      }
+      if(stateError)throw stateError;
       seen.onholdExports=version;
       window.__badocOnholdExportRows=rows;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
@@ -625,7 +632,12 @@
       const currentState=await state();
       const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
       await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
-      await setState({onhold_exists:true,onhold_version:version});
+      let stateError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{await setState({onhold_exists:true,onhold_version:version});stateError=null;break;}
+        catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+      }
+      if(stateError)throw stateError;
       seen.onholdExports=version;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
       await announce("onholdExports","ledger");
