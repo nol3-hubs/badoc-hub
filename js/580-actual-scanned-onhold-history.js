@@ -407,23 +407,53 @@
       });
     } catch (error) {
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
-    } finally {
-      historyReady = true;
-      const sharedRows = [
-        ...(Array.isArray(window.__badocActualScannedOnholdHistoryRows) ? window.__badocActualScannedOnholdHistoryRows : []),
-        ...pendingSharedHistoryRows
-      ];
-      rememberSharedHistoryRows(sharedRows);
-      pendingSharedHistoryRows = [];
-      if (sharedRows.length) await persistRecords(sharedRows, { syncCloud: false });
-      window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
-      setHistoryCloudStatus(
-        "OnHold history: " + (sharedRows.length ? "loaded from shared cloud" : "checking shared cloud") + " · " +
-        historyByKey.size.toLocaleString() + " local/shared events",
-        sharedRows.length ? "synced" : "checking"
-      );
-      window.__badocRenderActualScannedByRiders?.();
     }
+
+    historyReady = true;
+    let cloudResult = null;
+    let cloudError = null;
+    setHistoryCloudStatus("OnHold history: checking shared cloud…", "checking");
+    try {
+      const loadCloud = window.__badocCloudLoadActualScannedOnholdHistory;
+      if (typeof loadCloud !== "function") throw new Error("Shared cloud history loader is unavailable.");
+      cloudResult = await loadCloud();
+    } catch (error) {
+      cloudError = error;
+      console.warn("BADOC shared OnHold history could not be loaded:", error);
+    }
+
+    const sharedRows = [
+      ...(Array.isArray(cloudResult?.rows) ? cloudResult.rows : []),
+      ...(Array.isArray(window.__badocActualScannedOnholdHistoryRows) ? window.__badocActualScannedOnholdHistoryRows : []),
+      ...pendingSharedHistoryRows
+    ];
+    rememberSharedHistoryRows(sharedRows);
+    pendingSharedHistoryRows = [];
+    if (sharedRows.length) await persistRecords(sharedRows, { syncCloud: false });
+    window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
+
+    if (cloudResult?.available) {
+      setHistoryCloudStatus(
+        "OnHold history: loaded from shared cloud · " +
+        Number(cloudResult.count || 0).toLocaleString() + " cloud events · " +
+        historyByKey.size.toLocaleString() + " combined events",
+        "synced"
+      );
+    } else if (cloudResult && cloudResult.available === false) {
+      setHistoryCloudStatus(
+        "OnHold history: cloud checked · no shared events yet · " +
+        historyByKey.size.toLocaleString() + " local events waiting to migrate",
+        "local-pending"
+      );
+    } else {
+      setHistoryCloudStatus(
+        "OnHold history: cloud check failed · " +
+        historyByKey.size.toLocaleString() + " local events kept; will retry on next sync",
+        "error"
+      );
+    }
+    if (cloudError) window.__badocActualScannedOnholdHistoryCloudError = String(cloudError.message || cloudError);
+    window.__badocRenderActualScannedByRiders?.();
   }
   function historiesForTrackingNumber(tn) {
     const tnKey = key(tn);
