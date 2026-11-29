@@ -31,7 +31,8 @@ function addDays(key, amount) {
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 const startedAt = manilaNow();
-const operationalDate = startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1);
+// Manual preflight checks today's data; scheduled recovery after midnight captures yesterday's operations.
+const operationalDate = (!IS_SCHEDULED || startedAt.hour === 23) ? startedAt.date : addDays(startedAt.date, -1);
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
   return (t.date === operationalDate && t.hour === 23) ||
