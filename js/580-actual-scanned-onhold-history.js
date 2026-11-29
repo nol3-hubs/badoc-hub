@@ -146,6 +146,27 @@
       return new Set(Array.isArray(raw) ? raw.map(key).filter(Boolean) : []);
     } catch (_) { return new Set(); }
   }
+  function saveLegacyKeys() {
+    // Keep the legacy TN-only list in sync for older dashboard modules while
+    // preserving the original tracking-number text and avoiding duplicates.
+    try {
+      const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      const saved = new Map();
+      (Array.isArray(raw) ? raw : []).forEach(value => {
+        const tn = String(value || "").trim();
+        const normalized = key(tn);
+        if (normalized && !saved.has(normalized)) saved.set(normalized, tn);
+      });
+      historyByKey.forEach(record => {
+        const tn = String(record?.tn || "").trim();
+        const normalized = key(tn);
+        if (normalized && !saved.has(normalized)) saved.set(normalized, tn);
+      });
+      localStorage.setItem(HISTORY_KEY, JSON.stringify([...saved.values()]));
+    } catch (error) {
+      console.warn("BADOC legacy OnHold history could not be updated:", error);
+    }
+  }
   function dateKeyFromRaw(rawValue, fallback = "") {
     const raw = String(rawValue ?? "").trim();
     if (!raw) return fallback;
