@@ -106,26 +106,6 @@
           if(batchSearchExportPending)finishBatchSearchReportError(message);
         },timeoutMs);
       }
-      function parseBatchSearchCsvMatrix(text){
-        const input=String(text||"").replace(/^\uFEFF/,"");
-        const rows=[];let row=[],cell="",quoted=false;
-        for(let i=0;i<input.length;i++){
-          const ch=input[i],next=input[i+1];
-          if(quoted){
-            if(ch==='"'&&next==='"'){cell+='"';i++;}
-            else if(ch==='"')quoted=false;
-            else cell+=ch;
-          }else if(ch==='"'&&cell.length===0)quoted=true;
-          else if(ch===","){row.push(cell);cell="";}
-          else if(ch==="\r"||ch==="\n"){
-            if(ch==="\r"&&next==="\n")i++;
-            row.push(cell);rows.push(row);row=[];cell="";
-          }else cell+=ch;
-        }
-        if(quoted)throw new Error("SPX Batch Search CSV contains an unclosed quoted cell.");
-        if(cell.length||row.length){row.push(cell);rows.push(row);}
-        return rows;
-      }
       function batchSearchMatrixToTsv(matrix){
         if(!Array.isArray(matrix)||!matrix.length)return "";
         const quote=value=>{
@@ -244,8 +224,10 @@
         if(data.type==="BADOC_SPX_BATCH_SEARCH_CSV"){
           clearBatchSearchReportWatchdog();
           try{
-            const matrix=parseBatchSearchCsvMatrix(String(data.csvText||""));
-            if(matrix.length<2)throw new Error("SPX returned a Batch Search file without both its original header and data rows.");
+            const matrix=Array.isArray(data.sourceMatrix)
+              ?data.sourceMatrix.map(row=>Array.isArray(row)?row.map(value=>String(value??"")):[])
+              :[];
+            if(matrix.length<2)throw new Error("SPX returned a Batch Search result without its original ordered header and data rows.");
             const sourceHeaders=Array.isArray(data.headers)?data.headers.map(value=>String(value??"")):matrix[0].map(value=>String(value??""));
             if(sourceHeaders.length!==matrix[0].length||sourceHeaders.some((value,index)=>value!==String(matrix[0][index]??""))){
               throw new Error("The SPX source header sequence does not match the copied file. No columns were rearranged.");
