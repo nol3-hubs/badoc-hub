@@ -4,12 +4,6 @@ on:
   schedule:
     - cron: '30 15 * * *'  # 23:30 Manila — primary preflight
     - cron: '45 15 * * *'  # 23:45 Manila — backup preflight
-    - cron: '15 16 * * *'  # 00:15 Manila — first catch-up
-    - cron: '15 18 * * *'  # 02:15 Manila — catch-up retry
-    - cron: '15 20 * * *'  # 04:15 Manila — catch-up retry
-    - cron: '15 22 * * *'  # 06:15 Manila — catch-up retry
-    - cron: '15 0 * * *'   # 08:15 Manila — catch-up retry
-    - cron: '15 2 * * *'   # 10:15 Manila — final catch-up retry
   workflow_dispatch:       # Manual runs are preflight-only; they never save or reset.
 
 permissions:
