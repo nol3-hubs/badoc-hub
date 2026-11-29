@@ -3612,16 +3612,42 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         });
       }catch(e){console.warn("Pickup alarm audio:",e);}
     }
+    function isAlarmHours(){
+      const hour=Number(manilaParts().hour);
+      return Number.isFinite(hour)&&hour>=6&&hour<18;
+    }
+    function stopAlarm(message){
+      alarmActive=false;
+      if(alarmTimer)clearInterval(alarmTimer);
+      alarmTimer=null;
+      const ack=document.getElementById("ackFirstMileAlarm");if(ack)ack.hidden=true;
+      const el=statusEl();if(el&&message)el.textContent=message;
+    }
     function beep(){
       if(!alarmEnabled||!alarmActive||!soundEnabled)return;
+      if(!isAlarmHours()){
+        stopAlarm("Pickup alarm hours ended. Alarm is active only from 6:00 AM to 6:00 PM (Philippine time).");
+        return;
+      }
       playAlarmTone();
     }
     function startAlarm(count){
-      if(!alarmEnabled||alarmActive)return;
+      // The first unassigned detection outside this window is recorded as seen,
+      // but it must not start a sound or desktop notification.
+      if(!alarmEnabled||alarmActive||!isAlarmHours())return;
       alarmActive=true;
       const ack=document.getElementById("ackFirstMileAlarm");if(ack)ack.hidden=false;
-      const el=statusEl();if(el)el.textContent=count+" new unassigned pickup group(s) detected — alarm active.";
-      if(soundEnabled){beep();alarmTimer=setInterval(beep,5000);}
+      const el=statusEl();if(el)el.textContent=count+" new unassigned pickup group(s) detected — alarm active (6:00 AM–6:00 PM Manila time).";
+      if(soundEnabled)beep();
+      // Keep this timer running even when sound is muted so the active alarm
+      // is always cleared at 6:00 PM.
+      alarmTimer=setInterval(()=>{
+        if(!isAlarmHours()){
+          stopAlarm("Pickup alarm hours ended. Alarm is active only from 6:00 AM to 6:00 PM (Philippine time).");
+          return;
+        }
+        beep();
+      },5000);
       if(browserNotificationsEnabled&&"Notification" in window&&Notification.permission==="granted"){
         try{new Notification("New Unassigned Pickup Detected!",{body:count+" new unassigned pickup group(s) appeared in Pickup.",tag:"badoc-first-mile-unassigned"});}catch(e){}
       }
@@ -3655,7 +3681,8 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     async function setSoundEnabled(value){
       soundEnabled=!!value;writeBoolPref(SOUND_PREF_KEY,soundEnabled);
       if(!soundEnabled){
-        if(alarmTimer)clearInterval(alarmTimer);alarmTimer=null;
+        // Keep the alarm-hours watchdog alive while muted so it can still stop
+        // an active alarm at 6:00 PM Manila time.
         try{if(audioCtx&&audioCtx.state==="running")await audioCtx.suspend();}catch(e){}
         setSoundState(false,"sound disabled in Settings");
       }else{
