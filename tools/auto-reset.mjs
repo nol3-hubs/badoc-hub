@@ -70,6 +70,8 @@ try {
   await waitForPageCondition(() =>
     typeof window.__badocSharedPullNow === 'function' &&
     typeof window.__badocCaptureDailyHistory === 'function' &&
+    typeof window.__badocPreviewDailyCapture === 'function' &&
+    typeof window.__badocCaptureCfrSummary === 'function' &&
     typeof window.__badocRunDailyReset === 'function' &&
     !!window.BadocCloud,
     60000, 'Badoc Hub automation functions'
@@ -108,21 +110,32 @@ try {
   console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(90000);
-  await waitForPageCondition(() => {
-    const e = window.__badocEodDashboard;
-    return !!(e && Number(e.updatedAt) > 0 && e.date && Object.keys(e).length > 3);
-  }, 60000, 'EOD dashboard data');
   await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
 
+  // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
+  const firstPreview = await page.evaluate(async date => {
+    const preview = await window.__badocPreviewDailyCapture(date);
+    if (!preview || preview.date !== date) throw new Error('Daily History preview returned an invalid date.');
+    return {
+      date: preview.date,
+      totalVolume: Number(preview.totalVolume) || 0,
+      delivered: Number(preview.delivered) || 0,
+      onHold: Number(preview.onHold) || 0,
+      cfr1Total: Number(preview.cfr1Total) || 0,
+      cfr1Scanned: Number(preview.cfr1Scanned) || 0,
+      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0
+    };
+  }, operationalDate);
   const firstStats = await page.evaluate(() => ({
     valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
     misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
     batches: Array.isArray(batches) ? batches.length : 0
   }));
   console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
+  console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
 
   if (!IS_SCHEDULED) {
-    console.log('MANUAL PREFLIGHT ONLY: cloud data and EOD data are available. No snapshot, export, or reset was performed.');
+    console.log('MANUAL PREFLIGHT ONLY: shared-cloud data and Daily History preview are available. No snapshot, export, or reset was performed.');
     process.exit(0);
   }
 
@@ -145,23 +158,29 @@ try {
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(60000);
 
-  const oldEodUpdate = await page.evaluate(() => Number(window.__badocEodDashboard && window.__badocEodDashboard.updatedAt || 0));
-  const eodRefresh = page.locator('#eodRefreshBtn');
-  if (!(await eodRefresh.count())) throw new Error('EOD refresh button is missing; refusing to save an unrefreshed EOD snapshot.');
-  await eodRefresh.click();
-  await waitForPageCondition(previous => {
-    const e = window.__badocEodDashboard;
-    return !!(e && Number(e.updatedAt) > previous && e.date && Object.keys(e).length > 3);
-  }, 30000, 'refreshed EOD dashboard data', oldEodUpdate);
   await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
 
+  // Rebuild the current EOD preview from live dashboard data before saving.
+  const finalPreview = await page.evaluate(async date => {
+    const preview = await window.__badocPreviewDailyCapture(date);
+    if (!preview || preview.date !== date) throw new Error('Final Daily History preview returned an invalid date.');
+    return {
+      date: preview.date,
+      totalVolume: Number(preview.totalVolume) || 0,
+      delivered: Number(preview.delivered) || 0,
+      onHold: Number(preview.onHold) || 0,
+      cfr1Total: Number(preview.cfr1Total) || 0,
+      cfr1Scanned: Number(preview.cfr1Scanned) || 0,
+      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0
+    };
+  }, operationalDate);
   const finalStats = await page.evaluate(() => ({
     valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
     misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
-    cfr1: Number(window.__badocCfr1Details && window.__badocCfr1Details.totalCount || 0),
-    eodUpdatedAt: Number(window.__badocEodDashboard && window.__badocEodDashboard.updatedAt || 0)
+    cfr1: Number(window.__badocCfr1Details && window.__badocCfr1Details.totalCount || 0)
   }));
   console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
+  console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
   if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: final refresh completed outside the midnight reset window.');
 
   console.log('Saving Daily History for ' + operationalDate + '.');
@@ -181,16 +200,8 @@ try {
   }, operationalDate);
   console.log('CFR summary saved: ' + JSON.stringify(cfr));
 
-  const cfr1 = await page.evaluate(async () => {
-    const d = window.__badocCfr1Details || {};
-    const count = (Array.isArray(d.scanned) ? d.scanned.length : 0) + (Array.isArray(d.unscanned) ? d.unscanned.length : 0);
-    if (!count) return { skipped: true, count: 0, reason: 'No CFR1 rows to export.' };
-    if (typeof window.__badocExportCfr1ToSheet !== 'function') throw new Error('CFR1 export function is unavailable.');
-    const result = await window.__badocExportCfr1ToSheet();
-    if (!result || !result.submitted) throw new Error('CFR1 export form was not submitted.');
-    return { submitted: true, count: Number(result.count) || count, confirmation: 'form submission only; remote Google Sheet write is not independently verifiable' };
-  });
-  console.log('CFR1 export: ' + JSON.stringify(cfr1));
+  // CFR1 is included in the verified cloud Daily History and CFR summary.
+  // The current workflow does not require a separate Google Sheets export.
 
   console.log('Captures succeeded. Waiting until 12:00 AM Manila before releasing reset.');
   const captureWaitStarted = Date.now();
