@@ -85,10 +85,16 @@
     }
   }
   async function downloadLedger(){
+    // Recover an interrupted reset only after its fenced lease is absent or
+    // expired. An active reset owner is never bypassed by this recovery.
+    if(typeof window.BadocCloud.recoverCfr1Reset==="function"){
+      await window.BadocCloud.recoverCfr1Reset();
+    }
     const state=await window.BadocCloud.readCfr1LedgerState();
     const generation=Number(state?.resetGeneration||0);
     window.__badocCfr1ResetGeneration=generation;
-    if(state?.resetPending===true)return null;
+    window.__badocCfr1ResetPending=state?.resetPending===true;
+    if(window.__badocCfr1ResetPending)return null;
     if(state?.ledger&&typeof state.ledger==="object")return {...state.ledger,_resetGeneration:generation,_ledgerRevision:Number(state.ledgerRevision||0)};
     // A fresh page can render an empty local ledger before this async cloud
     // read finishes. It is safe to advance only an empty ledger to the current
@@ -125,6 +131,12 @@
       await withLedgerWriteLease(async assertLease=>{
         const cloud=await downloadLedger();
         assertLease();
+        // A reset may still be owned by another live process. Defer this
+        // publish instead of attempting a write that the fence must reject.
+        if(window.__badocCfr1ResetPending===true){
+          console.info("CFR1 publish deferred: shared reset is still in progress; next sync will retry.");
+          return;
+        }
         const generation=Number(window.__badocCfr1ResetGeneration||0);
         const localGeneration=Number(ledger?._resetGeneration??generation);
         if(localGeneration!==generation)throw Error("This device has a pre-reset CFR1 ledger; refresh the parcel data before publishing");
