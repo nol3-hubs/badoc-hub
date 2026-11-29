@@ -1137,8 +1137,10 @@ window.updateOperationProgress=function(){
     const key=exceptionKey(raw);
     const match=detailLookup.get(tnKey(raw))||exceptionById.get(key);
     return match
-      ?{orderId:match.orderId||"",status:(match.status?match.status+" · EXEMPTED":"EXEMPTED"),town:match.town||"",scannedTime:match.scannedTime||"",rider:""}
-      :{orderId:"—",status:"EXEMPTED · parcel record not loaded",town:"—",scannedTime:"",rider:""};
+      ?{orderId:match.orderId||raw||"",status:(match.status?match.status+" · EXEMPTED":"EXEMPTED"),town:match.town||"",scannedTime:match.scannedTime||"",rider:""}
+      // Keep the saved exemption identifier visible even when its parcel row
+      // is not present in the currently loaded Parcel Count/SPX datasets.
+      :{orderId:raw||"—",status:"EXEMPTED · parcel details not loaded",town:"—",scannedTime:"",rider:""};
   });
   const redeliveryCardTotal=postCutoffRedeliverTnKeys.size;
   window.__badocDashboardParcelDetails={
