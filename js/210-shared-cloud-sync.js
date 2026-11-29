@@ -649,16 +649,44 @@
     const deadline=Date.now()+15000;
     while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
     if(!started)throw Error("Shared cloud sync is not ready.");
-    const currentState=await state();
-    const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
-    await remove(P.onholdExports);
-    await setState({onhold_exists:false,onhold_version:version});
-    seen.onholdExports=version;
-    await announce("onholdExports","clear");
-    await badocClearOnholdExportRows();
-    window.__badocActualScannedAssignedLedgerRows=[];
-    try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:0,source:"cloud-clear"}}))}catch{}
-    return true;
+    let sharedWriterLease=false;
+    pendingCloudWrites.add("onholdExports");
+    try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      const blob=await get(P.onholdExports);
+      let record=null;
+      if(blob){try{record=JSON.parse(await blob.text())}catch{record=null}}
+      const preservedLedger=Array.isArray(record?.assignedRiderLedger)
+        ?record.assignedRiderLedger
+        :(Array.isArray(window.__badocActualScannedAssignedLedgerRows)?window.__badocActualScannedAssignedLedgerRows:[]);
+      const currentState=await state();
+      const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
+      // Clear the OnHold Today snapshot without deleting the separate
+      // Assigned Today rider history stored in the same shared cloud record.
+      const payload={
+        schemaVersion:1,recordType:"onhold-today-exports",rows:[],rowCount:0,
+        todayDate:String(record?.todayDate||assignedLedgerManilaToday()),
+        assignedRiderLedger:preservedLedger,assignedRiderLedgerVersion:1,
+        ledgerSavedAt:Number(record?.ledgerSavedAt||Date.now()),
+        savedAt:Date.now(),savedBy:deviceId,onholdRowsClearedAt:Date.now()
+      };
+      await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
+      let stateError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{await setState({onhold_exists:true,onhold_version:version});stateError=null;break}
+        catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+      }
+      if(stateError)throw stateError;
+      seen.onholdExports=version;
+      await announce("onholdExports","clear-rows");
+      await badocClearOnholdExportRows();
+      window.__badocActualScannedAssignedLedgerRows=preservedLedger;
+      try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:preservedLedger.length,source:"cloud-preserved-after-onhold-clear"}}))}catch{}
+      return true;
+    }finally{
+      pendingCloudWrites.delete("onholdExports");
+      if(sharedWriterLease)await releaseSharedFileWriterLease();
+    }
   };
 
   // Expose a safe bridge for non-file imports (e.g. SPX automatic sync) so
