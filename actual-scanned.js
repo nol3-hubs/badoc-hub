@@ -217,19 +217,21 @@ function build(){
     const invalidDriverValue=v=>/^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i.test(String(v||"").trim());
     const driverId=invalidDriverValue(rawDriverId)?"":rawDriverId;
     const sourceName=invalidDriverValue(rawSourceName)?"":rawSourceName;
-    const rider=(driverId&&roster.byId.get(key(driverId)))||
-      (sourceName&&(roster.byName.get(key(sourceName))||roster.byLooseName.get(riderNameLooseKey(sourceName))))||null;
+    const riderById=driverId?roster.byId.get(key(driverId))||null:null;
+    const riderByExactName=sourceName?roster.byName.get(key(sourceName))||null:null;
+    const riderByLooseName=sourceName?roster.byLooseName.get(riderNameLooseKey(sourceName))||null:null;
+    const rider=riderById||riderByExactName||riderByLooseName||null;
+    const matchedRosterRows=[riderById,riderByExactName,riderByLooseName].filter((row,index,all)=>row&&all.indexOf(row)===index);
     const actualId=driverId||String(value(rider,["Driver ID","Rider ID","ID","Driver Code"])||"").trim();
     const actualName=(driverId&&rider?String(value(rider,["Driver Name","Rider Name","Name"])||"").trim():"")||sourceName||String(value(rider,["Driver Name","Rider Name","Name"])||"").trim();
     const hasScanner=!!(actualId||actualName);
     const riderKey=hasScanner?(actualId?"ID:"+key(actualId):"NAME:"+key(actualName)):"";
-    // Assigned Today exports do not consistently include a vehicle field.
-    // Resolve it from the shared Riders Data roster by driver ID/name, then fall
-    // back to any vehicle value on the parcel export.
-    const vehicleCandidates=[entry.vehicle,riderVehicleValue(rider),riderVehicleValue(assignedRow)];
+    // Use a nonblank recognized vehicle from any ID/name match before falling
+    // back to fields on the Assigned Today export.
+    const rosterVehicleRaw=matchedRosterRows.map(riderVehicleValue).find(raw=>vehicle(raw)!=="UNKNOWN")||"";
+    const vehicleCandidates=[entry.vehicle,rosterVehicleRaw,riderVehicleValue(assignedRow)];
     const vehicleType=vehicleCandidates.map(vehicle).find(type=>type!=="UNKNOWN")||"UNKNOWN";
-    const rosterMatched=!!rider;
-    const rosterVehicleRaw=riderVehicleValue(rider);
+    const rosterMatched=matchedRosterRows.length>0;
     const town=String(entry.town||value(assignedRow,["Town Name","Town","Delivery Town","Municipality"])||"").trim();
     const assigned=assignments.get(norm(town))||"";
     const assignedRider=assigned?roster.byName.get(key(assigned)):null;
