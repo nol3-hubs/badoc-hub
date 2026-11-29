@@ -136,7 +136,7 @@
       }
       function batchSearchMatrixToHtml(matrix){
         const escape=value=>String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-        const rows=matrix.map(row=>"<tr>"+(Array.isArray(row)?row:[]).map(value=>"<td style=\"mso-number-format:'\\\\@';white-space:pre-wrap;\">"+escape(value)+"</td>").join("")+"</tr>").join("");
+        const rows=matrix.map(row=>"<tr>"+(Array.isArray(row)?row:[]).map(value=>"<td style=\"mso-number-format:'\\@';white-space:pre-wrap;\">"+escape(value)+"</td>").join("")+"</tr>").join("");
         return "<html><head><meta charset=\"utf-8\"></head><body><table><tbody>"+rows+"</tbody></table></body></html>";
       }
       async function copyBatchSearchMatrix(button,matrix,successMessage){
