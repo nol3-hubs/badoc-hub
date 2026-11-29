@@ -2335,16 +2335,16 @@ async function parseDownloadedBatchSearchFile(file, requestedTns) {
     return /trackingnumber|trackingno|trackingnum|spxtn|slstn|3pltracking|awb|ordernumber|orderid|^status$|orderstatus|parcelstatus/.test(header);
   }));
   if(headerRowIndex<0)throw new Error("SPX downloaded file has no recognizable tracking-number/status header. File: "+String(file.fileName||"unknown"));
-  const headers=rows[headerRowIndex].map(value=>String(value??"").trim());
+
+  // Keep the downloaded header text exactly as SPX supplied it. Do not add,
+  // rename, reorder, or infer any columns for the copied Batch Search result.
+  const headers=rows[headerRowIndex].map(value=>String(value??""));
   const dataRows=rows.slice(headerRowIndex+1);
   const wanted=new Set((requestedTns||[]).map(normalizeBatchSearchTn).filter(Boolean));
   const findHeader=(aliases,pattern)=>{
     const exact=batchHeaderIndex(headers,aliases);
     if(exact>=0)return exact;
-    if(pattern){
-      const matches=headers.findIndex(value=>pattern.test(String(value||"").trim().toLowerCase().replace(/[^a-z0-9]/g,"")));
-      return matches;
-    }
+    if(pattern)return headers.findIndex(value=>pattern.test(String(value||"").trim().toLowerCase().replace(/[^a-z0-9]/g,"")));
     return -1;
   };
   const spxIndex=findHeader(
@@ -2373,11 +2373,12 @@ async function parseDownloadedBatchSearchFile(file, requestedTns) {
   const candidateIndexes=[matchedIndex,spxIndex,slsIndex,thirdIndex].filter((value,index,array)=>value>=0&&array.indexOf(value)===index);
   const inputByKey=new Map((requestedTns||[]).map(value=>[normalizeBatchSearchTn(value),String(value??"").trim()]));
   for(const row of dataRows) {
-    const values=headers.map((_,index)=>String(row[index]??"").trim());
-    // Prefer the named tracking-number columns, but always scan the rest of
-    // the downloaded row as well. SPX can place SPEPH/input aliases in a
-    // column whose header is not one of the known labels; ignoring those cells
-    // left valid Assignment Task TNs with blank result fields.
+    if(row.length>headers.length&&row.slice(headers.length).some(value=>String(value??"")!=="")) {
+      throw new Error("SPX downloaded row contains more cells than its original header row. Refusing to drop extra data.");
+    }
+    // Preserve every cell as downloaded. Trimming is only used for matching,
+    // never for the data copied to the user.
+    const values=headers.map((_,index)=>String(row[index]??""));
     const preferredValues=candidateIndexes.map(index=>values[index]||"");
     const candidateValues=[...preferredValues,...values.filter(value=>value&&!preferredValues.includes(value))];
     const keys=[...new Set(candidateValues.map(normalizeBatchSearchTn).filter(value=>value&&wanted.has(value)))];
@@ -2386,10 +2387,7 @@ async function parseDownloadedBatchSearchFile(file, requestedTns) {
     const explicitlyNotFound=/not[\s_-]*found|no[\s_-]*(?:match|record|result)|unmatched|no data/i.test(resultText);
     const sourceFields={};
     headers.forEach((header,index)=>{sourceFields[header]=values[index]??"";});
-    // Preserve the row and its tracking-number key even when the downloaded
-    // SPX result explicitly marks it Not Found. The final output is based on
-    // Assignment Task rows, not on the number of rows returned by SPX.
-    const record={sourceFields,matchedKeys:keys,explicitlyNotFound};
+    const record={sourceFields,sourceValues:values,matchedKeys:keys,explicitlyNotFound};
     sourceRows.push(record);
     if(explicitlyNotFound)continue;
     for(const key of keys) {
@@ -3060,14 +3058,17 @@ function normalizeBatchSearchTn(value) {
 }
 
 function batchSearchCsv(rows, headers) {
-  const columns=Array.isArray(headers)&&headers.length
-    ?headers
-    :["Input Tracking Number","Matched Tracking Number","SPX TN","SLS TN","Third TN","Status","Search Result","Error"];
+  if(!Array.isArray(headers)||!headers.length) {
+    throw new Error("SPX downloaded result has no header row; refusing to invent Batch Search columns.");
+  }
+  const columns=headers.map(value=>String(value??""));
   const cell=value=>{
     const text=String(value??"");
     return /[",\r\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
   };
-  return [columns,...rows.map(row=>columns.map(header=>row[header]??""))]
+  // Use the downloaded rows as ordered arrays. This retains every source
+  // column, blank cell and original column position without schema rebuilding.
+  return [columns,...rows.map(row=>columns.map((_,index)=>Array.isArray(row)?(row[index]??""):""))]
     .map(row=>row.map(cell).join(",")).join("\r\n");
 }
 async function runBatchSearchExportJob(job) {
