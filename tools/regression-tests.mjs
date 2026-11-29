@@ -142,6 +142,11 @@ test('Actual Scanned OnHold history is merged and synchronized through the share
   assert.equal(merged[0].town,'Badoc');
   assert.equal(merged[0].vehicle,'3WH');
 });
+test('unmatched exemption entries retain the saved identifier in parcel details',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  assert.match(runtime,/:\{orderId:raw\|\|"—",status:"EXEMPTED · parcel details not loaded",town:"—",scannedTime:"",rider:""\}/);
+  assert.match(runtime,/:\{orderId:match\.orderId\|\|raw\|\|""/);
+});
 test('Actual Scanned resolves common vehicle labels and unique first/last-name roster matches',()=>{
   const actual=readFileSync(resolve(root,'actual-scanned.js'),'utf8');
   const start=actual.indexOf('function norm(v)');
