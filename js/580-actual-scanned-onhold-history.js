@@ -344,9 +344,7 @@
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
     } finally {
       historyReady = true;
-      if (document.getElementById("actualScannedByRiders")?.classList.contains("active")) {
-        window.__badocRenderActualScannedByRiders?.();
-      }
+      window.__badocRenderActualScannedByRiders?.();
     }
   }
   function historiesForTrackingNumber(tn) {
@@ -756,9 +754,7 @@
   }, true);
   window.addEventListener("badoc:parcel-data-updated", captureCurrentState);
   window.addEventListener("badoc:assigned-today-ledger-updated", function () {
-    if (document.getElementById("actualScannedByRiders")?.classList.contains("active")) {
-      window.__badocRenderActualScannedByRiders?.();
-    }
+    window.__badocRenderActualScannedByRiders?.();
   });
 
   baseRender = window.__badocRenderActualScannedByRiders || null;
