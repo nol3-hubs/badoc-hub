@@ -150,7 +150,11 @@
     match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
     if (match) {
       let year = Number(match[3]); if (year < 100) year += 2000;
-      return String(year) + "-" + String(Number(match[1])).padStart(2, "0") + "-" + String(Number(match[2])).padStart(2, "0");
+      const first = Number(match[1]), second = Number(match[2]);
+      const month = first > 12 ? second : first, day = first > 12 ? first : second;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return String(year) + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+      }
     }
     const parsed = parseManilaStamp(raw);
     return parsed?.dateKey || fallback;
