@@ -5776,6 +5776,7 @@ window.addEventListener("message",async event=>{
           returnRowCount:returned
         });
         const savedCount=Number(cloudResult?.rowCount??merged.length);
+        const mappingCount=Number(cloudResult?.ledgerCount??savedCount);
         const liveOnholdRows=badocGetOnholdRows(typeof getParcelCountRows==="function"?getParcelCountRows():[],false);
         window.__badocOnholdTnKeys=new Set(liveOnholdRows.map(r=>badocOnholdKey(spxTN(r))).filter(Boolean));
         if(btn){btn.disabled=false;btn.dataset.busy="0";}
@@ -5783,9 +5784,9 @@ window.addEventListener("message",async event=>{
         try{window.updateOperationProgress?.()}catch(e){}
         try{if(typeof renderRecords==="function")renderRecords()}catch(e){}
         const excludedRows=Number(data.excludedForward||0)+Number(data.excludedReturn||0);
-        const msg=`Saved ${savedCount.toLocaleString()} unique SPX tracking records to shared cloud and local IndexedDB. Processed ${forward.toLocaleString()} Forward rows and ${returned.toLocaleString()} Return rows for ${data.todayDate||"today"}. Filters: Current Station Badoc Hub; Assigned Time today; no Created Date restriction; Delivering and Delivered excluded from On-Hold; every other non-empty status, including LMHub_Received, counts as On-Hold only when Pick Up Time is today before 3:00 PM Manila time; duplicate SPX TNs replaced by the newest export.`;
+        const msg=`Saved ${savedCount.toLocaleString()} unique Planning Board Assigned Today parcel(s) to shared cloud. The shared rider ledger now contains ${mappingCount.toLocaleString()} dated tracking-number mappings. Processed ${forward.toLocaleString()} Forward rows and ${returned.toLocaleString()} Return rows for ${data.todayDate||"today"}. Filters: Current Station Badoc Hub; Assigned Time today; no Created Date restriction. Local IndexedDB remains a backup; the cloud copy is available to other devices.`;
         if(status){status.textContent=msg;status.classList.remove("is-working","is-error");status.classList.add("is-success");}
-        window.__badocOperationModalFinish?.("Assigned Today Complete",msg,[["Forward rows",forward.toLocaleString()],["Return rows",returned.toLocaleString()],["Saved unique records",savedCount.toLocaleString()],["Excluded rows",excludedRows.toLocaleString()]],"success");
+        window.__badocOperationModalFinish?.("Assigned Today Complete",msg,[["Forward rows",forward.toLocaleString()],["Return rows",returned.toLocaleString()],["Saved Assigned Today parcels",savedCount.toLocaleString()],["Cloud rider mappings",mappingCount.toLocaleString()],["Excluded rows",excludedRows.toLocaleString()]],"success");
       }catch(error){
         if(btn){btn.disabled=false;btn.dataset.busy="0";}
         const message="SPX exports completed, but Assigned Today did not sync to the shared cloud. A local recovery copy may be available on this device. "+String(error?.message||error);
