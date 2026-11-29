@@ -9,8 +9,10 @@
   const bucket="exported-files";
   const TABLE="badoc_shared_state";
   const P={upload:"current/uploaded.csv",linehaul:"current/linehaul.csv",linehaulArrivalFlags:"current/linehaul-arrival-flags.json",volumeSnapshot:"current/daily-volume-snapshot.json",onholdExports:"current/onhold-today-exports.json",settings:"current/town-settings.json",riders:"current/riders-data.json",layout:"current/town-layout.json",riderSelections:"current/rider-selections.json",notes:"current/town-group-notes.json"};
-  let client=null,channel=null,pollTimer=null,pulling=false,started=false;
-  const queuedPullKinds=new Set();
+  let client=null,channel=null,pollTimer=null,started=false;
+  // Serialize cloud pulls. Every caller receives a promise for its own pull,
+  // instead of returning early when another device event is already syncing.
+  let pullQueue=Promise.resolve();
   const pendingCloudWrites=new Set();
   // Local uploads remain protected from cloud pulls until the authoritative
   // DB state confirms them. This prevents a temporary DB/sync failure from
@@ -597,12 +599,10 @@
   }
 
   let seen={upload:0,linehaul:0,volumeSnapshot:-1,onholdExports:-1,settings:-1,layout:0,notes:0};
-  async function pull(kind){
-    if(pulling){ if(kind)queuedPullKinds.add(kind); else queuedPullKinds.add("__all__"); return; }
-    pulling=true;
+  async function pullOnce(kind){
     try{
       const s=await state();
-      if(!s){window.__badocVolumeSnapshotCloudReady=true;status("Shared state not set");return}
+      if(!s){window.__badocVolumeSnapshotCloudReady=true;status("Shared state not set");throw Error("Shared cloud state is not initialized.");}
       if(kind==="upload"){
         if(!window.__badocSyncAllInProgress&&!pendingCloudWrites.has("upload")&&!uploadLocalDirty){
           if(!s.upload_exists)await clearLocalUpload();else await applyUpload();
@@ -691,8 +691,17 @@
       window.__badocVolumeSnapshotCloudReady=true;
       status("All devices synced");
       if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
-    }catch(e){console.warn("Shared pull:",e);status("Sync retrying…")}
-    finally{pulling=false}
+    }catch(e){
+      console.warn("Shared pull:",e);
+      status("Sync retrying…");
+      throw e;
+    }
+  }
+
+  function pull(kind){
+    const run=pullQueue.catch(()=>{}).then(()=>pullOnce(kind));
+    pullQueue=run;
+    return run;
   }
 
   window.__badocCloudLoadActualScannedOnholdHistory=async function(){
