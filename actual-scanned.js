@@ -93,27 +93,68 @@ function build(){
   const source=typeof getParcelCountRows==="function"?getParcelCountRows():(typeof current!=="undefined"&&Array.isArray(current?.rows)?current.rows:[]);
   const sourceRows=Array.isArray(source)?source:[];
   const roster=rosterIndexes(),assignments=assignmentMap(roster);
-  // Start with the shared Dashboard / Planning Board OnHold population so
-  // its 3 PM cutoff and export precedence stay aligned. Explicit current SPX
-  // OnHold statuses are added below for this rider-attribution view.
+  const tnKeyOf=row=>key(trackingNumber(row));
+  const currentByTn=new Map();
+  sourceRows.forEach(row=>{
+    const tnKey=tnKeyOf(row);
+    if(tnKey&&!currentByTn.has(tnKey))currentByTn.set(tnKey,row);
+  });
+
+  // The only eligible population is the Planning Board Assigned Today export
+  // captured in the shared cloud ledger. Raw cloud export rows are a migration
+  // fallback for a cloud snapshot created before the ledger field existed.
+  const ledgerRows=Array.isArray(window.__badocActualScannedAssignedLedgerRows)
+    ?window.__badocActualScannedAssignedLedgerRows:[];
+  const exportRows=Array.isArray(window.__badocOnholdExportRows)?window.__badocOnholdExportRows:[];
+  const today=manilaTodayKey();
+  const assignedRows=ledgerRows.length?ledgerRows:exportRows.map(row=>{
+    const tn=trackingNumber(row);
+    if(!tn)return null;
+    const assignedTime=value(row,["Assigned Time","Assigned DateTime","Assign Time","Assignment Time","Assigned At","Assigned Date","Pick Up Time","Pickup Time","Pick Up DateTime","Pickup DateTime"]);
+    let assignedDate=today;
+    if(assignedTime){
+      const match=assignedTime.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if(match)assignedDate=match[1]+"-"+String(Number(match[2])).padStart(2,"0")+"-"+String(Number(match[3])).padStart(2,"0");
+      else {
+        const parsed=new Date(assignedTime);
+        if(!Number.isNaN(parsed.getTime()))assignedDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(parsed);
+      }
+    }
+    const rawId=value(row,["Driver ID","Rider ID","Delivery Driver ID","Delivery Rider ID","Last Mile Driver ID","LM Driver ID","Courier ID"]);
+    const rawName=value(row,["Driver Name","Rider Name","Delivery Driver Name","Delivery Rider Name","Last Mile Driver Name","LM Driver Name","Courier Name","Driver","Rider"]);
+    return {dateKey:assignedDate,trackingNumber:tn,trackingKey:key(tn),riderId:rawId,riderName:rawName,
+      town:value(row,["Town Name","Town","Delivery Town","Municipality"]),
+      vehicle:value(row,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type"]),
+      orderId:value(row,["Order ID","Shopee Order SN","Order SN","Order Number"]),
+      status:value(row,["Parcel Status To","Status To","Status","Parcel Status","Delivery Status","Current Status"]),
+      source:"Planning Board Assigned Today"};
+  }).filter(Boolean);
+  const eligibleByKey=new Map();
+  assignedRows.forEach(entry=>{
+    const tn=String(entry?.trackingNumber||"").trim();
+    const tnKey=String(entry?.trackingKey||key(tn)).trim();
+    const dateKey=String(entry?.dateKey||today).trim();
+    if(!tn||!tnKey||!dateKey)return;
+    const composite=dateKey+"|"+tnKey;
+    if(!eligibleByKey.has(composite))eligibleByKey.set(composite,entry);
+  });
+
+  // Reuse the Planning Board OnHold classifier with the same assigned-day
+  // export rows plus current Parcel Count rows, but do not expand eligibility.
+  const assignedRawRows=ledgerRows.length?[]:exportRows;
   const sharedOnholdRows=typeof window.__badocGetOnholdRows==="function"
-    ?window.__badocGetOnholdRows(sourceRows,false):[];
+    ?window.__badocGetOnholdRows([...sourceRows,...assignedRawRows],false):[];
   const onholdRowsByTn=new Map();
   (Array.isArray(sharedOnholdRows)?sharedOnholdRows:[]).forEach(row=>{
-    const tn=trackingNumber(row);
-    const tnKey=key(tn);
+    const tnKey=tnKeyOf(row);
     if(tnKey&&!onholdRowsByTn.has(tnKey))onholdRowsByTn.set(tnKey,row);
   });
-  // Actual Scanned must also recognize a parcel whose current SPX status is
-  // explicitly OnHold. The shared Planning Board classifier additionally
-  // requires Pick Up Time today before 3 PM; that remains unchanged there.
-  // This page uses the explicit current status as current-OnHold evidence.
   const onholdStatusAliases=[
     "Parcel Status To","Status To","TO Status","To Status","Status To (Current)",
     "Status","Parcel Status","Delivery Status","Current Status"
   ];
   sourceRows.forEach(row=>{
-    const tnKey=key(trackingNumber(row));
+    const tnKey=tnKeyOf(row);
     if(!tnKey)return;
     const currentStatus=norm(value(row,onholdStatusAliases))
       .replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
@@ -121,51 +162,60 @@ function build(){
       onholdRowsByTn.set(tnKey,row);
     }
   });
-  const seen=new Set(),records=[];
-  sourceRows.forEach(row=>{
-    const tn=trackingNumber(row);
-    const tnKey=key(tn);if(!tnKey||seen.has(tnKey))return;seen.add(tnKey);
-    // Deliberately exclude "Assigned Rider" fields: they describe the plan, not who scanned the parcel.
-    const rawDriverId=value(row,["Driver ID","Rider ID","Delivery Driver ID","Delivery Rider ID","Last Mile Driver ID","LM Driver ID","Scan Driver ID","Actual Driver ID","Courier ID"]);
-    // SPX uses 0 / blank-like values as an unassigned driver placeholder.
-    // Never turn that placeholder into a real "Driver 0" rider.
+
+  const records=[];
+  eligibleByKey.forEach(entry=>{
+    const tn=String(entry.trackingNumber||"").trim();
+    const tnKey=String(entry.trackingKey||key(tn));
+    const currentRow=currentByTn.get(tnKey)||null;
+    const exportRow=assignedRawRows.find(row=>tnKeyOf(row)===tnKey)||null;
+    const assignedRow=exportRow||entry;
+    // Current Parcel Count supplies the live status. Rider identity, date and
+    // assigned-parcel eligibility come only from Planning Board Assigned Today.
+    const row={...(assignedRow||{}),...(currentRow||{}),
+      "SPX TN":tn,
+      "Driver ID":String(entry.riderId||""),
+      "Driver Name":String(entry.riderName||"")};
+    const rawDriverId=String(entry.riderId||"").trim();
+    const rawSourceName=String(entry.riderName||"").trim();
     const invalidDriverValue=v=>/^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i.test(String(v||"").trim());
     const driverId=invalidDriverValue(rawDriverId)?"":rawDriverId;
-    const rawSourceName=value(row,["Driver Name","Rider Name","Delivery Driver Name","Delivery Rider Name","Last Mile Driver Name","LM Driver Name","Scan Driver Name","Actual Driver Name","Courier Name","Driver","Rider"]);
     const sourceName=invalidDriverValue(rawSourceName)?"":rawSourceName;
     const rider=(driverId&&roster.byId.get(key(driverId)))||(sourceName&&roster.byName.get(key(sourceName)))||null;
     const actualId=driverId||String(rider?.["Driver ID"]||"").trim();
     const actualName=(driverId&&rider?String(rider["Driver Name"]||"").trim():"")||sourceName||String(rider?.["Driver Name"]||"").trim();
     const hasScanner=!!(actualId||actualName);
     const riderKey=hasScanner?(actualId?"ID:"+key(actualId):"NAME:"+key(actualName)):"";
-    const vehicleType=vehicle(rider?.["Vehicle Type"]||value(row,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type"]));
-    const town=value(row,["Town Name","Town","Delivery Town","Municipality"]);
+    const vehicleType=vehicle(entry.vehicle||rider?.["Vehicle Type"]||value(assignedRow,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type"]));
+    const town=String(entry.town||value(assignedRow,["Town Name","Town","Delivery Town","Municipality"])||"").trim();
     const assigned=assignments.get(norm(town))||"";
     const assignedRider=assigned?roster.byName.get(key(assigned)):null;
     let comparison="No planned rider";
-    if(!hasScanner)comparison="No scanner";
+    if(!hasScanner)comparison="No assigned rider";
     else if(assigned){
       const assignedId=String(assignedRider?.["Driver ID"]||"").trim();
       comparison=actualId&&assignedId?(key(actualId)===key(assignedId)?"Match":"Mismatch"):(key(actualName)===key(assigned)?"Match":"Mismatch");
     }
-    const status=value(row,["Parcel Status To","Status To","TO Status","To Status","Status To (Current)","Status","Parcel Status","Delivery Status","Current Status"])||"Unknown";
+    const status=value(currentRow||assignedRow,onholdStatusAliases)||String(entry.status||"Unknown");
     const statusNorm=norm(status).replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
-    // OnHold alone comes from the canonical Dashboard / Planning Board classifier.
     const onhold=onholdRowsByTn.has(tnKey);
     const displayStatus=onhold?"OnHold":status;
     const activityStatusKey=onhold?"ONHOLD":key(status);
     const delivered=!onhold&&statusNorm==="DELIVERED";
     const delivering=!onhold&&statusNorm==="DELIVERING";
     records.push({
-      row:row,tn:tn,orderId:value(row,["Order ID","Shopee Order SN","Order SN","Order Number"]),
+      row:row,tn:tn,orderId:String(entry.orderId||value(currentRow||assignedRow,["Order ID","Shopee Order SN","Order SN","Order Number"])||""),
       town:town,townKey:norm(town),actualId:actualId,actualName:actualName||(actualId?"Driver "+actualId:"Unidentified"),
       riderKey:riderKey,hasScanner:hasScanner,vehicle:vehicleType,assigned:assigned,
       comparison:comparison,status:displayStatus,onhold:onhold,delivered:delivered,
-      delivering:delivering,area:String(row?._area||"").trim().toUpperCase(),
-      date:activityDate(onhold?(onholdRowsByTn.get(tnKey)||row):row,activityStatusKey)
+      delivering:delivering,area:String((currentRow||assignedRow)?._area||"").trim().toUpperCase(),
+      date:String(entry.dateKey||today),assignmentDate:String(entry.dateKey||today),
+      assignmentRecovered:!!hasScanner,assignmentAttribution:"Planning Board Assigned Today",
+      attributionSource:"Planning Board Assigned Today cloud ledger",
+      assignmentTaskNumber:""
     });
   });
-  return {records:records,sourceCount:Array.isArray(source)?source.length:0};
+  return {records:records,sourceCount:eligibleByKey.size};
 }
 function setNumber(id,n){const el=byId(id);if(el)el.textContent=Number(n||0).toLocaleString()}
 function optionList(values,selected,label){
@@ -296,6 +346,7 @@ window.__badocRenderActualScannedByRiders=render;
 // Parcel Count rows and actual scanner attribution as the Actual Scanned page.
 window.__badocGetActualScannedByRidersData=function(){return build()};
 window.addEventListener("badoc:parcel-data-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
+window.addEventListener("badoc:assigned-today-ledger-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
 document.addEventListener("input",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("change",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("click",function(e){
