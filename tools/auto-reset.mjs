@@ -35,17 +35,16 @@ const startedAt = manilaNow();
 const operationalDate = (!IS_SCHEDULED || startedAt.hour === 23) ? startedAt.date : addDays(startedAt.date, -1);
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
-  // GitHub Actions schedules can be delayed for hours. Permit a guarded
-  // catch-up on the reset date until noon Manila, using the previous day's
-  // still-uncleared shared data. The cloud marker prevents duplicate resets.
-  return (t.date === operationalDate && t.hour === 23) ||
-    (t.date === resetDate && t.hour < 12);
+  // Strict midnight-only policy: the scheduled job must begin on the
+  // operational date between 11:00 PM and 11:59 PM Manila. It may wait
+  // across midnight, but it must never perform a late morning catch-up.
+  return t.date === operationalDate && t.hour === 23;
 }
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
   throw new Error(
     'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
-    'Allowed: 11:00 PM on the operational date through 11:59 AM on the reset date. ' +
+    'Allowed: 11:00 PM–11:59 PM on the operational date only; reset execution is at 12:00 AM Manila. ' +
     'Nothing was changed; this run must be investigated rather than reported as success.'
   );
 }
