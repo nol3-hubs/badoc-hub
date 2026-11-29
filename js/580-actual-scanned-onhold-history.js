@@ -1,10 +1,9 @@
 /*
  * BADOC Hub — Actual Scanned by Riders: persistent OnHold history overlay
- * Version: 1.1.0
+ * Version: 2.0.0
  * Load this AFTER actual-scanned.js.
- * This file does not replace the live/current OnHold classifier. It adds an
- * independent Ever OnHold history so a status transition does not erase the
- * rider's historical OnHold count.
+ * This module preserves Ever OnHold history and a per-date Assignment Task
+ * ledger so later status exports can recover rider attribution by tracking number.
  */
 (function () {
   "use strict";
@@ -795,7 +794,7 @@
       const historical = findHistory(record.tn, record.row, record.date);
       const resolved = resolveOnholdAttribution({
         tn: record.tn, row: record.row, event: historical, date: record.date,
-        actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner
+        actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner && !record.assignmentRecovered
       });
       const id = resolved.riderId;
       const name = resolved.riderName || "Unattributed OnHold";
@@ -901,7 +900,7 @@
       const onholdEvent = record.currentOnhold ? findHistory(record.tn, record.row, record.date) : null;
       const resolved = record.currentOnhold ? resolveOnholdAttribution({
         tn: record.tn, row: record.row, event: onholdEvent, date: record.date,
-        actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner
+        actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner && !record.assignmentRecovered
       }) : null;
       const onholdRiderId = resolved?.riderId || "";
       const onholdRiderName = resolved?.riderName || "";
