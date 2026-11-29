@@ -29,6 +29,7 @@
   let writeChain = Promise.resolve();
   let cloudWriteChain = Promise.resolve();
   let pendingSharedHistoryRows = [];
+  const sharedHistoryByKey = new Map();
   let renderQueued = false;
   let lastRenderManilaDayKey = "";
   let baseRender = null;
@@ -376,8 +377,14 @@
     }
     return captureRows(all);
   }
+  function rememberSharedHistoryRows(rows) {
+    (Array.isArray(rows) ? rows : []).forEach(row => {
+      if (row?.key && row?.tn) sharedHistoryByKey.set(row.key, row);
+    });
+  }
   async function mergeSharedHistoryRows(rows) {
     if (!Array.isArray(rows) || !rows.length) return;
+    rememberSharedHistoryRows(rows);
     if (!historyReady) {
       pendingSharedHistoryRows = [...pendingSharedHistoryRows, ...rows];
       return;
@@ -406,6 +413,7 @@
         ...(Array.isArray(window.__badocActualScannedOnholdHistoryRows) ? window.__badocActualScannedOnholdHistoryRows : []),
         ...pendingSharedHistoryRows
       ];
+      rememberSharedHistoryRows(sharedRows);
       pendingSharedHistoryRows = [];
       if (sharedRows.length) await persistRecords(sharedRows, { syncCloud: false });
       window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
@@ -850,11 +858,8 @@
     // Migrate history captured by older builds from this device into the shared
     // cloud ledger. The cloud writer merges by date + TN, so this is idempotent.
     const localRows = [...historyByKey.values()];
-    const sharedRows = Array.isArray(window.__badocActualScannedOnholdHistoryRows)
-      ? window.__badocActualScannedOnholdHistoryRows : [];
-    const sharedKeys = new Map(sharedRows.map(row => [row.key, row]));
     const pendingRows = localRows.filter(row => {
-      const shared = sharedKeys.get(row.key);
+      const shared = sharedHistoryByKey.get(row.key);
       return !shared || ["riderId","riderName","atNumber","town","vehicle","area","orderId"]
         .some(field => String(row[field] || "") && !String(shared[field] || ""));
     });
