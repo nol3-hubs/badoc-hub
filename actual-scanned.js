@@ -57,10 +57,11 @@ function riderVehicleValue(row){
   return recognized||value(row,VEHICLE_FIELD_ALIASES);
 }
 function riderNameLooseKey(name){
-  const raw=String(name??"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toUpperCase();
+  const raw=String(name??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
   const suffixes=new Set(["JR","SR","II","III","IV","V"]);
-  return raw.replace(/[^A-Z0-9]+/g," ").trim().split(/\\s+/)
-    .filter(token=>token.length>1&&!suffixes.has(token)).join("");
+  const tokens=raw.replace(/[^A-Z0-9]+/g," ").trim().split(/\s+/)
+    .filter(token=>token.length>1&&!suffixes.has(token));
+  return tokens.length>=2?tokens[0]+tokens[tokens.length-1]:tokens.join("");
 }
 function activityDate(row,status){
   const names=[];
@@ -404,7 +405,7 @@ window.__badocGetActualScannedByRidersData=function(){return build()};
 window.addEventListener("badoc:parcel-data-updated",render);
 window.addEventListener("badoc:assigned-today-ledger-updated",function(){
   render();
-  if(window.__badocRidersDataCloudLoaded!==true&&typeof window.__badocReloadSharedRidersData==="function"){
+  if(window.__badocRidersDataCloudFound!==true&&typeof window.__badocReloadSharedRidersData==="function"){
     window.__badocReloadSharedRidersData().then(()=>render()).catch(error=>console.warn("Riders Data cloud refresh:",error));
   }
 });
