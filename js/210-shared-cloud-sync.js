@@ -363,6 +363,34 @@
     if(typeof render==="function")render();
     if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
   }
+  async function applyRidersData(){
+    const rb=await get(P.riders);
+    let loaded=false;
+    if(rb){
+      const rr=JSON.parse(await rb.text());
+      if(Array.isArray(rr)&&typeof ridersData!=="undefined"){
+        ridersData=rr;
+        loaded=true;
+        if(typeof initRidersData==="function")initRidersData();
+        if(typeof renderRiders==="function")renderRiders();
+      }
+    }
+    window.__badocRidersDataCloudLoaded=true;
+    window.__badocRidersDataCloudFound=loaded;
+    window.__badocRidersDataCloudCount=Array.isArray(ridersData)?ridersData.length:0;
+    try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{
+      count:window.__badocRidersDataCloudCount,found:loaded,source:"shared-cloud-refresh"
+    }}))}catch{}
+    return window.__badocRidersDataCloudCount;
+  }
+  window.__badocReloadSharedRidersData=async function(){
+    try{return await applyRidersData()}
+    catch(error){
+      window.__badocRidersDataCloudLoaded=false;
+      console.warn("Shared Riders Data refresh failed:",error);
+      throw error;
+    }
+  };
   async function applySettings(){
     const b=await get(P.settings);
     if(b){
@@ -375,19 +403,9 @@
         if(requiredTownsAdded&&typeof saveTownSettings==="function")saveTownSettings();
       }catch(e){console.warn("Settings parse:",e)}
     }
-    // Riders Data is stored separately from town settings.
-    try{
-      const rb=await get(P.riders);
-      if(rb){
-        const rr=JSON.parse(await rb.text());
-        if(Array.isArray(rr)&&typeof ridersData!=="undefined"){
-          ridersData=rr;
-          if(typeof initRidersData==="function")initRidersData();
-          if(typeof renderRiders==="function")renderRiders();
-          try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:ridersData.length,source:"shared-cloud"}}))}catch{}
-        }
-      }
-    }catch(e){console.warn("Riders data parse:",e)}
+    // Riders Data is stored separately from town settings and is fetched on
+    // first load even when the settings version is zero or unchanged.
+    try{await applyRidersData()}catch(e){console.warn("Riders data parse:",e)}
     if(typeof render==="function")render();
   }
   async function applyLayout(cloudVersion=0){
@@ -522,7 +540,7 @@
         }
       }else if(kind==="settings"){
         if(!pendingCloudWrites.has("settings")){
-          if(Number(s.settings_version||0)>seen.settings)await applySettings();
+          if(Number(s.settings_version||0)>seen.settings||window.__badocRidersDataCloudLoaded!==true)await applySettings();
           seen.settings=Number(s.settings_version||0);
         }
       }else if(kind==="layout"){
@@ -564,7 +582,7 @@
             }
           }
         }
-        if(!pendingCloudWrites.has("settings")&&Number(s.settings_version||0)>seen.settings)await applySettings();
+        if(!pendingCloudWrites.has("settings")&&(Number(s.settings_version||0)>seen.settings||window.__badocRidersDataCloudLoaded!==true))await applySettings();
         if(!pendingCloudWrites.has("settings"))seen.settings=Number(s.settings_version||0);
         if(Number(s.layout_version||0)>seen.layout)await applyLayout(Number(s.layout_version||0));
         if(Number(s.notes_version||0)>seen.notes){
@@ -590,6 +608,25 @@
     }catch(e){console.warn("Shared pull:",e);status("Sync retrying…")}
     finally{pulling=false}
   }
+
+  window.__badocCloudLoadActualScannedOnholdHistory=async function(){
+    const deadline=Date.now()+20000;
+    while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    if(!started)throw Error("Shared cloud sync is not ready.");
+    const blob=await get(P.onholdExports);
+    if(!blob){
+      const rows=[];
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,rows);
+      return {available:false,rows:[],count:0,checkedAt:Date.now()};
+    }
+    const record=JSON.parse(await blob.text());
+    if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports")
+      throw Error("Shared Assigned Today cloud record has an invalid format.");
+    const rows=Array.isArray(record.onholdHistory)?record.onholdHistory:[];
+    const merged=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,rows);
+    window.__badocActualScannedOnholdHistoryRows=merged;
+    return {available:true,rows,count:rows.length,mergedCount:merged.length,savedAt:Number(record.onholdHistorySavedAt||0),checkedAt:Date.now()};
+  };
 
   // Publish the Planning Board Assigned Today export and its compact rider/TN
   // ledger in one shared cloud file. The ledger is append/merge-by-date+TN,
