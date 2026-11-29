@@ -19,31 +19,32 @@ vm.runInContext(extract('function parseCSV(text){','\nwindow.__badocParseCSV=par
 vm.runInContext(extract('function badocPickupTimeValue(row){','\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;'),sandbox);
 vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBatches(){'),sandbox);
 
-test('Batch Search copies original SPX cell positions and download bytes',()=>{
+test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
   assert.ok(extension.includes('const outputRows=downloadedRecords.map(record=>record.sourceValues)'));
-  assert.ok(extension.includes('csvText:batchSearchCsv(outputRows,sourceHeaders)'));
+  assert.ok(extension.includes('sourceMatrix:[sourceHeaders,...outputRows]'));
   assert.ok(extension.includes('headers:sourceHeaders'));
   assert.ok(extension.includes('function batchSearchFilePayload('));
   assert.ok(extension.includes('async function downloadBatchSearchFile('));
+  assert.ok(!extension.includes('csvText:batchSearchCsv(outputRows,sourceHeaders)'));
   assert.ok(!extension.includes('const inputHeader'));
   assert.ok(!extension.includes('row[resultHeader]=result'));
-  assert.ok(reports.includes('parseBatchSearchCsvMatrix'));
+  assert.ok(reports.includes('Array.isArray(data.sourceMatrix)'));
   assert.ok(reports.includes('window.__badocBatchSearchResultMatrix'));
   assert.ok(reports.includes('copyBatchSearchMatrix'));
-  assert.ok(!reports.includes('batchSearchRowsToTsv'));
+  assert.ok(!reports.includes('parseBatchSearchCsvMatrix'));
 });
 
-test('Batch Search matrix parser preserves duplicate, blank and ordered source headers',()=>{
+test('Batch Search clipboard matrix retains duplicate and blank headers in exact positions',()=>{
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
-  const start=reports.indexOf('function parseBatchSearchCsvMatrix(text){');
-  const end=reports.indexOf('function batchSearchMatrixToTsv(matrix){',start);
+  const start=reports.indexOf('function batchSearchMatrixToTsv(matrix){');
+  const end=reports.indexOf('function batchSearchMatrixToHtml(matrix){',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
-  const parser=reports.slice(start,end);
-  const context={};vm.createContext(context);vm.runInContext(parser,context);
-  const matrix=context.parseBatchSearchCsvMatrix('Code,Code,,Status\\r\\n001,002,003,OnHold\\r\\n"TN,004",005,006,Delivered');
-  assert.equal(JSON.stringify(matrix),JSON.stringify([['Code','Code','','Status'],['001','002','003','OnHold'],['TN,004','005','006','Delivered']]));
+  const context={};const fn=new Function(reports.slice(start,end)+';return batchSearchMatrixToTsv;');
+  const toTsv=fn();
+  const matrix=[['Code','Code','','Status'],['001','002','003','OnHold'],['TN,004','005','006','Delivered']];
+  assert.equal(toTsv(matrix),'Code\\tCode\\t\\tStatus\\r\\n001\\t002\\t003\\tOnHold\\r\\nTN,004\\t005\\t006\\tDelivered');
 });
 
 test('CSV parser handles BOM, quoted commas, escaped quotes and CRLF',()=>{
