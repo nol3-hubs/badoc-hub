@@ -381,6 +381,7 @@
     (Array.isArray(rows) ? rows : []).forEach(row => {
       if (row?.key && row?.tn) sharedHistoryByKey.set(row.key, row);
     });
+    window.__badocActualScannedOnholdHistoryCloudRows = [...sharedHistoryByKey.values()];
   }
   async function mergeSharedHistoryRows(rows) {
     if (!Array.isArray(rows) || !rows.length) return;
@@ -459,9 +460,10 @@
       console.warn("BADOC shared OnHold history could not be loaded:", error);
     }
 
+    // Only the raw cloud list and cloud update events count as already shared.
+    // The combined history variable also contains local IndexedDB rows.
     const sharedRows = [
-      ...(Array.isArray(cloudResult?.rows) ? cloudResult.rows : []),
-      ...(Array.isArray(window.__badocActualScannedOnholdHistoryRows) ? window.__badocActualScannedOnholdHistoryRows : []),
+      ...(Array.isArray(window.__badocActualScannedOnholdHistoryCloudRows) ? window.__badocActualScannedOnholdHistoryCloudRows : []),
       ...pendingSharedHistoryRows
     ];
     rememberSharedHistoryRows(sharedRows);
