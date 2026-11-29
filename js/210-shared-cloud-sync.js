@@ -46,7 +46,12 @@
     let m=value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if(m)return m[1]+"-"+String(Number(m[2])).padStart(2,"0")+"-"+String(Number(m[3])).padStart(2,"0");
     m=value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
-    if(m){let year=Number(m[3]);if(year<100)year+=2000;return String(year)+"-"+String(Number(m[1])).padStart(2,"0")+"-"+String(Number(m[2])).padStart(2,"0")}
+    if(m){
+      let year=Number(m[3]);if(year<100)year+=2000;
+      const first=Number(m[1]),second=Number(m[2]);
+      const month=first>12?second:first,day=first>12?first:second;
+      if(month>=1&&month<=12&&day>=1&&day<=31)return String(year)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+    }
     const parsed=new Date(value);
     if(!Number.isNaN(parsed.getTime())){
       const p={};new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(parsed).forEach(part=>{if(part.type!=="literal")p[part.type]=part.value});
