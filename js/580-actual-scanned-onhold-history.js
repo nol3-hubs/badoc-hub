@@ -173,10 +173,24 @@
     if (!trackingKey || !dateKey) return null;
     const rows = Array.isArray(window.__badocActualScannedAssignedLedgerRows)
       ? window.__badocActualScannedAssignedLedgerRows : [];
-    const matches = rows.filter(item =>
-      key(item?.trackingKey || item?.trackingNumber) === trackingKey &&
-      String(item?.dateKey || "") === dateKey
+    const sameTrackingNumber = rows.filter(item =>
+      key(item?.trackingKey || item?.trackingNumber) === trackingKey
     );
+    let matches = sameTrackingNumber.filter(item => String(item?.dateKey || "") === dateKey);
+    // A parcel can enter OnHold or receive a later status export after its
+    // original Assigned Today date. For those history events, retain the
+    // latest saved Planning Board assignment on or before the event date.
+    if (!matches.length) {
+      const eligible = sameTrackingNumber.filter(item => {
+        const assignedDate = String(item?.dateKey || "");
+        return assignedDate && assignedDate <= dateKey;
+      });
+      if (eligible.length) {
+        const latestDate = eligible.reduce((latest,item) =>
+          String(item.dateKey) > latest ? String(item.dateKey) : latest, "");
+        matches = eligible.filter(item => String(item.dateKey) === latestDate);
+      }
+    }
     if (!matches.length) return null;
     const identities = new Map();
     matches.forEach(item => {
