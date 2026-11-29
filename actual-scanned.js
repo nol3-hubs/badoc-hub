@@ -279,13 +279,13 @@ function render(){
   setNumber("actualScannedFlexi",riders.filter(r=>r.vehicle==="FLEXI").length);
   setNumber("actualScannedMismatches",scanned.filter(r=>r.comparison==="Mismatch").length);
   const src=byId("actualScannedSourceStatus");
-  if(src)src.textContent=data.sourceCount?data.sourceCount.toLocaleString()+" eligible Parcel Count records":"No eligible Parcel Count records";
+  if(src)src.textContent=data.sourceCount?data.sourceCount.toLocaleString()+" Planning Board Assigned Today parcels":"No Assigned Today parcels in the shared snapshot";
   const unidentified=rows.filter(r=>!r.hasScanner).length;
   const note=byId("actualScannedNote");
   if(note){
-    let t=scanned.length.toLocaleString()+" unique parcels have a recognized actual driver/rider ID or name.";
-    if(unidentified)t+=" "+unidentified.toLocaleString()+" eligible parcel(s) have no recognized scanner field and are excluded from rider totals.";
-    t+=" Planned assignments are used only for mismatch comparison; assigned-rider fields are not counted as actual scans.";
+    let t=scanned.length.toLocaleString()+" Assigned Today parcel(s) are linked to the rider shown in the Planning Board export.";
+    if(unidentified)t+=" "+unidentified.toLocaleString()+" assigned parcel(s) have no rider ID/name and are shown as unattributed.";
+    t+=" Rider attribution is based on Planning Board Assigned Today data, not a verified physical scan event.";
     note.textContent=t;
   }
   const riderBody=byId("actualScannedRiderBody");
@@ -304,7 +304,7 @@ function render(){
       '<td class="num">'+r.delivered.toLocaleString()+'</td><td class="num">'+r.onhold.toLocaleString()+'</td>'+
       '<td class="num">'+r.mismatch.toLocaleString()+'</td>'+
       '<td><details class="actual-scan-town-dropdown"><summary>'+r.towns.size.toLocaleString()+' towns <span aria-hidden="true">▾</span></summary>'+townList+'</details></td></tr>';
-  }).join(""):'<tr><td colspan="7" class="actual-scan-empty">'+(all.length?"No recognized actual rider matches these filters.":"No eligible Parcel Count rows yet. Upload or sync parcel exports first.")+'</td></tr>';
+  }).join(""):'<tr><td colspan="7" class="actual-scan-empty">'+(all.length?"No assigned rider matches these filters.":"No Assigned Today parcels are saved yet. Sync Assigned Today from the Planning Board first.")+'</td></tr>';
   const townMap=new Map();
   rows.forEach(r=>{
     if(!r.townKey)return;
