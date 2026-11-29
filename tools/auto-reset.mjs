@@ -43,8 +43,11 @@ function inResetWindow(t) {
 }
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
-  console.log('SAFE SKIP: scheduled run started outside the 11 PM–3 AM Manila reset window. Nothing was changed.');
-  process.exit(0);
+  throw new Error(
+    'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
+    'Allowed: 11:00 PM on the operational date through 11:59 AM on the reset date. ' +
+    'Nothing was changed; this run must be investigated rather than reported as success.'
+  );
 }
 
 const browser = await chromium.launch({ headless: true });
