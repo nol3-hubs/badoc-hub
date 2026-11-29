@@ -2716,6 +2716,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       ?(kind==="orders"?"Pickup Orders sync completed.":"Pickup Tasks sync completed · rider lookup refreshed.")
       :`Pickup ${kind==="orders"?"Orders":"Tasks"} sync stopped: ${message||"export failed"}`;
     window.__badocRenderFirstMileCombined?.();
+    // Only evaluate new unassigned groups after Tasks have been exported and
+    // matched to Orders; checking after the Orders stage can raise false alarms.
+    if(kind==="tasks"&&success)window.__badocCheckNewUnassigned?.();
   };
   window.__badocFailFirstMileSequence=function(message){
     const kind=firstMileNextStep==="tasks"?"tasks":"orders";
@@ -3414,7 +3417,6 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     // rows. Rebuild the baseline after each successful data refresh so only
     // newly appearing unassigned groups trigger the alarm.
     firstMileAlertRows=firstMileCombinedRows;
-    window.__badocCheckNewUnassigned?.();
 
     const statusCounts=new Map();
     firstMileCombinedRows.forEach(group=>{
