@@ -108,7 +108,15 @@ test('Actual Scanned OnHold history is merged and synchronized through the share
   const history=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
   assert.match(cloud,/window\.__badocCloudSaveActualScannedOnholdHistory=async function/);
   assert.match(cloud,/window\.__badocCloudLoadActualScannedOnholdHistory=async function/);
+  assert.match(cloud,/window\.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger\(\[\],record\.onholdHistory\)/);
   assert.match(cloud,/onholdHistoryCount:onholdHistory\.length/);
+  assert.match(history,/window\.__badocActualScannedOnholdHistoryCloudRows\) \? window\.__badocActualScannedOnholdHistoryCloudRows/);
+  assert.doesNotMatch(history,/\.\.\.\(Array\.isArray\(window\.__badocActualScannedOnholdHistoryRows\)/);
+  assert.match(cloud,/window\.__badocCloudSaveRidersData=async function/);
+  assert.match(cloud,/Riders Data cloud read-back verification failed/);
+  assert.match(cloud,/const RIDERS_LOCAL_CACHE_KEY="badoc_riders_data_v1"/);
+  assert.match(cloud,/if\(!f\)return;/);
+  assert.doesNotMatch(cloud,/const f=e\.target\.files\?\.\[0\];if\(!f\|\|!started\)return/);
   assert.match(cloud,/OnHold history cloud read-back verification failed/);
   assert.match(history,/const loadCloud = window\.__badocCloudLoadActualScannedOnholdHistory/);
   assert.match(history,/refreshSharedHistoryFromCloud/);
