@@ -14,18 +14,18 @@
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
 <link rel="stylesheet" href="css/app.css?v=2f7fddf6">
 
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
 
 
-<script src="js/010-firebase-config.js?v=0aa917ed"></script>
-<script src="js/020-poll-gate.js?v=f6b5e909" id="badoc-poll-gate"></script>
-<script src="js/030-health-early.js?v=99045c9d" id="badoc-health-early"></script>
-<script src="js/040-time.js?v=23911514" id="badoc-time"></script>
-<script src="js/050-cloud-adapter.js?v=71dceb5e" id="cloud-adapter"></script>
+<script src="js/010-firebase-config.js?v=0aa917ed" defer></script>
+<script src="js/020-poll-gate.js?v=f6b5e909" id="badoc-poll-gate" defer></script>
+<script src="js/030-health-early.js?v=99045c9d" id="badoc-health-early" defer></script>
+<script src="js/040-time.js?v=23911514" id="badoc-time" defer></script>
+<script src="js/050-cloud-adapter.js?v=71dceb5e" id="cloud-adapter" defer></script>
 
 
-<script src="js/060-dashboard-config.js?v=de8fd2f1" id="v2-config"></script>
+<script src="js/060-dashboard-config.js?v=de8fd2f1" id="v2-config" defer></script>
 
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#0b1220">
@@ -49,7 +49,7 @@
 
 
 
-<script src="js/070-version-sync.js?v=199dc717" id="badoc-version-sync"></script>
+<script src="js/070-version-sync.js?v=199dc717" id="badoc-version-sync" defer></script>
 
 
 
@@ -120,7 +120,7 @@
       </button>
     </div>
 </aside>
-<script src="js/080-theme-toggle-label.js?v=8e62679c"></script>
+<script src="js/080-theme-toggle-label.js?v=8e62679c" defer></script>
 
 <main class="main">
   <div class="top">
@@ -680,7 +680,7 @@
     </div>
   </div>
 
-  <script src="js/090-reports-tabs.js?v=4b2f9bc2" id="badoc-reports-tabs-runtime"></script>
+  <script src="js/090-reports-tabs.js?v=4b2f9bc2" id="badoc-reports-tabs-runtime" defer></script>
 </section>
 <section id="kpi" class="page">
   <div class="kpi-sheet" id="kpiLiveSheet">
@@ -894,15 +894,15 @@
 </div>
 </section>
 
-<script src="js/100-received-checking-payload.js?v=ba6276a3" id="receivedCheckingEmbeddedHtml"></script>
-<script src="js/110-received-checking-loader.js?v=7e7864a0" id="receivedCheckingEmbeddedLoader"></script>
+<script src="js/100-received-checking-payload.js?v=ba6276a3" id="receivedCheckingEmbeddedHtml" defer></script>
+<script src="js/110-received-checking-loader.js?v=7e7864a0" id="receivedCheckingEmbeddedLoader" defer></script>
 
 </main>
 </div>
 
-<script src="js/120-app-core.js?v=6b0b015a"></script>
+<script src="js/120-app-core.js?v=6b0b015a" defer></script>
 
-<script src="js/130-kpi-m1-sheet.js?v=d31d12a2"></script>
+<script src="js/130-kpi-m1-sheet.js?v=d31d12a2" defer></script>
 <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile navigation">
   <button type="button" data-mobile-page="homeDashboard"><span class="mobile-ico">▣</span>Dashboard</button>
   <button type="button" data-mobile-page="dashboard"><span class="mobile-ico">▦</span>Planning Board</button>
@@ -914,48 +914,48 @@
   <button type="button" data-mobile-page="instructions"><span class="mobile-ico">☷</span>Instructions</button>
   <button type="button" data-mobile-page="settings"><span class="mobile-ico">⚙</span>Settings</button>
 </nav>
-<script src="js/140-mobile-bottom-nav.js?v=a13afcef"></script>
+<script src="js/140-mobile-bottom-nav.js?v=a13afcef" defer></script>
 
-<script src="js/150-dashboard-ready-flag.js?v=701288ef" id="v2-runtime"></script>
+<script src="js/150-dashboard-ready-flag.js?v=701288ef" id="v2-runtime" defer></script>
 
 <!-- Removed duplicate M-1 click handler; the primary toggle handler owns this control. -->
 
-<script src="js/160-header-clock-disabled.js?v=66584e1e" id="v3-6-location-runtime-disabled"></script>
+<script src="js/160-header-clock-disabled.js?v=66584e1e" id="v3-6-location-runtime-disabled" defer></script>
 
-<script src="js/170-mobile-nav-runtime.js?v=dc4052e9" id="v4-4-5-runtime"></script>
+<script src="js/170-mobile-nav-runtime.js?v=dc4052e9" id="v4-4-5-runtime" defer></script>
 
-<script src="js/180-parcel-filter-touch.js?v=34289f38" id="v5-2-2-parcel-filter-touch-runtime"></script>
+<script src="js/180-parcel-filter-touch.js?v=34289f38" id="v5-2-2-parcel-filter-touch-runtime" defer></script>
 
-<script src="js/190-collapsed-score-sync.js?v=508bbcc5" id="m1-collapsed-score-sync"></script>
-<script src="js/200-cfr1-cloud-sync.js?v=ad09a8e0" id="badoc-cfr1-cloud-sync"></script>
-<script src="js/210-shared-cloud-sync.js?v=4e451f0f" id="cloud-shared-sync"></script>
+<script src="js/190-collapsed-score-sync.js?v=508bbcc5" id="m1-collapsed-score-sync" defer></script>
+<script src="js/200-cfr1-cloud-sync.js?v=ad09a8e0" id="badoc-cfr1-cloud-sync" defer></script>
+<script src="js/210-shared-cloud-sync.js?v=4e451f0f" id="cloud-shared-sync" defer></script>
 
-<script src="js/220-cloud-connection-test.js?v=da3c952b" id="cloud-connection-test"></script>
-<script src="js/230-pwa-register.js?v=d5fb951d" id="badoc-hub-pwa-register"></script>
+<script src="js/220-cloud-connection-test.js?v=da3c952b" id="cloud-connection-test" defer></script>
+<script src="js/230-pwa-register.js?v=d5fb951d" id="badoc-hub-pwa-register" defer></script>
 
-<script src="js/240-operation-runtime.js?v=59469447" id="dashboard-operation-runtime"></script>
+<script src="js/240-operation-runtime.js?v=59469447" id="dashboard-operation-runtime" defer></script>
 
-<script src="js/250-misrouted-navigation.js?v=3207f7c3" id="integrated-misrouted-navigation"></script>
+<script src="js/250-misrouted-navigation.js?v=3207f7c3" id="integrated-misrouted-navigation" defer></script>
 
-<script src="js/260-kpi-menu-sync.js?v=e2c77a24" id="dashboard-kpi-menu-sync"></script>
+<script src="js/260-kpi-menu-sync.js?v=e2c77a24" id="dashboard-kpi-menu-sync" defer></script>
 
-<script src="js/270-kpi-tone-sync.js?v=da6d4458" id="safe-dashboard-kpi-sync"></script>
-<script src="js/280-live-kpi-click.js?v=839ba9b3" id="dashboard-live-kpi-click"></script>
+<script src="js/270-kpi-tone-sync.js?v=da6d4458" id="safe-dashboard-kpi-sync" defer></script>
+<script src="js/280-live-kpi-click.js?v=839ba9b3" id="dashboard-live-kpi-click" defer></script>
 
-<script src="js/290-kpi-needs-attention.js?v=654dedb9" id="dashboard-kpi-needs-attention-sync"></script>
-<script src="js/300-dashboard-startup.js?v=20563591" id="dashboard-default-startup"></script>
-<script src="js/310-estimated-tomorrow-towns.js?v=f92d1b95"></script>
+<script src="js/290-kpi-needs-attention.js?v=654dedb9" id="dashboard-kpi-needs-attention-sync" defer></script>
+<script src="js/300-dashboard-startup.js?v=20563591" id="dashboard-default-startup" defer></script>
+<script src="js/310-estimated-tomorrow-towns.js?v=f92d1b95" defer></script>
 
-<script src="js/320-estimated-tomorrow-recalc.js?v=fb812a32"></script>
+<script src="js/320-estimated-tomorrow-recalc.js?v=fb812a32" defer></script>
 
-<script src="js/330-kpi-menu-final-fix.js?v=71da19ec" id="badoc-kpi-menu-final-fix"></script>
+<script src="js/330-kpi-menu-final-fix.js?v=71da19ec" id="badoc-kpi-menu-final-fix" defer></script>
 
-<script src="js/340-app-health-runtime.js?v=d03b853b" id="badoc-app-health-runtime"></script>
+<script src="js/340-app-health-runtime.js?v=d03b853b" id="badoc-app-health-runtime" defer></script>
 
-<script src="js/350-cfr1-native-notification.js?v=89e60240"></script>
-<script src="js/360-daily-operational-reset.js?v=5de6bae7" id="badoc-daily-operational-reset"></script>
+<script src="js/350-cfr1-native-notification.js?v=89e60240" defer></script>
+<script src="js/360-daily-operational-reset.js?v=5de6bae7" id="badoc-daily-operational-reset" defer></script>
 
-<script src="js/370-volume-forecast-navigation.js?v=a942d60c" id="dashboard-volume-forecast-navigation"></script>
+<script src="js/370-volume-forecast-navigation.js?v=a942d60c" id="dashboard-volume-forecast-navigation" defer></script>
 
 
 <div class="dashboard-parcel-detail-overlay" id="dashboardParcelDetailOverlay" aria-hidden="true">
@@ -972,7 +972,7 @@
   </section>
 </div>
 
-<script src="js/380-parcel-details.js?v=c53845f6" id="dashboard-parcel-details-script"></script>
+<script src="js/380-parcel-details.js?v=c53845f6" id="dashboard-parcel-details-script" defer></script>
 
 <div class="cfr1-detail-overlay" id="cfr1DetailOverlay" aria-hidden="true">
   <div class="cfr1-detail-modal" role="dialog" aria-modal="true" aria-labelledby="cfr1DetailTitle">
@@ -989,21 +989,21 @@
   </div>
 </div>
 
-<script src="js/390-cfr1-details.js?v=a1afd87d" id="cfr1-details-script"></script>
+<script src="js/390-cfr1-details.js?v=a1afd87d" id="cfr1-details-script" defer></script>
 
-<script src="js/400-parcel-multiselect.js?v=e923483f" id="v190-custom-parcel-multiselect"></script>
+<script src="js/400-parcel-multiselect.js?v=e923483f" id="v190-custom-parcel-multiselect" defer></script>
 
 <!-- v210: live Daily History + separated Rider Performance areas -->
 <!-- v218: color town-level SR % by success-rate threshold -->
 
-<script src="js/410-cloud-daily-history.js?v=cb739a6d" id="badoc-v206-cloud-daily-history"></script>
+<script src="js/410-cloud-daily-history.js?v=cb739a6d" id="badoc-v206-cloud-daily-history" defer></script>
 
-<script src="js/420-sidebar-collapse-button.js?v=0fc6082b"></script>
+<script src="js/420-sidebar-collapse-button.js?v=0fc6082b" defer></script>
 
 <!-- BADOC HUB: Parcel Count volume fix v1.1 -->
-<script src="js/430-parcel-volume-fix.js?v=822cc658" id="badoc-parcel-volume-fix-v11"></script>
+<script src="js/430-parcel-volume-fix.js?v=822cc658" id="badoc-parcel-volume-fix-v11" defer></script>
 
-<script src="js/440-rider-dropdown-reposition.js?v=0eb0ed5a" id="v-rider-dropdown-absolute-body-reposition"></script>
+<script src="js/440-rider-dropdown-reposition.js?v=0eb0ed5a" id="v-rider-dropdown-absolute-body-reposition" defer></script>
 
 <div id="badocSpxBridgeInstallModal" role="dialog" aria-modal="true" aria-labelledby="badocSpxBridgeInstallerTitle" aria-describedby="badocSpxBridgeInstallerMessage">
   <div class="badoc-bridge-installer-card">
@@ -1013,14 +1013,14 @@
   </div>
 </div>
 
-<script src="js/445-lazy-bridge-files.js?v=8109885b" id="badoc-lazy-bridge-files"></script>
-<script src="js/450-spx-bridge-installer.js?v=8ed29cb8" id="badoc-spx-bridge-installer-v3"></script>
+<script src="js/445-lazy-bridge-files.js?v=8109885b" id="badoc-lazy-bridge-files" defer></script>
+<script src="js/450-spx-bridge-installer.js?v=8ed29cb8" id="badoc-spx-bridge-installer-v3" defer></script>
 
 <div id="receivedCheckingBridgeInstallModal" role="dialog" aria-modal="true" aria-labelledby="rcBridgeTitle">
   <div class="rc-bridge-card"><div class="rc-bridge-head"><div><h3 id="rcBridgeTitle">Badoc Hub Extension is not installed</h3><p>Install the extension to use Dispatch syncing features.</p></div></div>
   <div class="rc-bridge-actions"><button type="button" id="rcBridgeInstallFiles">Download ZIP File</button><button type="button" id="rcBridgeClose">Close</button></div><div id="rcBridgeInstallStatus" class="rc-bridge-status" aria-live="polite"></div></div>
 </div>
-<script src="js/460-received-checking-bridge-installer.js?v=90dc5d4b" id="received-checking-bridge-installer"></script>
+<script src="js/460-received-checking-bridge-installer.js?v=90dc5d4b" id="received-checking-bridge-installer" defer></script>
 
 <div class="badoc-op-backdrop" id="badocOperationModal" hidden aria-hidden="true">
   <section class="badoc-op-dialog" role="dialog" aria-modal="true" aria-labelledby="badocOpTitle" aria-describedby="badocOpMessage">
@@ -1039,27 +1039,27 @@
     <div class="badoc-op-actions"><button id="badocOpCancel" type="button" hidden>Cancel</button><button class="primary" id="badocOpCopy" type="button" hidden>Copy Results</button><button id="badocOpClose" type="button" disabled>Working…</button></div>
   </section>
 </div>
-<script src="js/470-operation-modal-controller.js?v=6f405a05" id="badoc-operation-modal-controller"></script>
+<script src="js/470-operation-modal-controller.js?v=6f405a05" id="badoc-operation-modal-controller" defer></script>
 
-<script src="js/480-sync-all.js?v=de1da155" id="sync-all"></script>
-<script src="js/490-rate-colors.js?v=a25e7884" id="rate-colors"></script>
-
-
-<script src="js/500-health-ui.js?v=f4ddaed0" id="badoc-health-ui"></script>
-<script src="js/510-volume-forecast-board.js?v=c85791f7" id="volume-forecast-board-v32-runtime"></script>
+<script src="js/480-sync-all.js?v=de1da155" id="sync-all" defer></script>
+<script src="js/490-rate-colors.js?v=a25e7884" id="rate-colors" defer></script>
 
 
+<script src="js/500-health-ui.js?v=f4ddaed0" id="badoc-health-ui" defer></script>
+<script src="js/510-volume-forecast-board.js?v=c85791f7" id="volume-forecast-board-v32-runtime" defer></script>
 
-<script src="js/520-pickup-cloud-sync.js?v=ac854bc9" id="badoc-pickup-cloud-sync"></script>
-<script src="js/530-pickup-info-ui.js?v=299e7aca" id="badoc-pickup-info-ui"></script>
 
-<script src="js/540-eod-summary-sync.js?v=508b8dbc" id="dashboard-eod-summary-sync"></script>
-<script src="js/550-pod-checker-rpc.js?v=a6cbb4ba" id="badoc-pod-checker-rpc"></script>
-<script src="./extension/pod-checker/app.js?v=d3014535"></script>
-<script src="js/560-sidebar-state-sync.js?v=6f625cd0" id="badoc-sidebar-state-sync-v2"></script>
-<script src="js/570-settings-center.js?v=f246f208" id="badoc-settings-center-runtime"></script>
-<script src="actual-scanned.js?v=e0dcf61a"></script>
-<script src="js/580-actual-scanned-onhold-history.js?v=76f6352e"></script>
+
+<script src="js/520-pickup-cloud-sync.js?v=ac854bc9" id="badoc-pickup-cloud-sync" defer></script>
+<script src="js/530-pickup-info-ui.js?v=299e7aca" id="badoc-pickup-info-ui" defer></script>
+
+<script src="js/540-eod-summary-sync.js?v=508b8dbc" id="dashboard-eod-summary-sync" defer></script>
+<script src="js/550-pod-checker-rpc.js?v=a6cbb4ba" id="badoc-pod-checker-rpc" defer></script>
+<script src="./extension/pod-checker/app.js?v=d3014535" defer></script>
+<script src="js/560-sidebar-state-sync.js?v=6f625cd0" id="badoc-sidebar-state-sync-v2" defer></script>
+<script src="js/570-settings-center.js?v=f246f208" id="badoc-settings-center-runtime" defer></script>
+<script src="actual-scanned.js?v=e0dcf61a" defer></script>
+<script src="js/580-actual-scanned-onhold-history.js?v=76f6352e" defer></script>
 
 </body>
 </html>
