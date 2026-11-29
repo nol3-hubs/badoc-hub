@@ -394,6 +394,43 @@
     setHistoryCloudStatus("OnHold history: synced from shared cloud · " + historyByKey.size.toLocaleString() + " events", "synced");
     window.__badocRenderActualScannedByRiders?.();
   }
+  function localHistoryRowsPendingCloud(){
+    const localRows=[...historyByKey.values()];
+    return localRows.filter(row=>{
+      const shared=sharedHistoryByKey.get(row.key);
+      return !shared||["riderId","riderName","atNumber","town","vehicle","area","orderId"]
+        .some(field=>String(row[field]||"")&&!String(shared[field]||""));
+    });
+  }
+  let cloudHistoryRefreshPromise=null;
+  async function refreshSharedHistoryFromCloud(){
+    if(cloudHistoryRefreshPromise)return cloudHistoryRefreshPromise;
+    cloudHistoryRefreshPromise=(async()=>{
+      const loader=window.__badocCloudLoadActualScannedOnholdHistory;
+      if(typeof loader!=="function")throw new Error("Shared cloud history loader is unavailable.");
+      setHistoryCloudStatus("OnHold history: checking shared cloud…","checking");
+      const result=await loader();
+      const rows=Array.isArray(result?.rows)?result.rows:[];
+      rememberSharedHistoryRows(rows);
+      if(rows.length)await mergeSharedHistoryRows(rows);
+      if(result?.available){
+        setHistoryCloudStatus("OnHold history: synced from shared cloud · "+
+          Number(result.count||0).toLocaleString()+" cloud events · "+
+          historyByKey.size.toLocaleString()+" combined events","synced");
+      }else{
+        setHistoryCloudStatus("OnHold history: cloud checked · no shared events yet · "+
+          historyByKey.size.toLocaleString()+" local events waiting to migrate","local-pending");
+      }
+      const pending=localHistoryRowsPendingCloud();
+      if(pending.length)await queueCloudHistorySync(pending);
+      return result;
+    })().catch(error=>{
+      console.warn("BADOC shared OnHold history refresh failed:",error);
+      setHistoryCloudStatus("OnHold history: cloud refresh failed · local history kept","error");
+      throw error;
+    }).finally(()=>{cloudHistoryRefreshPromise=null});
+    return cloudHistoryRefreshPromise;
+  }
   async function loadHistory() {
     try {
       const db = await openDb();
@@ -863,6 +900,7 @@
   window.addEventListener("badoc:parcel-data-updated", captureCurrentState);
   window.addEventListener("badoc:assigned-today-ledger-updated", function () {
     window.__badocRenderActualScannedByRiders?.();
+    if(historyReady)refreshSharedHistoryFromCloud().catch(()=>{});
   });
   window.addEventListener("badoc:riders-data-updated", function () {
     window.__badocRenderActualScannedByRiders?.();
@@ -887,12 +925,7 @@
     await captureCurrentState();
     // Migrate history captured by older builds from this device into the shared
     // cloud ledger. The cloud writer merges by date + TN, so this is idempotent.
-    const localRows = [...historyByKey.values()];
-    const pendingRows = localRows.filter(row => {
-      const shared = sharedHistoryByKey.get(row.key);
-      return !shared || ["riderId","riderName","atNumber","town","vehicle","area","orderId"]
-        .some(field => String(row[field] || "") && !String(shared[field] || ""));
-    });
+    const pendingRows = localHistoryRowsPendingCloud();
     if (pendingRows.length) await queueCloudHistorySync(pendingRows);
   });
   Promise.resolve(window.__badocOnholdExportsReady).then(() => captureCurrentState()).catch(() => {});
