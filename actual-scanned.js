@@ -354,11 +354,9 @@ window.__badocGetActualScannedByRidersData=function(){return build()};
  // its first pull can finish before this page registers the ledger event listener.
  // In that case, read the already-applied cloud snapshot once the history wrapper
  // has also loaded instead of leaving the initial "Waiting" state on screen.
- if(Array.isArray(window.__badocActualScannedAssignedLedgerRows)||window.__badocVolumeSnapshotCloudReady===true){
-   setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
- }
-window.addEventListener("badoc:parcel-data-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
-window.addEventListener("badoc:assigned-today-ledger-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
+ setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
+window.addEventListener("badoc:parcel-data-updated",render);
+window.addEventListener("badoc:assigned-today-ledger-updated",render);
 document.addEventListener("input",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("change",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("click",function(e){
