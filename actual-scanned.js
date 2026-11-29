@@ -36,10 +36,13 @@ function trackingNumber(row){
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function vehicle(v){
   const k=key(v);
-  if(k==="2WH"||k==="2W")return "2WH";
-  if(k==="3WH"||k==="3WC"||k==="3W")return "3WH";
-  if(k==="FLEXI"||k==="FLEX")return "FLEXI";
+  if(["2WH","2W","2WHEEL","2WHEELER","2WHEELERS","TWOWHEEL","TWOWHEELER","MOTORCYCLE"].includes(k))return "2WH";
+  if(["3WH","3WC","3W","3WHEEL","3WHEELER","3WHEELERS","THREEWHEEL","THREEWHEELER","TRICYCLE"].includes(k))return "3WH";
+  if(k==="FLEXI"||k==="FLEX"||k.includes("FLEXI"))return "FLEXI";
   return "UNKNOWN";
+}
+function riderVehicleValue(row){
+  return value(row,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type","Vehicle","Vehicle Category","Fleet Type"]);
 }
 function activityDate(row,status){
   const names=[];
@@ -70,7 +73,8 @@ function activityDate(row,status){
 function rosterIndexes(){
   const byId=new Map(),byName=new Map();
   (typeof ridersData!=="undefined"&&Array.isArray(ridersData)?ridersData:[]).forEach(r=>{
-    const id=String(r["Driver ID"]||"").trim(),name=String(r["Driver Name"]||"").trim();
+    const id=String(value(r,["Driver ID","Rider ID","ID"])||"").trim();
+    const name=String(value(r,["Driver Name","Rider Name","Name"])||"").trim();
     if(id)byId.set(key(id),r);if(name)byName.set(key(name),r);
   });
   return {byId,byName};
@@ -192,7 +196,11 @@ function build(){
     const actualName=(driverId&&rider?String(rider["Driver Name"]||"").trim():"")||sourceName||String(rider?.["Driver Name"]||"").trim();
     const hasScanner=!!(actualId||actualName);
     const riderKey=hasScanner?(actualId?"ID:"+key(actualId):"NAME:"+key(actualName)):"";
-    const vehicleType=vehicle(entry.vehicle||rider?.["Vehicle Type"]||value(assignedRow,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type"]));
+    // Assigned Today exports do not consistently include a vehicle field.
+    // Resolve it from the shared Riders Data roster by driver ID/name, then fall
+    // back to any vehicle value on the parcel export.
+    const vehicleCandidates=[entry.vehicle,riderVehicleValue(rider),riderVehicleValue(assignedRow)];
+    const vehicleType=vehicleCandidates.map(vehicle).find(type=>type!=="UNKNOWN")||"UNKNOWN";
     const town=String(entry.town||value(assignedRow,["Town Name","Town","Delivery Town","Municipality"])||"").trim();
     const assigned=assignments.get(norm(town))||"";
     const assignedRider=assigned?roster.byName.get(key(assigned)):null;
@@ -357,6 +365,7 @@ window.__badocGetActualScannedByRidersData=function(){return build()};
  setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
 window.addEventListener("badoc:parcel-data-updated",render);
 window.addEventListener("badoc:assigned-today-ledger-updated",render);
+window.addEventListener("badoc:riders-data-updated",render);
 document.addEventListener("input",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("change",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("click",function(e){
