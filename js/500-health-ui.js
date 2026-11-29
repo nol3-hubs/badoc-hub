@@ -132,7 +132,7 @@
     var recent=(H.issues||[]).some(function(i){return i.kind==="error"&&Date.now()-i.at<10*60*1000});
     document.documentElement.classList.toggle("has-sync-issues",recent);
   }
-  __badocEvery(dot,15000);
-  function start(){watchStatuses();dot();__badocEvery(watchStatuses,10000)}
+  __badocEvery(dot,30000);
+  function start(){watchStatuses();dot();__badocEvery(watchStatuses,30000)}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();

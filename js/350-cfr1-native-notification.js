@@ -110,9 +110,10 @@
     }
   }
 
-  // Check frequently while the app is open. The notification is generated
-  // only during the 6:40 AM minute and only when CFR1 is below 100%.
-  setInterval(checkCfr1At640,1000);
+  // Check immediately on startup, then every 15 seconds. This preserves the
+  // 6:40 alert window while avoiding unnecessary one-second background wakeups.
+  checkCfr1At640();
+  setInterval(checkCfr1At640,15000);
   document.addEventListener("visibilitychange",()=>{
     if(!document.hidden) checkCfr1At640();
   });

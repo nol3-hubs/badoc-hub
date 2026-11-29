@@ -134,7 +134,7 @@
   }
   function run(){bindSummary();checkStorage();checkData();checkKpi();checkSync();updateLastSyncDetail();}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",run,{once:true});else run();
-  __badocEvery(function(){checkKpi();checkSync();updateLastSyncDetail();},3000);
-  __badocEvery(checkData,3000);
+  __badocEvery(function(){checkKpi();checkSync();updateLastSyncDetail();},15000);
+  __badocEvery(checkData,15000);
   __badocEvery(checkStorage,30000);
 })();
