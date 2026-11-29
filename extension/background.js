@@ -2421,6 +2421,39 @@ function batchSearchBase64FromText(text) {
   return btoa(binary);
 }
 
+function batchSearchFilePayload(buffer, fallbackName, contentDisposition = "", contentType = "", source = "") {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer || 0);
+  if (!bytes.length) throw new Error("SPX Batch Search downloaded an empty file.");
+  let fileName = String(fallbackName || "spx_batch_search_result.csv").trim();
+  const match = String(contentDisposition || "").match(/filename\*?=(?:UTF-8''|")?([^;"\r\n]+)/i);
+  if (match?.[1]) {
+    try { fileName = decodeURIComponent(match[1].trim().replace(/^"|"$/g, "")); }
+    catch { fileName = match[1].trim().replace(/^"|"$/g, ""); }
+  }
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return {
+    base64: btoa(binary),
+    fileName: fileName || "spx_batch_search_result.csv",
+    contentType: String(contentType || "application/octet-stream"),
+    size: bytes.length,
+    source: String(source || "SPX original download")
+  };
+}
+
+async function downloadBatchSearchFile(signedUrl, fallbackName, source) {
+  const response = await extensionFetchBuffer(signedUrl, {
+    headers: {
+      "Accept": "text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/octet-stream,*/*",
+      "Referer": SPX_ORIGIN + "/"
+    }
+  });
+  if (!response.ok) throw new Error("SPX Batch Search file download failed (HTTP " + response.status + ").");
+  return batchSearchFilePayload(response.buffer, fallbackName, response.contentDisposition, response.contentType, source);
+}
+
 async function resolveBatchSearchExportPayload(file, tabId, job) {
   const binary = atob(String(file?.base64 || ""));
   if (!binary) throw new Error("SPX Export returned an empty response.");
@@ -2453,18 +2486,13 @@ async function resolveBatchSearchExportPayload(file, tabId, job) {
       }
     });
     if (!response.ok) throw new Error("SPX Batch Search direct file download failed (HTTP " + response.status + ").");
-    const converted = await firstMileBufferToCsv(
+    return batchSearchFilePayload(
       response.buffer,
       String(json?.data?.file_name || json?.file_name || "spx_batch_search_result.csv"),
-      response.contentDisposition
+      response.contentDisposition,
+      response.contentType,
+      "SPX direct export URL"
     );
-    return {
-      base64: batchSearchBase64FromText(converted.text),
-      fileName: converted.fileName,
-      contentType: "text/csv",
-      size: new TextEncoder().encode(converted.text).length,
-      source: "SPX direct export URL"
-    };
   }
 
   if (taskId) {
@@ -2489,16 +2517,11 @@ async function resolveBatchSearchExportPayload(file, tabId, job) {
 
     sendBatchSearchFileProgress("SPX Batch Search export task " + taskId + " completed. Requesting its signed download URL…");
     const signedUrl = await getSignedDownloadUrl(taskId, source, mediaId);
-    const converted = await downloadFirstMileExportFile(
-      signedUrl, String(task.file_name || "spx_batch_search_result.csv")
+    return await downloadBatchSearchFile(
+      signedUrl,
+      String(task.file_name || task.filename || "spx_batch_search_result.csv"),
+      "SPX export task " + taskId + " signed download"
     );
-    return {
-      base64: batchSearchBase64FromText(converted.text),
-      fileName: converted.fileName,
-      contentType: "text/csv",
-      size: new TextEncoder().encode(converted.text).length,
-      source: "SPX export task " + taskId + " signed download"
-    };
   }
 
   if (isXlsx || (trimmed && !/^(?:\{|\[|<!doctype|<html)/i.test(trimmed))) return file;
@@ -2670,16 +2693,11 @@ async function downloadDiscoveredBatchSearchTask(found, submittedAtSec, job) {
     selectedDate:job.selectedDate||""
   });
   const signedUrl=await getSignedDownloadUrl(taskId,source,mediaId);
-  const converted=await downloadFirstMileExportFile(
-    signedUrl,String(task.file_name||task.filename||"spx_batch_search_result.csv")
+  return await downloadBatchSearchFile(
+    signedUrl,
+    String(task.file_name||task.filename||"spx_batch_search_result.csv"),
+    "SPX Batch Search task "+taskId+" signed download"
   );
-  return {
-    base64:batchSearchBase64FromText(converted.text),
-    fileName:converted.fileName,
-    contentType:"text/csv",
-    size:new TextEncoder().encode(converted.text).length,
-    source:"SPX Batch Search task "+taskId+" signed download"
-  };
 }
 
 async function executeSpxBatchSearch(tabId, trackingNumbers, job = null) {
