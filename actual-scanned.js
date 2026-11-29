@@ -294,10 +294,12 @@ function render(){
   const src=byId("actualScannedSourceStatus");
   if(src)src.textContent=data.sourceCount?data.sourceCount.toLocaleString()+" Planning Board Assigned Today parcels":"No Assigned Today parcels in the shared snapshot";
   const unidentified=rows.filter(r=>!r.hasScanner).length;
+  const unclassifiedRiders=riders.filter(r=>r.vehicle==="UNKNOWN").length;
   const note=byId("actualScannedNote");
   if(note){
     let t=scanned.length.toLocaleString()+" Assigned Today parcel(s) are linked to the rider shown in the Planning Board export.";
     if(unidentified)t+=" "+unidentified.toLocaleString()+" assigned parcel(s) have no rider ID/name and are shown as unattributed.";
+    if(unclassifiedRiders)t+=" Vehicle type is not classified for "+unclassifiedRiders.toLocaleString()+" rider(s); it is looked up from the shared Riders Data roster.";
     t+=" Rider attribution is based on Planning Board Assigned Today data, not a verified physical scan event.";
     note.textContent=t;
   }
