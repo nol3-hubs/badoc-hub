@@ -10,8 +10,7 @@
 
   const DB_NAME = "BadocHubActualScannedHistoryV1";
   const STORE_NAME = "onhold";
-  const TASK_STORE_NAME = "assignmentTasks";
-  const TASK_STORE_VERSION = 2;
+  const DB_VERSION = 2;
   const HISTORY_KEY = "badoc_hold_history_v2"; // existing legacy TN-only history
   const INVALID_DRIVER = /^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i;
   const ALL_DATES_VALUE = "__ALL_DATES__";
@@ -119,13 +118,10 @@
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
       if (!window.indexedDB) return reject(new Error("IndexedDB is unavailable"));
-      const request = indexedDB.open(DB_NAME, TASK_STORE_VERSION);
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         if (!request.result.objectStoreNames.contains(STORE_NAME)) {
           request.result.createObjectStore(STORE_NAME, { keyPath: "key" });
-        }
-        if (!request.result.objectStoreNames.contains(TASK_STORE_NAME)) {
-          request.result.createObjectStore(TASK_STORE_NAME, { keyPath: "dateKey" });
         }
       };
       request.onsuccess = () => {
