@@ -41,7 +41,7 @@
     WATCH.forEach(function(w){
       var el=$(w[0]); if(!el||el.__hw)return; el.__hw=1;
       var check=function(){if(stateOf(el,w[2]==="spx").s==="ok")stamp(w[0])};
-      new MutationObserver(check).observe(el,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:["class"]}); check();
+      var hwTimer=0;new MutationObserver(function(){if(hwTimer)return;hwTimer=setTimeout(function(){hwTimer=0;check();},50);}).observe(el,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:["class"]}); check();
     });
   }
 

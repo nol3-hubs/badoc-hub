@@ -61,7 +61,8 @@
   function observe(){
     var source=document.getElementById("kpiCategories");
     if(!source)return;
-    new MutationObserver(syncNeedsAttention).observe(source,{
+    var attentionFrame=0;
+    new MutationObserver(function(){if(attentionFrame)return;attentionFrame=requestAnimationFrame(function(){attentionFrame=0;syncNeedsAttention();});}).observe(source,{
       childList:true,subtree:true,characterData:true,attributes:true,
       attributeFilter:["class"]
     });

@@ -35,7 +35,10 @@
   });
 
   // Keep the mobile active state aligned with the app's current page title.
+  let navFrame=0;
   const observer=new MutationObserver(function(){
+    if(navFrame)return;
+    navFrame=requestAnimationFrame(function(){navFrame=0;
     const title=(document.getElementById("pageTitle")?.textContent||"").toLowerCase();
     [...nav.querySelectorAll("button")].forEach(b=>{
       const p=b.dataset.page;
@@ -46,6 +49,7 @@
                    (p==="kpi" && /kpi/.test(title)) ||
                    (p==="podPoohChecker" && /pod\/pooh checker/i.test(title));
       b.classList.toggle("active",active);
+    });
     });
   });
   const title=document.getElementById("pageTitle");

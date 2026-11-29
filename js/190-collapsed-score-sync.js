@@ -7,6 +7,7 @@
   sync();
   const body=document.getElementById("m1Body");
   if(body&&window.MutationObserver){
-    new MutationObserver(sync).observe(body,{childList:true,subtree:true,characterData:true});
+    let frame=0;
+    new MutationObserver(()=>{if(frame)return;frame=requestAnimationFrame(()=>{frame=0;sync();});}).observe(body,{childList:true,subtree:true,characterData:true});
   }
 })();

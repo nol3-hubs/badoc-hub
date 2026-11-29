@@ -50,7 +50,7 @@
     el.addEventListener("change",()=>{render(id);});
 
     state.render=()=>render(id);
-    state.observer=new MutationObserver(()=>render(id));
+    state.observer=new MutationObserver(()=>{if(state.raf)return;state.raf=requestAnimationFrame(()=>{state.raf=0;render(id);});});
     state.observer.observe(el,{childList:true,subtree:true});
     render(id);
   }
