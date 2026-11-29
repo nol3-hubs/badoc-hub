@@ -212,7 +212,6 @@ function build(){
       date:String(entry.dateKey||today),assignmentDate:String(entry.dateKey||today),
       assignmentRecovered:!!hasScanner,assignmentAttribution:"Planning Board Assigned Today",
       attributionSource:"Planning Board Assigned Today cloud ledger",
-      assignmentTaskNumber:""
     });
   });
   return {records:records,sourceCount:eligibleByKey.size};
@@ -342,8 +341,8 @@ function render(){
   }));
 }
 window.__badocRenderActualScannedByRiders=render;
-// Shared read-only data contract for EOD Data: use the exact same deduplicated
-// Parcel Count rows and actual scanner attribution as the Actual Scanned page.
+// Shared read-only data contract for EOD Data: use the same Assigned Today
+// parcel cohort and Planning Board rider attribution as the Actual Scanned page.
 window.__badocGetActualScannedByRidersData=function(){return build()};
 window.addEventListener("badoc:parcel-data-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
 window.addEventListener("badoc:assigned-today-ledger-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
