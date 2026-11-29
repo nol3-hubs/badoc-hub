@@ -35,14 +35,32 @@ function trackingNumber(row){
 }
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function vehicle(v){
-  const k=key(v);
-  if(["2WH","2W","2WHEEL","2WHEELER","2WHEELERS","TWOWHEEL","TWOWHEELER","MOTORCYCLE"].includes(k))return "2WH";
-  if(["3WH","3WC","3W","3WHEEL","3WHEELER","3WHEELERS","THREEWHEEL","THREEWHEELER","TRICYCLE"].includes(k))return "3WH";
-  if(k==="FLEXI"||k==="FLEX"||k.includes("FLEXI"))return "FLEXI";
+  const raw=norm(v),k=key(v);
+  const tokens=raw.split(/[^A-Z0-9]+/).filter(Boolean);
+  if(tokens.includes("FLEXI")||tokens.includes("FLEX"))return "FLEXI";
+  if(["2WH","2W","2WHEEL","2WHEELER","2WHEELERS","TWOWHEEL","TWOWHEELER","MOTORCYCLE","MOTORBIKE"].includes(k)||
+     k.includes("2WHEEL")||tokens.includes("2WH")||tokens.includes("2W")||
+     (tokens.includes("2")&&tokens.includes("WHEEL"))||tokens.includes("MOTORCYCLE")||tokens.includes("MOTORBIKE"))return "2WH";
+  if(["3WH","3WC","3W","3WHEEL","3WHEELER","3WHEELERS","THREEWHEEL","THREEWHEELER","TRICYCLE"].includes(k)||
+     k.includes("3WHEEL")||tokens.includes("3WH")||tokens.includes("3WC")||tokens.includes("3W")||
+     (tokens.includes("3")&&tokens.includes("WHEEL"))||tokens.includes("TRICYCLE"))return "3WH";
   return "UNKNOWN";
 }
+const VEHICLE_FIELD_ALIASES=[
+  "Vehicle Type","Rider Vehicle Type","Driver Vehicle Type","Vehicle",
+  "Vehicle Category","Fleet Type","Driver Type","Rider Type","Vehicle Class",
+  "Type of Vehicle","Mode of Transport","Transport Type","Feeder Mode","Driver Group"
+];
 function riderVehicleValue(row){
-  return value(row,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type","Vehicle","Vehicle Category","Fleet Type"]);
+  if(!row||typeof row!=="object")return "";
+  const recognized=VEHICLE_FIELD_ALIASES.map(name=>value(row,[name])).find(raw=>vehicle(raw)!=="UNKNOWN");
+  return recognized||value(row,VEHICLE_FIELD_ALIASES);
+}
+function riderNameLooseKey(name){
+  const raw=String(name??"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toUpperCase();
+  const suffixes=new Set(["JR","SR","II","III","IV","V"]);
+  return raw.replace(/[^A-Z0-9]+/g," ").trim().split(/\\s+/)
+    .filter(token=>token.length>1&&!suffixes.has(token)).join("");
 }
 function activityDate(row,status){
   const names=[];
@@ -71,13 +89,20 @@ function activityDate(row,status){
   try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(d)}catch(_){return ""}
 }
 function rosterIndexes(){
-  const byId=new Map(),byName=new Map();
-  (typeof ridersData!=="undefined"&&Array.isArray(ridersData)?ridersData:[]).forEach(r=>{
-    const id=String(value(r,["Driver ID","Rider ID","ID"])||"").trim();
+  const byId=new Map(),byName=new Map(),byLooseName=new Map();
+  const rows=typeof ridersData!=="undefined"&&Array.isArray(ridersData)?ridersData:[];
+  rows.forEach(r=>{
+    const id=String(value(r,["Driver ID","Rider ID","ID","Driver Code"])||"").trim();
     const name=String(value(r,["Driver Name","Rider Name","Name"])||"").trim();
-    if(id)byId.set(key(id),r);if(name)byName.set(key(name),r);
+    if(id)byId.set(key(id),r);
+    if(name)byName.set(key(name),r);
+    const loose=riderNameLooseKey(name);
+    if(loose){
+      if(!byLooseName.has(loose))byLooseName.set(loose,r);
+      else if(key(value(byLooseName.get(loose),["Driver ID","Rider ID","ID"]))!==key(id))byLooseName.set(loose,null);
+    }
   });
-  return {byId,byName};
+  return {byId,byName,byLooseName,count:rows.length};
 }
 function assignmentMap(roster){
   const map=new Map();
@@ -191,9 +216,10 @@ function build(){
     const invalidDriverValue=v=>/^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i.test(String(v||"").trim());
     const driverId=invalidDriverValue(rawDriverId)?"":rawDriverId;
     const sourceName=invalidDriverValue(rawSourceName)?"":rawSourceName;
-    const rider=(driverId&&roster.byId.get(key(driverId)))||(sourceName&&roster.byName.get(key(sourceName)))||null;
-    const actualId=driverId||String(rider?.["Driver ID"]||"").trim();
-    const actualName=(driverId&&rider?String(rider["Driver Name"]||"").trim():"")||sourceName||String(rider?.["Driver Name"]||"").trim();
+    const rider=(driverId&&roster.byId.get(key(driverId)))||
+      (sourceName&&(roster.byName.get(key(sourceName))||roster.byLooseName.get(riderNameLooseKey(sourceName))))||null;
+    const actualId=driverId||String(value(rider,["Driver ID","Rider ID","ID","Driver Code"])||"").trim();
+    const actualName=(driverId&&rider?String(value(rider,["Driver Name","Rider Name","Name"])||"").trim():"")||sourceName||String(value(rider,["Driver Name","Rider Name","Name"])||"").trim();
     const hasScanner=!!(actualId||actualName);
     const riderKey=hasScanner?(actualId?"ID:"+key(actualId):"NAME:"+key(actualName)):"";
     // Assigned Today exports do not consistently include a vehicle field.
@@ -201,6 +227,8 @@ function build(){
     // back to any vehicle value on the parcel export.
     const vehicleCandidates=[entry.vehicle,riderVehicleValue(rider),riderVehicleValue(assignedRow)];
     const vehicleType=vehicleCandidates.map(vehicle).find(type=>type!=="UNKNOWN")||"UNKNOWN";
+    const rosterMatched=!!rider;
+    const rosterVehicleRaw=riderVehicleValue(rider);
     const town=String(entry.town||value(assignedRow,["Town Name","Town","Delivery Town","Municipality"])||"").trim();
     const assigned=assignments.get(norm(town))||"";
     const assignedRider=assigned?roster.byName.get(key(assigned)):null;
@@ -220,7 +248,8 @@ function build(){
     records.push({
       row:row,tn:tn,orderId:String(entry.orderId||value(currentRow||assignedRow,["Order ID","Shopee Order SN","Order SN","Order Number"])||""),
       town:town,townKey:norm(town),actualId:actualId,actualName:actualName||(actualId?"Driver "+actualId:"Unidentified"),
-      riderKey:riderKey,hasScanner:hasScanner,vehicle:vehicleType,assigned:assigned,
+      riderKey:riderKey,hasScanner:hasScanner,vehicle:vehicleType,rosterMatched:rosterMatched,
+      rosterVehicleRaw:rosterVehicleRaw,assigned:assigned,
       comparison:comparison,status:displayStatus,onhold:onhold,delivered:delivered,
       delivering:delivering,area:String((currentRow||assignedRow)?._area||"").trim().toUpperCase(),
       date:String(entry.dateKey||today),assignmentDate:String(entry.dateKey||today),
@@ -228,7 +257,7 @@ function build(){
       attributionSource:"Planning Board Assigned Today cloud ledger",
     });
   });
-  return {records:records,sourceCount:eligibleByKey.size};
+  return {records:records,sourceCount:eligibleByKey.size,rosterCount:roster.count};
 }
 function setNumber(id,n){const el=byId(id);if(el)el.textContent=Number(n||0).toLocaleString()}
 function optionList(values,selected,label){
@@ -295,11 +324,18 @@ function render(){
   if(src)src.textContent=data.sourceCount?data.sourceCount.toLocaleString()+" Planning Board Assigned Today parcels":"No Assigned Today parcels in the shared snapshot";
   const unidentified=rows.filter(r=>!r.hasScanner).length;
   const unclassifiedRiders=riders.filter(r=>r.vehicle==="UNKNOWN").length;
+  const rosterMatchedRiders=new Set(scanned.filter(r=>r.rosterMatched).map(r=>r.riderKey)).size;
   const note=byId("actualScannedNote");
   if(note){
     let t=scanned.length.toLocaleString()+" Assigned Today parcel(s) are linked to the rider shown in the Planning Board export.";
     if(unidentified)t+=" "+unidentified.toLocaleString()+" assigned parcel(s) have no rider ID/name and are shown as unattributed.";
-    if(unclassifiedRiders)t+=" Vehicle type is not classified for "+unclassifiedRiders.toLocaleString()+" rider(s); it is looked up from the shared Riders Data roster.";
+    if(unclassifiedRiders){
+      t+=" Vehicle type is not classified for "+unclassifiedRiders.toLocaleString()+" rider(s). Shared Riders Data roster: "+
+        Number(data.rosterCount||0).toLocaleString()+" rows; "+rosterMatchedRiders.toLocaleString()+" of "+riders.length.toLocaleString()+" assigned riders matched.";
+      if(!data.rosterCount)t+=" Upload the current Riders CSV in the Riders Data section to populate vehicle types.";
+      else if(!rosterMatchedRiders)t+=" Rider IDs/names did not match the shared roster.";
+      else t+=" Check the Vehicle Type values for the matched roster rows.";
+    }
     t+=" Rider attribution is based on Planning Board Assigned Today data, not a verified physical scan event.";
     note.textContent=t;
   }
@@ -366,7 +402,12 @@ window.__badocGetActualScannedByRidersData=function(){return build()};
  // has also loaded instead of leaving the initial "Waiting" state on screen.
  setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
 window.addEventListener("badoc:parcel-data-updated",render);
-window.addEventListener("badoc:assigned-today-ledger-updated",render);
+window.addEventListener("badoc:assigned-today-ledger-updated",function(){
+  render();
+  if(window.__badocRidersDataCloudLoaded!==true&&typeof window.__badocReloadSharedRidersData==="function"){
+    window.__badocReloadSharedRidersData().then(()=>render()).catch(error=>console.warn("Riders Data cloud refresh:",error));
+  }
+});
 window.addEventListener("badoc:riders-data-updated",render);
 document.addEventListener("input",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
 document.addEventListener("change",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
