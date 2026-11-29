@@ -27,6 +27,8 @@
   let historyReady = false;
   let historyByKey = new Map();
   let writeChain = Promise.resolve();
+  let cloudWriteChain = Promise.resolve();
+  let pendingSharedHistoryRows = [];
   let renderQueued = false;
   let lastRenderManilaDayKey = "";
   let baseRender = null;
@@ -283,33 +285,72 @@
     });
     return records;
   }
-  function persistRecords(records) {
-    if (!records.length) return Promise.resolve();
+  function mergeHistoryRecord(previous, record) {
+    if (!previous) return { ...record };
+    const previousId = String(previous.riderId || "").trim();
+    const incomingId = String(record.riderId || "").trim();
+    const idConflict = !!(previousId && incomingId && key(previousId) !== key(incomingId));
+    return {
+      ...previous,
+      key: previous.key || record.key,
+      tn: previous.tn || record.tn,
+      onholdDate: previous.onholdDate || record.onholdDate,
+      onholdAt: previous.onholdAt || record.onholdAt,
+      riderId: previousId || incomingId,
+      riderName: String(previous.riderName || "").trim() || (!idConflict ? String(record.riderName || "").trim() : ""),
+      atNumber: previous.atNumber || record.atNumber,
+      town: previous.town || record.town,
+      vehicle: previous.vehicle || record.vehicle,
+      area: previous.area || record.area,
+      orderId: previous.orderId || record.orderId,
+      recordedAt: Number(previous.recordedAt || record.recordedAt || 0)
+    };
+  }
+  function setHistoryCloudStatus(message, state = "") {
+    window.__badocActualScannedOnholdHistoryCloudState = state || message;
+    const node = document.getElementById("actualScannedHistoryCloudStatus");
+    if (node) node.textContent = message;
+  }
+  function queueCloudHistorySync(records) {
+    if (!Array.isArray(records) || !records.length) return cloudWriteChain;
+    cloudWriteChain = cloudWriteChain.then(async () => {
+      const save = window.__badocCloudSaveActualScannedOnholdHistory;
+      if (typeof save !== "function") {
+        setHistoryCloudStatus("OnHold history: cloud sync is not available yet", "waiting");
+        return;
+      }
+      setHistoryCloudStatus("OnHold history: syncing to shared cloud…", "syncing");
+      try {
+        const result = await save(records);
+        setHistoryCloudStatus("OnHold history: synced to shared cloud · " + Number(result?.historyCount || records.length).toLocaleString() + " events", "synced");
+      } catch (error) {
+        console.warn("BADOC Actual Scanned OnHold cloud sync failed; local history remains saved:", error);
+        setHistoryCloudStatus("OnHold history: cloud sync failed; saved locally and will retry on a later update", "error");
+      }
+    }).catch(error => console.warn("BADOC OnHold history sync queue:", error));
+    return cloudWriteChain;
+  }
+  function persistRecords(records, options = {}) {
+    if (!Array.isArray(records) || !records.length) return Promise.resolve();
+    const changed = [];
     records.forEach(record => {
+      if (!record?.key || !record?.tn) return;
       const previous = historyByKey.get(record.key);
-      if (!previous) {
-        historyByKey.set(record.key, record);
-      } else {
-        // A first snapshot may have no rider fields. Fill missing attribution
-        // from a later export without replacing the first OnHold date.
-        historyByKey.set(record.key, {
-          ...previous,
-          riderId: previous.riderId || record.riderId,
-          riderName: previous.riderName || record.riderName,
-          atNumber: previous.atNumber || record.atNumber,
-          town: previous.town || record.town,
-          vehicle: previous.vehicle || record.vehicle,
-          area: previous.area || record.area,
-          orderId: previous.orderId || record.orderId
-        });
+      const merged = mergeHistoryRecord(previous, record);
+      const fields = ["riderId","riderName","atNumber","town","vehicle","area","orderId","onholdAt"];
+      const differs = !previous || fields.some(field => String(previous[field] || "") !== String(merged[field] || ""));
+      if (differs) {
+        historyByKey.set(record.key, merged);
+        changed.push(merged);
       }
     });
+    if (!changed.length) return Promise.resolve();
     saveLegacyKeys();
     writeChain = writeChain.then(async () => {
       const db = await openDb();
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      records.forEach(record => store.put(historyByKey.get(record.key) || record));
+      changed.forEach(record => store.put(historyByKey.get(record.key) || record));
       await new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
         tx.onerror = () => reject(tx.error || new Error("OnHold history write failed"));
@@ -318,7 +359,10 @@
     }).catch(error => {
       console.warn("BADOC Actual Scanned OnHold history could not be saved:", error);
     });
-    return writeChain;
+    return writeChain.then(async () => {
+      window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
+      if (options.syncCloud !== false) await queueCloudHistorySync(changed);
+    });
   }
   function captureRows(rows) {
     return persistRecords(collectRows(rows));
@@ -331,6 +375,17 @@
       batches.forEach(batch => { if (Array.isArray(batch?.rows)) all.push(...batch.rows); });
     }
     return captureRows(all);
+  }
+  async function mergeSharedHistoryRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    if (!historyReady) {
+      pendingSharedHistoryRows = [...pendingSharedHistoryRows, ...rows];
+      return;
+    }
+    await persistRecords(rows, { syncCloud: false });
+    window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
+    setHistoryCloudStatus("OnHold history: synced from shared cloud · " + historyByKey.size.toLocaleString() + " events", "synced");
+    window.__badocRenderActualScannedByRiders?.();
   }
   async function loadHistory() {
     try {
@@ -347,6 +402,18 @@
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
     } finally {
       historyReady = true;
+      const sharedRows = [
+        ...(Array.isArray(window.__badocActualScannedOnholdHistoryRows) ? window.__badocActualScannedOnholdHistoryRows : []),
+        ...pendingSharedHistoryRows
+      ];
+      pendingSharedHistoryRows = [];
+      if (sharedRows.length) await persistRecords(sharedRows, { syncCloud: false });
+      window.__badocActualScannedOnholdHistoryRows = [...historyByKey.values()];
+      setHistoryCloudStatus(
+        "OnHold history: " + (sharedRows.length ? "loaded from shared cloud" : "checking shared cloud") + " · " +
+        historyByKey.size.toLocaleString() + " local/shared events",
+        sharedRows.length ? "synced" : "checking"
+      );
       window.__badocRenderActualScannedByRiders?.();
     }
   }
@@ -762,6 +829,10 @@
   window.addEventListener("badoc:riders-data-updated", function () {
     window.__badocRenderActualScannedByRiders?.();
   });
+  window.addEventListener("badoc:actual-scanned-onhold-history-updated", event => {
+    mergeSharedHistoryRows(Array.isArray(event?.detail?.rows) ? event.detail.rows : [])
+      .catch(error => console.warn("BADOC shared OnHold history merge:", error));
+  });
 
   baseRender = window.__badocRenderActualScannedByRiders || null;
   baseGetData = window.__badocGetActualScannedByRidersData || null;
@@ -774,8 +845,20 @@
   if (baseRender) window.__badocRenderActualScannedByRiders = patchedRender;
 
   // Load history first, then capture the currently available uploads/exports.
-  loadHistory().then(() => {
-    captureCurrentState();
+  loadHistory().then(async () => {
+    await captureCurrentState();
+    // Migrate history captured by older builds from this device into the shared
+    // cloud ledger. The cloud writer merges by date + TN, so this is idempotent.
+    const localRows = [...historyByKey.values()];
+    const sharedRows = Array.isArray(window.__badocActualScannedOnholdHistoryRows)
+      ? window.__badocActualScannedOnholdHistoryRows : [];
+    const sharedKeys = new Map(sharedRows.map(row => [row.key, row]));
+    const pendingRows = localRows.filter(row => {
+      const shared = sharedKeys.get(row.key);
+      return !shared || ["riderId","riderName","atNumber","town","vehicle","area","orderId"]
+        .some(field => String(row[field] || "") && !String(shared[field] || ""));
+    });
+    if (pendingRows.length) await queueCloudHistorySync(pendingRows);
   });
   Promise.resolve(window.__badocOnholdExportsReady).then(() => captureCurrentState()).catch(() => {});
 })();
