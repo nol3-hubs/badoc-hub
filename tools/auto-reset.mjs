@@ -35,16 +35,17 @@ const startedAt = manilaNow();
 const operationalDate = (!IS_SCHEDULED || startedAt.hour === 23) ? startedAt.date : addDays(startedAt.date, -1);
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
-  // Strict midnight-only policy: the scheduled job must begin on the
-  // operational date between 11:00 PM and 11:59 PM Manila. It may wait
-  // across midnight, but it must never perform a late morning catch-up.
-  return t.date === operationalDate && t.hour === 23;
+  // One daily reset only. A scheduled job may start at 11 PM on the
+  // operational date or recover after midnight, but the reset must finish
+  // before 2:00 AM Manila. No later-morning catch-up is permitted.
+  return (t.date === operationalDate && t.hour === 23) ||
+    (t.date === resetDate && t.hour < 2);
 }
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
   throw new Error(
     'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
-    'Allowed: 11:00 PM–11:59 PM on the operational date only; reset execution is at 12:00 AM Manila. ' +
+    'Allowed: 11:00 PM on the operational date through 1:59 AM on the reset date; reset must complete before 2:00 AM Manila. ' +
     'Nothing was changed; this run must be investigated rather than reported as success.'
   );
 }
@@ -217,6 +218,12 @@ try {
   }
   if (manilaNow().date !== resetDate) throw new Error('SAFE STOP: current Manila date does not match the expected reset date ' + resetDate + '.');
 
+  const beforeReset = manilaNow();
+  if (beforeReset.date !== resetDate || beforeReset.hour >= 2) {
+    throw new Error('SAFE STOP: reset cannot start because the 2:00 AM Manila completion deadline has passed.');
+  }
+  const secondsUntilTwoAM = (2 - beforeReset.hour) * 3600 - beforeReset.minute * 60 - beforeReset.second;
+  const resetDeadlineMs = Math.max(1000, secondsUntilTwoAM * 1000);
   await page.evaluate(() => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
     if (typeof window.__badocRunDailyReset !== 'function') throw new Error('Guarded reset entry point is unavailable.');
@@ -228,7 +235,7 @@ try {
       const status = JSON.parse(localStorage.getItem('badoc_reset_status') || 'null');
       return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
     } catch (_) { return false; }
-  }, 8 * 60 * 1000, 'daily reset completion status', resetDate);
+  }, resetDeadlineMs, 'daily reset completion before 2:00 AM Manila', resetDate);
   console.log('Daily History, CFR summary, and guarded 12:00 AM reset completed for ' + resetDate + '.');
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
