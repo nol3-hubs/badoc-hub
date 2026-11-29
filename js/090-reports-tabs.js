@@ -106,14 +106,55 @@
           if(batchSearchExportPending)finishBatchSearchReportError(message);
         },timeoutMs);
       }
-      function batchSearchRowsToTsv(rows,headers){
-        if(!Array.isArray(rows)||!rows.length)return "";
-        const columns=Array.isArray(headers)&&headers.length
-          ?headers.map(value=>String(value??""))
-          :Object.keys(rows[0]||{});
-        if(!columns.length)return "";
-        const tab=String.fromCharCode(9),lineBreak=String.fromCharCode(13,10);
-        return [columns.map(cleanCell).join(tab),...rows.map(row=>columns.map(header=>cleanCell(row&&row[header])).join(tab))].join(lineBreak);
+      function parseBatchSearchCsvMatrix(text){
+        const input=String(text||"").replace(/^\uFEFF/,"");
+        const rows=[];let row=[],cell="",quoted=false;
+        for(let i=0;i<input.length;i++){
+          const ch=input[i],next=input[i+1];
+          if(quoted){
+            if(ch==='"'&&next==='"'){cell+='"';i++;}
+            else if(ch==='"')quoted=false;
+            else cell+=ch;
+          }else if(ch==='"'&&cell.length===0)quoted=true;
+          else if(ch===","){row.push(cell);cell="";}
+          else if(ch==="\r"||ch==="\n"){
+            if(ch==="\r"&&next==="\n")i++;
+            row.push(cell);rows.push(row);row=[];cell="";
+          }else cell+=ch;
+        }
+        if(quoted)throw new Error("SPX Batch Search CSV contains an unclosed quoted cell.");
+        if(cell.length||row.length){row.push(cell);rows.push(row);}
+        return rows;
+      }
+      function batchSearchMatrixToTsv(matrix){
+        if(!Array.isArray(matrix)||!matrix.length)return "";
+        const quote=value=>{
+          const text=String(value??"");
+          return /[\t\r\n"]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
+        };
+        return matrix.map(row=>(Array.isArray(row)?row:[]).map(quote).join(String.fromCharCode(9))).join(String.fromCharCode(13,10));
+      }
+      function batchSearchMatrixToHtml(matrix){
+        const escape=value=>String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+        const rows=matrix.map(row=>"<tr>"+(Array.isArray(row)?row:[]).map(value=>"<td style=\"mso-number-format:'\\\\@';white-space:pre-wrap;\">"+escape(value)+"</td>").join("")+"</tr>").join("");
+        return "<html><head><meta charset=\"utf-8\"></head><body><table><tbody>"+rows+"</tbody></table></body></html>";
+      }
+      async function copyBatchSearchMatrix(button,matrix,successMessage){
+        if(!Array.isArray(matrix)||!matrix.length){setStatus(button,"No SPX source rows are loaded for this copy action yet.","warn");return false;}
+        const plain=batchSearchMatrixToTsv(matrix);
+        let copied=false;
+        try{
+          if(navigator.clipboard&&typeof navigator.clipboard.write==="function"&&typeof ClipboardItem==="function"&&window.isSecureContext){
+            const item=new ClipboardItem({
+              "text/html":new Blob([batchSearchMatrixToHtml(matrix)],{type:"text/html"}),
+              "text/plain":new Blob([plain],{type:"text/plain"})
+            });
+            await navigator.clipboard.write([item]);
+            copied=true;
+          }
+        }catch(_){}
+        if(copied){setStatus(button,successMessage,"success");return true;}
+        return copyText(button,plain,successMessage);
       }
       function finishBatchSearchReportError(message){
         clearBatchSearchReportWatchdog();
@@ -203,10 +244,15 @@
         if(data.type==="BADOC_SPX_BATCH_SEARCH_CSV"){
           clearBatchSearchReportWatchdog();
           try{
-            const rows=typeof parseCsvText==="function"?parseCsvText(String(data.csvText||"")):[];
-            if(!rows.length)throw new Error("SPX returned an empty Batch-Search Results file.");
-            window.__badocBatchSearchResultRows=rows;
-            window.__badocBatchSearchResultHeaders=Array.isArray(data.headers)?data.headers.map(value=>String(value??"")):Object.keys(rows[0]||{});
+            const matrix=parseBatchSearchCsvMatrix(String(data.csvText||""));
+            if(matrix.length<2)throw new Error("SPX returned a Batch Search file without both its original header and data rows.");
+            const sourceHeaders=Array.isArray(data.headers)?data.headers.map(value=>String(value??"")):matrix[0].map(value=>String(value??""));
+            if(sourceHeaders.length!==matrix[0].length||sourceHeaders.some((value,index)=>value!==String(matrix[0][index]??""))){
+              throw new Error("The SPX source header sequence does not match the copied file. No columns were rearranged.");
+            }
+            window.__badocBatchSearchResultMatrix=matrix;
+            window.__badocBatchSearchResultRows=matrix.slice(1);
+            window.__badocBatchSearchResultHeaders=sourceHeaders;
             window.__badocBatchSearchResultMeta={
               selectedDate:String(data.selectedDate||assignmentTaskReportDate()),
               sourceTaskId:String(data.sourceTaskId||""),
@@ -214,7 +260,7 @@
               chunkCount:Number(data.chunkCount||1),
               downloadedFileName:String(data.downloadedFileName||""),
               downloadedFileRows:Number(data.downloadedFileRows||0),
-              rowCount:Number(data.rowCount||rows.length),
+              rowCount:Number(data.rowCount||Math.max(0,matrix.length-1)),
               matchedCount:Number(data.matchedCount||0),
               notFoundCount:Number(data.notFoundCount||0),
               failedCount:Number(data.failedCount||0),
@@ -227,20 +273,18 @@
             batchSearchReportButton=null;
             const meta=window.__badocBatchSearchResultMeta;
             const summary="Completed "+meta.inputCount.toLocaleString()+" Assignment Task tracking-number row(s) · "+meta.matchedCount.toLocaleString()+" found · "+meta.notFoundCount.toLocaleString()+" not found"+(meta.failedCount?" · "+meta.failedCount.toLocaleString()+" failed":"")+". Copy the full results below.";
-            const failureReasons=[...new Set(rows.map(row=>String(row?.Error??row?.error??"").trim()).filter(Boolean))];
-            const failureReason=failureReasons[0]||"The SPX Batch Search request failed before usable results were returned.";
             const failureDetail=meta.failedCount
-              ?("One or more SPX search batches failed. "+meta.failedCount.toLocaleString()+" TN(s) were marked Search Failed (not Not Found). "+failureReason).slice(0,900)
+              ?("One or more SPX search batches failed. "+meta.failedCount.toLocaleString()+" TN(s) were not completed; the downloaded SPX rows shown here were not replaced with generated result columns.")
               :"";
             const copyTarget=button||root.querySelector('[data-report-copy="batch-search-result"]');
-            window.__badocOperationModalSetCopy?.("Copy Results",()=>copyText(
+            window.__badocOperationModalSetCopy?.("Copy Results",()=>copyBatchSearchMatrix(
               copyTarget,
-              batchSearchRowsToTsv(rows,window.__badocBatchSearchResultHeaders),
-              "Copied "+rows.length.toLocaleString()+" Batch Search result row(s) to the clipboard. Long numeric tracking IDs were kept as text."
+              matrix,
+              "Copied "+meta.rowCount.toLocaleString()+" downloaded SPX result row(s), including all original columns and header positions."
             ));
             if(button){
               button.disabled=false;
-              button.textContent="⧉ Batch Search Result ("+rows.length.toLocaleString()+")";
+              button.textContent="⧉ Batch Search Result ("+meta.rowCount.toLocaleString()+")";
               setStatus(button,summary,meta.failedCount?"warn":"success");
             }
             const batchDetails=[
@@ -516,11 +560,11 @@
               }
             }
           }else if(key==="batch-search-result"){
-            const resultRows=optionalRows("__badocBatchSearchResultRows");
+            const resultMatrix=Array.isArray(window.__badocBatchSearchResultMatrix)?window.__badocBatchSearchResultMatrix:[];
             const resultMeta=window.__badocBatchSearchResultMeta||{};
             const today=assignmentTaskReportDate();
-            if(resultRows.length&&resultMeta.selectedDate===today){
-              await copyText(button,batchSearchRowsToTsv(resultRows,window.__badocBatchSearchResultHeaders),"Copied "+resultRows.length.toLocaleString()+" Batch Search result row(s) to the clipboard. Tracking IDs are preserved as text.");
+            if(resultMatrix.length>1&&resultMeta.selectedDate===today){
+              await copyBatchSearchMatrix(button,resultMatrix,"Copied "+Math.max(0,resultMatrix.length-1).toLocaleString()+" downloaded SPX result row(s), including all original columns and header positions.");
             }else if(batchSearchExportPending){
               setStatus(button,"SPX Batch Search is already running. Wait for the export result.","warn");
             }else{
@@ -543,6 +587,9 @@
                 return;
               }
               batchSearchExportPending=true;
+              window.__badocBatchSearchResultMatrix=null;
+              window.__badocBatchSearchResultRows=[];
+              window.__badocBatchSearchResultHeaders=[];
               batchSearchReportButton=button;
               window.__badocOperationModalStart?.(
                 "Loading Batch Search Result",
