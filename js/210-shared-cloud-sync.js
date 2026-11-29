@@ -476,10 +476,14 @@
     if(window.__badocSyncAllInProgress)return 0;
     const rows=badocSaveOnholdExportRows(record.rows);
     window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
-    if(Array.isArray(record.onholdHistory)){
-      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,record.onholdHistory);
-      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{rows:window.__badocActualScannedOnholdHistoryRows,source:"cloud",count:window.__badocActualScannedOnholdHistoryRows.length}}))}catch{}
-    }
+    const cloudHistory=mergeOnholdHistoryLedger([],record.onholdHistory);
+    window.__badocActualScannedOnholdHistoryCloudRows=cloudHistory;
+    window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
+      window.__badocActualScannedOnholdHistoryRows,cloudHistory
+    );
+    try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{
+      rows:cloudHistory,source:"cloud",count:cloudHistory.length
+    }}))}catch{}
     try{await badocPersistOnholdExportRows(rows)}catch(error){console.warn("Assigned Today local cache save failed; cloud copy remains available:",error)}
     try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:window.__badocActualScannedAssignedLedgerRows.length,source:"cloud"}}))}catch{}
     if(!Array.isArray(record.assignedRiderLedger)&&rows.length&&typeof window.__badocCloudSaveAssignedTodayRiderLedger==="function"){
@@ -615,14 +619,14 @@
     if(!started)throw Error("Shared cloud sync is not ready.");
     const blob=await get(P.onholdExports);
     if(!blob){
-      const rows=[];
-      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,rows);
+      window.__badocActualScannedOnholdHistoryCloudRows=[];
       return {available:false,rows:[],count:0,checkedAt:Date.now()};
     }
     const record=JSON.parse(await blob.text());
     if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports")
       throw Error("Shared Assigned Today cloud record has an invalid format.");
-    const rows=Array.isArray(record.onholdHistory)?record.onholdHistory:[];
+    const rows=mergeOnholdHistoryLedger([],record.onholdHistory);
+    window.__badocActualScannedOnholdHistoryCloudRows=rows;
     const merged=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,rows);
     window.__badocActualScannedOnholdHistoryRows=merged;
     return {available:true,rows,count:rows.length,mergedCount:merged.length,savedAt:Number(record.onholdHistorySavedAt||0),checkedAt:Date.now()};
@@ -680,6 +684,13 @@
       seen.onholdExports=version;
       window.__badocOnholdExportRows=rows;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
+      window.__badocActualScannedOnholdHistoryCloudRows=onholdHistory;
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
+        window.__badocActualScannedOnholdHistoryRows,onholdHistory
+      );
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{
+        rows:onholdHistory,source:"cloud-save",count:onholdHistory.length
+      }}))}catch{}
       const live=badocGetOnholdRows(typeof getParcelCountRows==="function"?getParcelCountRows():[],false);
       window.__badocOnholdTnKeys=new Set(live.map(row=>badocOnholdKey(spxTN(row))).filter(Boolean));
       try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:assignedRiderLedger.length,source:"cloud-save"}}))}catch{}
@@ -741,8 +752,13 @@
       }
       if(stateError)throw stateError;
       seen.onholdExports=version;
-      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,verifiedHistory);
-      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{rows:window.__badocActualScannedOnholdHistoryRows,source:"cloud-save",count:window.__badocActualScannedOnholdHistoryRows.length}}))}catch{}
+      window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],verifiedHistory);
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
+        window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
+      );
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{
+        rows:window.__badocActualScannedOnholdHistoryCloudRows,source:"cloud-save",count:window.__badocActualScannedOnholdHistoryCloudRows.length
+      }}))}catch{}
       await announce("onholdExports","history-save");
       status("Actual Scanned OnHold history synced to shared cloud");
       return {historyCount:verifiedHistory.length,version,savedAt:payload.onholdHistorySavedAt};
@@ -824,6 +840,13 @@
       await announce("onholdExports","clear-rows");
       await badocClearOnholdExportRows();
       window.__badocActualScannedAssignedLedgerRows=preservedLedger;
+      window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],payload.onholdHistory);
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
+        window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
+      );
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{
+        rows:window.__badocActualScannedOnholdHistoryCloudRows,source:"cloud-clear-preserve",count:window.__badocActualScannedOnholdHistoryCloudRows.length
+      }}))}catch{}
       try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:preservedLedger.length,source:"cloud-preserved-after-onhold-clear"}}))}catch{}
       return true;
     }finally{
