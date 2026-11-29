@@ -46,6 +46,17 @@ if (IS_SCHEDULED && !inResetWindow(startedAt)) {
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ timezoneId: 'Asia/Manila', viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
+
+// Use CSP-compatible polling instead of Playwright's page.waitForFunction.
+async function waitForPageCondition(predicate, timeout, description, arg) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await page.evaluate(predicate, arg)) return true;
+    await sleep(POLL_MS);
+  }
+  throw new Error('Timed out waiting for ' + description + '.');
+}
+
 page.on('console', msg => {
   if (msg.type() === 'warning' || msg.type() === 'error') console.log('[app]', msg.text().slice(0, 300));
 });
@@ -56,12 +67,12 @@ try {
   await page.addInitScript(() => { window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = true; });
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-  await page.waitForFunction(() =>
+  await waitForPageCondition(() =>
     typeof window.__badocSharedPullNow === 'function' &&
     typeof window.__badocCaptureDailyHistory === 'function' &&
     typeof window.__badocRunDailyReset === 'function' &&
     !!window.BadocCloud,
-    null, { timeout: 60000 }
+    60000, 'Badoc Hub automation functions'
   );
 
   const markerDate = await page.evaluate(async () => {
@@ -87,21 +98,21 @@ try {
   // An empty but successfully loaded Parcel Count dataset is valid. Wait for
   // the import state itself, not for at least one parcel row; otherwise a
   // legitimate empty day prevents the guarded reset forever.
-  const waitForParcelData = async timeout => page.waitForFunction(() => {
+  const waitForParcelData = async timeout => waitForPageCondition(() => {
     try {
       return !!current && Array.isArray(current.valid) && Array.isArray(current.mis) &&
         Array.isArray(current.rows);
     } catch (_) { return false; }
-  }, null, { timeout });
+  }, timeout, 'parcel count data to load');
 
   console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(90000);
-  await page.waitForFunction(() => {
+  await waitForPageCondition(() => {
     const e = window.__badocEodDashboard;
     return !!(e && Number(e.updatedAt) > 0 && e.date && Object.keys(e).length > 3);
-  }, null, { timeout: 60000 });
-  await page.waitForFunction(() => !!window.__badocCfr1Details, null, { timeout: 60000 });
+  }, 60000, 'EOD dashboard data');
+  await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
 
   const firstStats = await page.evaluate(() => ({
     valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
@@ -138,11 +149,11 @@ try {
   const eodRefresh = page.locator('#eodRefreshBtn');
   if (!(await eodRefresh.count())) throw new Error('EOD refresh button is missing; refusing to save an unrefreshed EOD snapshot.');
   await eodRefresh.click();
-  await page.waitForFunction(previous => {
+  await waitForPageCondition(previous => {
     const e = window.__badocEodDashboard;
     return !!(e && Number(e.updatedAt) > previous && e.date && Object.keys(e).length > 3);
-  }, oldEodUpdate, { timeout: 30000 });
-  await page.waitForFunction(() => !!window.__badocCfr1Details, null, { timeout: 30000 });
+  }, 30000, 'refreshed EOD dashboard data', oldEodUpdate);
+  await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
 
   const finalStats = await page.evaluate(() => ({
     valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
@@ -195,12 +206,12 @@ try {
     window.__badocRunDailyReset();
   });
 
-  await page.waitForFunction(date => {
+  await waitForPageCondition(date => {
     try {
       const status = JSON.parse(localStorage.getItem('badoc_reset_status') || 'null');
       return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
     } catch (_) { return false; }
-  }, resetDate, { timeout: 8 * 60 * 1000, polling: POLL_MS });
+  }, 8 * 60 * 1000, 'daily reset completion status', resetDate);
   console.log('Daily History, CFR summary, and guarded 12:00 AM reset completed for ' + resetDate + '.');
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
