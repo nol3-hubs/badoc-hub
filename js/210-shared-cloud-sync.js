@@ -359,6 +359,7 @@
           ridersData=rr;
           if(typeof initRidersData==="function")initRidersData();
           if(typeof renderRiders==="function")renderRiders();
+          try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:ridersData.length,source:"shared-cloud"}}))}catch{}
         }
       }
     }catch(e){console.warn("Riders data parse:",e)}
@@ -462,7 +463,7 @@
     }catch(e){console.warn("Rider selections parse:",e);return false}
   }
 
-  let seen={upload:0,linehaul:0,volumeSnapshot:-1,onholdExports:-1,settings:0,layout:0,notes:0};
+  let seen={upload:0,linehaul:0,volumeSnapshot:-1,onholdExports:-1,settings:-1,layout:0,notes:0};
   async function pull(kind){
     if(pulling){ if(kind)queuedPullKinds.add(kind); else queuedPullKinds.add("__all__"); return; }
     pulling=true;
@@ -999,6 +1000,7 @@
       if(typeof initRidersData==="function")initRidersData();
       if(typeof renderRiders==="function")renderRiders();
       if(typeof render==="function")render();
+      try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:0,source:"cloud-clear"}}))}catch{}
       let lastErr=null;
       for(let attempt=0;attempt<3;attempt++){
         try{
@@ -1032,6 +1034,7 @@
         // The dashboard is fully initialized by the time a rider upload occurs.
         // Refresh town cards here, not during the initial renderRiders() call.
         if(typeof render==="function")render();
+        try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:ridersData.length,source:"local-upload"}}))}catch{}
         const version=Date.now();
         await put(P.riders,new Blob([JSON.stringify(ridersData)],{type:"application/json"}),"application/json");
         await setState({settings_version:version});
