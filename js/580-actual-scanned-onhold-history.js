@@ -2,8 +2,8 @@
  * BADOC Hub — Actual Scanned by Riders: persistent OnHold history overlay
  * Version: 2.0.0
  * Load this AFTER actual-scanned.js.
- * This module preserves Ever OnHold history and a per-date Assignment Task
- * ledger so later status exports can recover rider attribution by tracking number.
+ * This module preserves Ever OnHold history and reads rider attribution from
+ * the shared Planning Board Assigned Today cloud ledger.
  */
 (function () {
   "use strict";
@@ -13,10 +13,6 @@
   const TASK_STORE_NAME = "assignmentTasks";
   const TASK_STORE_VERSION = 2;
   const HISTORY_KEY = "badoc_hold_history_v2"; // existing legacy TN-only history
-  const AT_MAP_STORAGE_KEY = "badoc_actual_scanned_at_rider_map_v1";
-  const TASK_MAP_STORAGE_KEY = "badoc_actual_scanned_assignment_tasks_v1";
-  const AT_NUMBER_ALIASES = ["AT Number", "AT No", "Assignment Task Number", "Assignment Task No", "Assignment Task ID", "assignment_task_number", "assignment_task_id", "Task Number", "Task No"];
-  const TASK_TN_ALIASES = ["SPX Tracking Number", "SPX TN", "SLS Tracking Number", "Tracking Number", "Tracking No", "SPX Tracking No", "Waybill Number", "AWB"];
   const INVALID_DRIVER = /^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i;
   const ALL_DATES_VALUE = "__ALL_DATES__";
   const UNATTRIBUTED_RIDER_KEY = "UNATTRIBUTED_ONHOLD";
@@ -27,17 +23,10 @@
   const ONHOLD_TIME_ALIASES = ["OnHold Time", "On Hold Time", "OnHold Date Time", "On Hold Date Time", "OnHold Timestamp"];
   const RIDER_ID_ALIASES = ["Driver ID", "Rider ID", "Delivery Driver ID", "Delivery Rider ID", "Last Mile Driver ID", "LM Driver ID", "Scan Driver ID", "Actual Driver ID", "Courier ID"];
   const RIDER_NAME_ALIASES = ["Driver Name", "Rider Name", "Delivery Driver Name", "Delivery Rider Name", "Last Mile Driver Name", "LM Driver Name", "Scan Driver Name", "Actual Driver Name", "Courier Name", "Driver", "Rider"];
-  const TASK_RIDER_ID_ALIASES = [...RIDER_ID_ALIASES, "Assigned Rider ID", "Assigned Driver ID", "Task Rider ID"];
-  const TASK_RIDER_NAME_ALIASES = [...RIDER_NAME_ALIASES, "Assigned Rider", "Assigned Driver Name", "Assigned Driver", "Task Rider Name"];
 
   let dbPromise = null;
   let historyReady = false;
   let historyByKey = new Map();
-  let assignmentTaskRows = [];
-  let assignmentTaskDate = "";
-  let assignmentTaskRowsByDate = new Map();
-  let assignmentTaskWriteChain = Promise.resolve();
-  let assignmentTaskRequestDate = "";
   let writeChain = Promise.resolve();
   let renderQueued = false;
   let lastRenderManilaDayKey = "";
@@ -170,97 +159,6 @@
     const parsed = parseManilaStamp(raw);
     return parsed?.dateKey || fallback;
   }
-  function rowActivityDate(row, fallback) {
-    return dateKeyFromRaw(field(row, [
-      "Assigned Time", "Assignment Time", "Assigned Date", "Assignment Date",
-      "AT Date", "Task Date", "Created Time", "Create Time", "Created Date",
-      "Create Date", "Date", "Activity Date", "DATE"
-    ]), fallback);
-  }
-  function normalizeAssignmentTaskRow(row, fallbackDate) {
-    return {
-      dateKey: rowActivityDate(row, fallbackDate),
-      trackingNumber: field(row, TASK_TN_ALIASES),
-      atNumber: field(row, AT_NUMBER_ALIASES),
-      riderId: field(row, TASK_RIDER_ID_ALIASES),
-      riderName: field(row, TASK_RIDER_NAME_ALIASES)
-    };
-  }
-  function allAssignmentTaskRows() {
-    const byDate = new Map(assignmentTaskRowsByDate);
-    const liveRows = Array.isArray(window.__badocAssignmentTaskRows) ? window.__badocAssignmentTaskRows : [];
-    const liveDate = String(window.__badocAssignmentTaskMeta?.selectedDate || "").trim();
-    if (liveRows.length && liveDate) byDate.set(liveDate, liveRows);
-    if (assignmentTaskRows.length && assignmentTaskDate && !byDate.has(assignmentTaskDate)) byDate.set(assignmentTaskDate, assignmentTaskRows);
-    const result = [];
-    byDate.forEach((rows, dateKey) => {
-      (Array.isArray(rows) ? rows : []).forEach(row => {
-        const normalized = normalizeAssignmentTaskRow(row, dateKey);
-        if (normalized.trackingNumber) result.push(normalized);
-      });
-    });
-    return result;
-  }
-  function assignmentTaskRowsForDate(dateKey) {
-    return allAssignmentTaskRows().filter(row => row.dateKey === dateKey);
-  }
-  function assignmentIdentityKey(row) {
-    const rawId = String(row?.riderId || "").trim();
-    const rawName = String(row?.riderName || "").trim();
-    const id = INVALID_DRIVER.test(rawId) ? "" : rawId;
-    const name = INVALID_DRIVER.test(rawName) ? "" : rawName;
-    const roster = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
-    const matched = roster.find(item =>
-      (id && key(item["Driver ID"]) === key(id)) ||
-      (name && key(item["Driver Name"]) === key(name))
-    );
-    const resolvedId = id || String(matched?.["Driver ID"] || "").trim();
-    if (resolvedId) return "ID:" + key(resolvedId);
-    return name ? "NAME:" + key(name) : "";
-  }
-  function uniqueIdentity(rows) {
-    const identities = new Map();
-    rows.forEach(row => {
-      const identityKey = assignmentIdentityKey(row);
-      if (!identityKey) return;
-      const previous = identities.get(identityKey);
-      if (!previous || (!previous.riderId && row.riderId) || (!previous.riderName && row.riderName)) identities.set(identityKey, row);
-    });
-    return identities.size === 1 ? [...identities.values()][0] : null;
-  }
-  function rowsAtLatestEligibleAssignmentDate(rows, targetDate) {
-    const eligible = targetDate ? rows.filter(row => row.dateKey && row.dateKey <= targetDate) : rows.slice();
-    const candidates = eligible.length ? eligible : rows;
-    if (!candidates.length) return [];
-    const latestDate = candidates.reduce((latest, row) => row.dateKey > latest ? row.dateKey : latest, "");
-    return candidates.filter(row => row.dateKey === latestDate);
-  }
-  function findAtMapRider(atNumber, dateKey) {
-    const atKey = key(atNumber);
-    if (!atKey) return null;
-    return uniqueIdentity(rowsAtLatestEligibleAssignmentDate(
-      allAssignmentTaskRows().filter(row => key(row.atNumber) === atKey), dateKey
-    ));
-  }
-  function findTaskMatch(tn, dateKey) {
-    const tnKey = key(tn);
-    if (!tnKey) return null;
-    const rows = rowsAtLatestEligibleAssignmentDate(
-      allAssignmentTaskRows().filter(row => key(row.trackingNumber) === tnKey), dateKey
-    );
-    if (!rows.length) return null;
-    const latestDate = rows[0].dateKey || dateKey || "";
-    const direct = uniqueIdentity(rows);
-    const atNumbers = [...new Set(rows.map(row => key(row.atNumber)).filter(Boolean))];
-    if (direct) return { ...direct, dateKey: latestDate, source: "Saved Assignment Task" };
-    if (atNumbers.length === 1) {
-      const atNumber = rows.find(row => row.atNumber)?.atNumber || "";
-      const mapped = findAtMapRider(atNumber, latestDate);
-      if (mapped) return { ...mapped, atNumber, dateKey: latestDate, source: "Saved Assignment Task AT match" };
-      return { atNumber, dateKey: latestDate, source: "Assignment Task AT only" };
-    }
-    return { atNumber: "", dateKey: latestDate, ambiguous: true, source: "Conflicting saved Assignment Task records" };
-  }
   function riderVehicle(riderId, riderName, fallback = "") {
     const roster = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
     const matched = roster.find(row =>
@@ -268,6 +166,26 @@
       (riderName && key(row["Driver Name"]) === key(riderName))
     );
     return matched?.["Vehicle Type"] || fallback || "";
+  }
+  function findAssignedTodayLedgerMatch(tn, date) {
+    const trackingKey = key(tn);
+    const dateKey = dateKeyFromRaw(date, todayManilaKey());
+    if (!trackingKey || !dateKey) return null;
+    const rows = Array.isArray(window.__badocActualScannedAssignedLedgerRows)
+      ? window.__badocActualScannedAssignedLedgerRows : [];
+    const matches = rows.filter(item =>
+      key(item?.trackingKey || item?.trackingNumber) === trackingKey &&
+      String(item?.dateKey || "") === dateKey
+    );
+    if (!matches.length) return null;
+    const identities = new Map();
+    matches.forEach(item => {
+      const id = String(item?.riderId || "").trim();
+      const name = String(item?.riderName || "").trim();
+      const identity = id ? "ID:" + key(id) : (name ? "NAME:" + key(name) : "");
+      if (identity) identities.set(identity, item);
+    });
+    return identities.size === 1 ? [...identities.values()][0] : null;
   }
   function resolveOnholdAttribution({ tn, row = null, event = null, date = "", actualId = "", actualName = "", hasScanner = false } = {}) {
     const dateKey = dateKeyFromRaw(date, todayManilaKey());
@@ -282,145 +200,30 @@
         riderId: directId, riderName: directName || (directId ? "Driver " + directId : ""),
         riderKey: directId ? "ID:" + key(directId) : "NAME:" + key(directName),
         vehicle: event?.vehicle || riderVehicle(directId, directName, ""),
-        atNumber: event?.atNumber || field(row, AT_NUMBER_ALIASES),
-        assignmentDate: "", source: eventId || eventName ? "OnHold event" : "Current scanner"
+        atNumber: event?.atNumber || field(row, ["AT Number", "AT No"]),
+        assignmentDate: "", source: eventId || eventName ? "OnHold event" : "SPX parcel export"
       };
     }
-    const task = findTaskMatch(tn, dateKey);
-    if (task?.riderId || task?.riderName) {
+    const assigned = findAssignedTodayLedgerMatch(tn, dateKey);
+    if (assigned?.riderId || assigned?.riderName) {
+      const riderId = String(assigned.riderId || "").trim();
+      const riderName = String(assigned.riderName || "").trim() || (riderId ? "Driver " + riderId : "");
       return {
-        riderId: task.riderId || "", riderName: task.riderName || (task.riderId ? "Driver " + task.riderId : ""),
-        riderKey: task.riderId ? "ID:" + key(task.riderId) : "NAME:" + key(task.riderName),
-        vehicle: riderVehicle(task.riderId, task.riderName, event?.vehicle || ""),
-        atNumber: task.atNumber || event?.atNumber || field(row, AT_NUMBER_ALIASES),
-        assignmentDate: task.dateKey || "", source: task.source || "Saved Assignment Task"
-      };
-    }
-    const atNumber = task?.atNumber || event?.atNumber || field(row, AT_NUMBER_ALIASES);
-    const mapped = atNumber ? findAtMapRider(atNumber, dateKey) : null;
-    if (mapped) {
-      return {
-        riderId: mapped.riderId || "", riderName: mapped.riderName || (mapped.riderId ? "Driver " + mapped.riderId : ""),
-        riderKey: mapped.riderId ? "ID:" + key(mapped.riderId) : "NAME:" + key(mapped.riderName),
-        vehicle: riderVehicle(mapped.riderId, mapped.riderName, event?.vehicle || ""),
-        atNumber, assignmentDate: mapped.dateKey || dateKey, source: "Saved Assignment Task AT match"
+        riderId, riderName,
+        riderKey: riderId ? "ID:" + key(riderId) : "NAME:" + key(riderName),
+        vehicle: riderVehicle(riderId, riderName, assigned.vehicle || event?.vehicle || ""),
+        atNumber: event?.atNumber || field(row, ["AT Number", "AT No"]),
+        assignmentDate: String(assigned.dateKey || dateKey),
+        source: "Planning Board Assigned Today cloud ledger"
       };
     }
     return {
       riderId: "", riderName: "Unattributed OnHold", riderKey: "",
-      vehicle: event?.vehicle || "", atNumber, source: "Unattributed OnHold"
+      vehicle: event?.vehicle || "", atNumber: event?.atNumber || field(row, ["AT Number", "AT No"]),
+      source: "Unattributed OnHold"
     };
   }
-  function setAssignmentTaskStatus(message, isError = false) {
-    const element = document.getElementById("actualScannedSourceStatus");
-    if (!element) return;
-    const current = String(element.textContent || "");
-    const parcelPrefix = current.match(/^\d[\d,]* eligible Parcel Count records/);
-    element.textContent = (parcelPrefix ? parcelPrefix[0] + " · " : "") + message;
-    if (isError) element.title = message;
-  }
-  function assignmentTaskSnapshotKey(row) {
-    const tnKey = key(field(row, TASK_TN_ALIASES));
-    if (!tnKey) return "";
-    const atKey = key(field(row, AT_NUMBER_ALIASES));
-    const riderId = field(row, TASK_RIDER_ID_ALIASES);
-    const riderName = field(row, TASK_RIDER_NAME_ALIASES);
-    const identity = assignmentIdentityKey({ riderId, riderName });
-    return tnKey + "|" + (atKey ? "AT:" + atKey : "RIDER:" + (identity || "UNRESOLVED"));
-  }
-  function mergeAssignmentTaskRows(previousRows, incomingRows) {
-    const merged = new Map();
-    [...(Array.isArray(previousRows) ? previousRows : []), ...(Array.isArray(incomingRows) ? incomingRows : [])].forEach(row => {
-      if (!row || typeof row !== "object") return;
-      const snapshotKey = assignmentTaskSnapshotKey(row);
-      if (!snapshotKey) return;
-      const previous = merged.get(snapshotKey) || {};
-      const next = { ...previous };
-      Object.entries(row).forEach(([name, value]) => {
-        if (String(value ?? "").trim() !== "" || !Object.prototype.hasOwnProperty.call(next, name)) next[name] = value;
-      });
-      merged.set(snapshotKey, next);
-    });
-    return [...merged.values()];
-  }
-  async function readAssignmentTaskRecord(dateKey) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const request = db.transaction(TASK_STORE_NAME, "readonly").objectStore(TASK_STORE_NAME).get(dateKey);
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error || new Error("Could not read saved Assignment Task data."));
-    });
-  }
-  async function persistAssignmentTaskRows(rows, dateKey) {
-    if (!Array.isArray(rows) || !rows.length || !dateKey) return 0;
-    const db = await openDb();
-    const previousRecord = await readAssignmentTaskRecord(dateKey);
-    const mergedRows = mergeAssignmentTaskRows(previousRecord?.rows, rows);
-    const tx = db.transaction(TASK_STORE_NAME, "readwrite");
-    tx.objectStore(TASK_STORE_NAME).put({
-      dateKey, rows: mergedRows, savedAt: Date.now(),
-      rowCount: mergedRows.length, source: "SPX Assignment Task"
-    });
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error || new Error("Assignment Task data could not be saved."));
-      tx.onabort = () => reject(tx.error || new Error("Assignment Task storage was aborted."));
-    });
-    assignmentTaskRowsByDate.set(dateKey, mergedRows);
-    if (dateKey === todayManilaKey()) {
-      assignmentTaskRows = mergedRows;
-      assignmentTaskDate = dateKey;
-    }
-    return mergedRows.length;
-  }
-  async function loadAssignmentTaskRows() {
-    const db = await openDb();
-    const records = await new Promise((resolve, reject) => {
-      const request = db.transaction(TASK_STORE_NAME, "readonly").objectStore(TASK_STORE_NAME).getAll();
-      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
-      request.onerror = () => reject(request.error || new Error("Could not load saved Assignment Task history."));
-    });
-    assignmentTaskRowsByDate = new Map();
-    records.forEach(record => {
-      if (record?.dateKey && Array.isArray(record.rows)) assignmentTaskRowsByDate.set(String(record.dateKey), record.rows);
-    });
-    const today = todayManilaKey();
-    assignmentTaskRows = assignmentTaskRowsByDate.get(today) || [];
-    assignmentTaskDate = assignmentTaskRows.length ? today : "";
-    return [...assignmentTaskRowsByDate.values()].reduce((total, rows) => total + rows.length, 0);
-  }
-  async function acceptAssignmentTaskExport() {
-    const rows = Array.isArray(window.__badocAssignmentTaskRows) ? window.__badocAssignmentTaskRows : [];
-    const dateKey = String(window.__badocAssignmentTaskMeta?.selectedDate || "").trim();
-    if (!rows.length || dateKey !== todayManilaKey()) {
-      setAssignmentTaskStatus("Today's SPX Assignment Task data is not available yet.", true);
-      return 0;
-    }
-    const count = await persistAssignmentTaskRows(rows, dateKey);
-    const taskMatches = assignmentTaskRowsForDate(dateKey).length;
-    setAssignmentTaskStatus("SPX Assignment Task synced automatically · " + taskMatches.toLocaleString() + " parcel mapping row(s)");
-    try { window.__badocRenderActualScannedByRiders?.(); } catch (_) {}
-    return count;
-  }
-  function requestAssignmentTaskExport() {
-    const today = todayManilaKey();
-    const liveDate = String(window.__badocAssignmentTaskMeta?.selectedDate || "").trim();
-    const liveRows = Array.isArray(window.__badocAssignmentTaskRows) ? window.__badocAssignmentTaskRows : [];
-    if ((liveRows.length && liveDate === today) || (assignmentTaskRows.length && assignmentTaskDate === today)) {
-      if (liveRows.length && liveDate === today) acceptAssignmentTaskExport().catch(error => setAssignmentTaskStatus(error?.message || String(error), true));
-      else setAssignmentTaskStatus("SPX Assignment Task data loaded · " + assignmentTaskRows.length.toLocaleString() + " rows");
-      return;
-    }
-    if (assignmentTaskRequestDate === today) return;
-    assignmentTaskRequestDate = today;
-    setAssignmentTaskStatus("Requesting today's Assignment Task data from SPX automatically…");
-    if (typeof window.__badocRequestAssignmentTaskExport === "function") {
-      const result = window.__badocRequestAssignmentTaskExport({ date: today });
-      if (result?.ok === false) setAssignmentTaskStatus(result.message || "Automatic Assignment Task export could not start.", true);
-    } else {
-      setAssignmentTaskStatus("Automatic Assignment Task export bridge is not available in this app/extension build.", true);
-    }
-  }  function makeHistoryRecord(row) {
+  function makeHistoryRecord(row) {
     const tn = trackingNumber(row);
     const tnKey = key(tn);
     if (!tnKey) return null;
@@ -523,7 +326,6 @@
       records.forEach(record => {
         if (record?.key && record?.tn) historyByKey.set(record.key, record);
       });
-      await loadAssignmentTaskRows();
     } catch (error) {
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
     } finally {
@@ -554,66 +356,41 @@
     if (record?.riderName) return "NAME:" + key(record.riderName);
     return "";
   }
-  function applySavedAssignmentAttribution(record) {
+  function applyAssignedTodayLedgerAttribution(record) {
     if (!record?.tn) return false;
-    const task = findTaskMatch(record.tn, record.date || todayManilaKey());
-    if (!task) return false;
-    if (task.ambiguous) { record.assignmentMatchStatus = task.source; return false; }
-    const rawTaskId = String(task.riderId || "").trim();
-    const rawTaskName = String(task.riderName || "").trim();
-    const taskId = INVALID_DRIVER.test(rawTaskId) ? "" : rawTaskId;
-    const taskName = INVALID_DRIVER.test(rawTaskName) ? "" : rawTaskName;
-    if (!taskId && !taskName) return false;
-    const rawCurrentId = String(record.actualId || "").trim();
-    const currentId = INVALID_DRIVER.test(rawCurrentId) ? "" : rawCurrentId;
-    const rawCurrentName = String(record.actualName || "").trim();
-    const currentName = currentId && key(rawCurrentName) === key("Driver " + currentId) ? "" : rawCurrentName;
+    const assigned = findAssignedTodayLedgerMatch(record.tn, record.assignmentDate || record.date || todayManilaKey());
+    if (!assigned) return false;
+    const rawId = String(assigned.riderId || "").trim();
+    const rawName = String(assigned.riderName || "").trim();
+    const riderId = INVALID_DRIVER.test(rawId) ? "" : rawId;
+    const riderName = INVALID_DRIVER.test(rawName) ? "" : rawName;
+    if (!riderId && !riderName) return false;
     const roster = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
-    const taskRider = roster.find(item =>
-      (taskId && key(item["Driver ID"]) === key(taskId)) ||
-      (taskName && key(item["Driver Name"]) === key(taskName))
+    const matched = roster.find(item =>
+      (riderId && key(item["Driver ID"]) === key(riderId)) ||
+      (riderName && key(item["Driver Name"]) === key(riderName))
     );
-    const currentRider = roster.find(item =>
-      (currentId && key(item["Driver ID"]) === key(currentId)) ||
-      (currentName && key(item["Driver Name"]) === key(currentName))
-    );
-    const resolvedTaskId = taskId || String(taskRider?.["Driver ID"] || "").trim();
-    const resolvedTaskName = taskName || String(taskRider?.["Driver Name"] || "").trim();
-    let compatible = !record.hasScanner;
-    if (record.hasScanner) {
-      if (currentId && resolvedTaskId) compatible = key(currentId) === key(resolvedTaskId);
-      else if (currentName && resolvedTaskName) compatible = key(currentName) === key(resolvedTaskName);
-      else if (currentId && resolvedTaskName) compatible = !!taskRider && key(taskRider["Driver ID"]) === key(currentId);
-      else if (currentName && resolvedTaskId) compatible = !!currentRider && key(currentRider["Driver ID"]) === key(resolvedTaskId);
-    }
-    if (!compatible) return false;
-    const alreadyAttributed = !!record.hasScanner;
-    const actualId = currentId || resolvedTaskId || String(currentRider?.["Driver ID"] || "").trim();
-    const actualName = currentName || resolvedTaskName || String(currentRider?.["Driver Name"] || "").trim() ||
-      (actualId ? "Driver " + actualId : "Unidentified");
-    if (!actualId && !actualName) return false;
-    record.actualId = actualId;
-    record.actualName = actualName;
-    record.riderKey = actualId ? "ID:" + key(actualId) : "NAME:" + key(actualName);
-    record.hasScanner = true;
-    record.vehicle = normalizedVehicle(riderVehicle(actualId, actualName, record.vehicle));
-    record.assignmentDate = task.dateKey || "";
-    record.assignmentTaskNumber = task.atNumber || "";
-    record.assignmentAttribution = task.source || "Saved Assignment Task";
-    record.assignmentRecovered = !alreadyAttributed;
-    record.attributionSource = alreadyAttributed
-      ? "SPX rider data (confirmed by saved assignment)"
-      : "Saved Assignment Task recovery";
+    record.actualId = riderId || String(matched?.["Driver ID"] || "").trim();
+    record.actualName = (riderId && matched ? String(matched["Driver Name"] || "").trim() : "") ||
+      riderName || String(matched?.["Driver Name"] || "").trim() ||
+      (record.actualId ? "Driver " + record.actualId : "");
+    if (!record.actualId && !record.actualName) return false;
+    record.riderKey = record.actualId ? "ID:" + key(record.actualId) : "NAME:" + key(record.actualName);
+    record.hasScanner = true; // legacy UI field: rider attribution exists, not scan-event proof
+    record.vehicle = normalizedVehicle(riderVehicle(record.actualId, record.actualName, assigned.vehicle || record.vehicle));
+    record.assignmentDate = String(assigned.dateKey || record.date || "");
+    record.assignmentAttribution = "Planning Board Assigned Today";
+    record.assignmentRecovered = true;
+    record.attributionSource = "Planning Board Assigned Today cloud ledger";
     if (record.assigned) {
-      const assignedRider = roster.find(item => key(item["Driver Name"]) === key(record.assigned));
-      const assignedId = String(assignedRider?.["Driver ID"] || "").trim();
-      record.comparison = actualId && assignedId
-        ? (key(actualId) === key(assignedId) ? "Match" : "Mismatch")
-        : (key(actualName) === key(record.assigned) ? "Match" : "Mismatch");
+      const planned = roster.find(item => key(item["Driver Name"]) === key(record.assigned));
+      const plannedId = String(planned?.["Driver ID"] || "").trim();
+      record.comparison = record.actualId && plannedId
+        ? (key(record.actualId) === key(plannedId) ? "Match" : "Mismatch")
+        : (key(record.actualName) === key(record.assigned) ? "Match" : "Mismatch");
     } else record.comparison = "No planned rider";
     return true;
   }
-
   function applyHistory(data) {
     if (!data || !Array.isArray(data.records)) return data;
     data.records.forEach(record => {
@@ -626,10 +403,11 @@
       // Keep current scan attribution and current activity date intact. OnHold
       // history has its own rider/town/vehicle fields so a later status or rider
       // update cannot rewrite who originally handled the OnHold parcel.
+      applyAssignedTodayLedgerAttribution(record);
       const onholdAttribution = record.currentOnhold
         ? resolveOnholdAttribution({
             tn: record.tn, row: record.row, event: historical, date: record.date,
-            actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner
+            actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner && !record.assignmentRecovered
           })
         : null;
       record.onholdRiderId = onholdAttribution?.riderId || "";
@@ -640,7 +418,6 @@
       record.onholdTown = historical?.town || (record.currentOnhold ? record.town : "");
       record.onholdVehicle = onholdAttribution?.vehicle || historical?.vehicle || (record.currentOnhold ? record.vehicle : "");
       record.onholdDate = historical?.onholdDate || "";
-      applySavedAssignmentAttribution(record);
       if (!record.attributionSource) record.attributionSource = record.hasScanner ? "SPX parcel export" : "Unattributed";
     });
     data.historyRecords = [...historyByKey.values()];
@@ -853,21 +630,16 @@
       const currentCount = currentOnholdRows.length;
       const attributedCurrentCount = currentOnholdRows.filter(record => !!record.onholdRiderKey).length;
       const unattributedCurrentCount = Math.max(0, currentCount - attributedCurrentCount);
-      const taskCount = currentOnholdRows.filter(record => record.onholdAttribution === "Saved Assignment Task").length;
-      const atCount = currentOnholdRows.filter(record => record.onholdAttribution === "Saved Assignment Task AT match").length;
       const historyCount = historyRows.length;
-      const recoveredAssignmentCount = currentRows.filter(record => record.assignmentRecovered).length;
+      const recoveredAssignmentCount = currentRows.filter(record => record.assignmentRecovered && record.hasScanner).length;
       const unattributedParcelCount = currentRows.filter(record => !record.hasScanner).length;
-      const conflictingAssignmentCount = currentRows.filter(record => record.assignmentMatchStatus).length;
       note.textContent = currentRows.filter(record => record.hasScanner).length.toLocaleString() +
-        ' current parcel(s) attributed to a rider; ' + recoveredAssignmentCount.toLocaleString() +
-        ' recovered from saved Assignment Task history. ' + currentCount.toLocaleString() + ' current OnHold (' +
-        attributedCurrentCount.toLocaleString() + ' attributed, ' + taskCount.toLocaleString() +
-        ' via saved Assignment Task, ' + atCount.toLocaleString() + ' via saved AT match, and ' +
-        unattributedCurrentCount.toLocaleString() + ' still unattributed). ' + historyCount.toLocaleString() +
+        ' current Assigned Today parcel(s) linked to a rider; ' + recoveredAssignmentCount.toLocaleString() +
+        ' attributed from the shared Planning Board ledger. ' + currentCount.toLocaleString() + ' current OnHold (' +
+        attributedCurrentCount.toLocaleString() + ' attributed and ' + unattributedCurrentCount.toLocaleString() +
+        ' still unattributed). ' + historyCount.toLocaleString() +
         ' OnHold history event(s) in the selected filters. ' + unattributedParcelCount.toLocaleString() +
-        ' parcel(s) still lack rider attribution' + (conflictingAssignmentCount ? '; ' + conflictingAssignmentCount.toLocaleString() + ' have conflicting saved task identities and were not guessed' : '') +
-        '. Current SPX rider identity takes priority; saved Assignment Task records fill missing rider details. Town assignment is never used as proof of scanning.';
+        ' Assigned Today parcel(s) still lack rider attribution. Rider mapping comes from Planning Board Assigned Today; it is not proof of a physical scan event.';
     }
 
     const selectedRider = filters.rider || window.__actualScannedSelectedRider || "";
@@ -910,8 +682,8 @@
         "Record Type": "Current parcel", "Order ID": record.orderId, "SPX Tracking Number": record.tn,
         "Town": record.town, "Activity Date": record.date, "Status": record.status,
         "Actual Rider": record.actualName, "Actual Rider ID": record.actualId, "Vehicle": record.vehicle,
-        "Rider Attribution Source": record.attributionSource || (record.hasScanner ? "SPX parcel export" : "Unattributed"),
-        "Recovered Assignment Date": record.assignmentDate || "", "Assignment Task Number": record.assignmentTaskNumber || "",
+        "Rider Attribution Source": record.attributionSource || (record.hasScanner ? "Planning Board Assigned Today" : "Unattributed"),
+        "Assigned Today Date": record.assignmentDate || "", "Rider Source": record.assignmentAttribution || "",
         "OnHold Rider": record.currentOnhold ? (onholdRiderName || "Unattributed OnHold") : "",
         "OnHold Rider ID": onholdRiderId, "OnHold AT Number": resolved?.atNumber || "",
         "OnHold Attribution": onholdAttribution,
@@ -929,8 +701,7 @@
         "Actual Rider": record.riderName || "", "Actual Rider ID": record.riderId || "",
         "OnHold Rider": resolved.riderName || "Unattributed OnHold", "OnHold Rider ID": resolved.riderId || "",
         "OnHold AT Number": resolved.atNumber || record.atNumber || "", "OnHold Attribution": resolved.source,
-        "Rider Attribution Source": resolved.source, "Recovered Assignment Date": resolved.assignmentDate || record.onholdDate || "",
-        "Assignment Task Number": resolved.atNumber || record.atNumber || "",
+        "Rider Attribution Source": resolved.source, "Assigned Today Date": resolved.assignmentDate || record.onholdDate || "",
         "Vehicle": normalizedVehicle(resolved.vehicle || record.vehicle), "Assigned Rider": "", "Assignment Result": "Historical event",
         "Ever OnHold": "Yes", "Current OnHold": "Unknown", "OnHold Dates": record.onholdDate || ""
       };
@@ -961,23 +732,19 @@
     }
   }
 
-  // Capture the previous export snapshot before the dashboard replaces it,
-  // then request the separate Assignment Task mapping automatically.
+  // Capture OnHold evidence from the Planning Board Assigned Today export.
+  // Rider attribution arrives through the shared cloud ledger event.
   window.addEventListener("message", event => {
     const message = event?.data;
     if (message?.type !== "BADOC_ASSIGNED_ONHOLD_TODAY_COMPLETE") return;
     captureRows(Array.isArray(window.__badocOnholdExportRows) ? window.__badocOnholdExportRows : []);
     captureRows(Array.isArray(message.onholdRows) ? message.onholdRows : []);
-    requestAssignmentTaskExport();
   }, true);
   window.addEventListener("badoc:parcel-data-updated", captureCurrentState);
-  window.addEventListener("badoc:assignment-task-updated", function () {
-    acceptAssignmentTaskExport().catch(error => setAssignmentTaskStatus(error?.message || String(error), true));
-  });
-  // Surface automatic Assignment Task bridge errors and allow a later retry.
-  window.addEventListener("badoc:assignment-task-error", event => {
-    assignmentTaskRequestDate = "";
-    setAssignmentTaskStatus(event.detail?.message || "Automatic Assignment Task export failed.", true);
+  window.addEventListener("badoc:assigned-today-ledger-updated", function () {
+    if (document.getElementById("actualScannedByRiders")?.classList.contains("active")) {
+      window.__badocRenderActualScannedByRiders?.();
+    }
   });
 
   baseRender = window.__badocRenderActualScannedByRiders || null;
@@ -993,7 +760,6 @@
   // Load history first, then capture the currently available uploads/exports.
   loadHistory().then(() => {
     captureCurrentState();
-    requestAssignmentTaskExport();
   });
   Promise.resolve(window.__badocOnholdExportsReady).then(() => captureCurrentState()).catch(() => {});
 })();
