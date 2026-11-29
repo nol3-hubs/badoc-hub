@@ -435,44 +435,44 @@
 
 <section id="actualScannedByRiders" class="page" aria-label="Actual Scanned by Riders">
   <div class="section">
-    <div class="area-head"><h2>Actual Scanned by Riders</h2><span class="hint" id="actualScannedSourceStatus">Waiting for Parcel Count data</span></div>
+    <div class="area-head"><h2>Actual Scanned by Riders</h2><span class="hint" id="actualScannedSourceStatus">Waiting for Assigned Today cloud data</span></div>
     <div class="actual-scan-kpis">
-      <div class="kpi"><div class="num" id="actualScannedParcels">0</div><div class="lab">TOTAL PARCELS SCANNED</div></div>
-      <div class="kpi"><div class="num" id="actualScannedRiders">0</div><div class="lab">ACTUAL RIDERS</div></div>
+      <div class="kpi"><div class="num" id="actualScannedParcels">0</div><div class="lab">ASSIGNED PARCELS</div></div>
+      <div class="kpi"><div class="num" id="actualScannedRiders">0</div><div class="lab">ASSIGNED RIDERS</div></div>
       <div class="kpi"><div class="num" id="actualScanned2WH">0</div><div class="lab">2WH</div></div>
       <div class="kpi"><div class="num" id="actualScanned3WH">0</div><div class="lab">3WH</div></div>
       <div class="kpi"><div class="num" id="actualScannedFlexi">0</div><div class="lab">FLEXI</div></div>
       <div class="kpi"><div class="num" id="actualScannedMismatches">0</div><div class="lab">RIDER MISMATCHES</div></div>
     </div>
-    <p class="actual-scan-note" id="actualScannedNote">Actual workload is read from parcel and OnHold events. The app automatically requests today's Assignment Task data from SPX to resolve missing rider identities; planned town assignments are never treated as scan proof.</p>
+    <p class="actual-scan-note" id="actualScannedNote">Rider attribution comes from the Planning Board Assigned Today export and is synchronized through shared cloud storage. This is assignment data, not proof of a physical scan event.</p>
   </div>
   <div class="section">
-    <div class="actual-scan-section-head"><h2>Actual Rider Workload</h2><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn secondary" type="button" id="actualScanReset">Reset Filters</button><button class="btn secondary" type="button" id="actualScannedExport">Export Filtered CSV</button></div></div>
+    <div class="actual-scan-section-head"><h2>Assigned Today Rider Workload</h2><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn secondary" type="button" id="actualScanReset">Reset Filters</button><button class="btn secondary" type="button" id="actualScannedExport">Export Filtered CSV</button></div></div>
     <div class="actual-scan-filters">
       <div><label for="actualScanSearch">SEARCH</label><input id="actualScanSearch" type="search" placeholder="Rider, ID, tracking number or town"></div>
-      <div><label for="actualScanDate">ACTIVITY DATE</label><select id="actualScanDate"><option value="">All dates</option></select></div>
+      <div><label for="actualScanDate">ASSIGNED DATE</label><select id="actualScanDate"><option value="">All dates</option></select></div>
       <div><label for="actualScanRider">RIDER</label><select id="actualScanRider"><option value="">All riders</option></select></div>
       <div><label for="actualScanVehicle">VEHICLE</label><select id="actualScanVehicle"><option value="">All vehicles</option><option value="2WH">2WH</option><option value="3WH">3WH</option><option value="FLEXI">Flexi</option><option value="UNKNOWN">Unknown</option></select></div>
       <div><label for="actualScanTown">TOWN</label><select id="actualScanTown"><option value="">All towns</option></select></div>
-      <div><label for="actualScanCompare">ASSIGNMENT</label><select id="actualScanCompare"><option value="">All assignments</option><option value="Match">Match</option><option value="Mismatch">Mismatch</option><option value="No planned rider">No planned rider</option><option value="No scanner">No scanner</option></select></div>
+      <div><label for="actualScanCompare">ASSIGNMENT</label><select id="actualScanCompare"><option value="">All assignments</option><option value="Match">Match</option><option value="Mismatch">Mismatch</option><option value="No planned rider">No planned rider</option><option value="No assigned rider">No assigned rider</option></select></div>
       <div><label for="actualScanStatus">STATUS</label><select id="actualScanStatus"><option value="">All statuses</option></select></div>
     </div>
     <div class="actual-scan-table-wrap"><table class="actual-scan-table">
       <thead><tr><th>RIDER</th><th>VEHICLE</th><th class="num">PARCELS</th><th class="num">DELIVERED</th><th class="num">EVER / CURRENT ONHOLD</th><th class="num">MISMATCH</th><th>TOWN BREAKDOWN</th></tr></thead>
-      <tbody id="actualScannedRiderBody"><tr><td colspan="7" class="actual-scan-empty">No actual scan data loaded.</td></tr></tbody>
+      <tbody id="actualScannedRiderBody"><tr><td colspan="7" class="actual-scan-empty">No Assigned Today data loaded.</td></tr></tbody>
     </table></div>
   </div>
   <div class="section">
-    <div class="actual-scan-section-head"><h2>Actual Town Distribution</h2><span class="hint">Assigned rider compared with actual scanner</span></div>
+    <div class="actual-scan-section-head"><h2>Assigned Town Distribution</h2><span class="hint">Planning Board rider compared with the planned town rider</span></div>
     <div class="actual-scan-table-wrap"><table class="actual-scan-table">
-      <thead><tr><th>TOWN</th><th>ASSIGNED RIDER</th><th>ACTUAL SCANNERS</th><th class="num">PARCELS SCANNED</th><th class="num">MISMATCHES</th></tr></thead>
+      <thead><tr><th>TOWN</th><th>ASSIGNED RIDER</th><th>ATTRIBUTED RIDERS</th><th class="num">ASSIGNED PARCELS</th><th class="num">MISMATCHES</th></tr></thead>
       <tbody id="actualScannedTownBody"><tr><td colspan="5" class="actual-scan-empty">No town scan data loaded.</td></tr></tbody>
     </table></div>
   </div>
   <div class="section actual-scan-detail" id="actualScannedDetail" hidden>
     <div class="actual-scan-section-head"><h2 id="actualScannedDetailTitle">Rider Parcels</h2><button type="button" class="btn secondary" id="actualScannedDetailClose">Close</button></div>
     <div class="actual-scan-table-wrap"><table class="actual-scan-table">
-      <thead><tr><th>ORDER ID</th><th>SPX TRACKING NUMBER</th><th>TOWN</th><th>STATUS</th><th>ACTUAL RIDER</th><th>ASSIGNED RIDER</th><th>RESULT</th></tr></thead>
+      <thead><tr><th>ORDER ID</th><th>SPX TRACKING NUMBER</th><th>TOWN</th><th>STATUS</th><th>PLANNING BOARD RIDER</th><th>ASSIGNED RIDER</th><th>RESULT</th></tr></thead>
       <tbody id="actualScannedDetailBody"></tbody>
     </table></div>
     <p class="actual-scan-note" id="actualScannedDetailNote"></p>
