@@ -225,7 +225,7 @@
         }
         if(data.type==="BADOC_SPX_COMMAND_FORWARDED"&&data.kind==="batch-search-result"){
           if(batchSearchReportButton){
-            armBatchSearchReportWatchdog(15000,"The Batch Search command reached the extension page bridge, but the background service worker did not acknowledge it within 15 seconds. Reload Badoc Hub Extension v1.5.33 and refresh Badoc Hub.");
+            armBatchSearchReportWatchdog(15000,"The Batch Search command reached the extension page bridge, but the background service worker did not acknowledge it within 15 seconds. Reload Badoc Hub Extension v1.7.0 and refresh Badoc Hub.");
             const progressMessage=data.message||"Batch Search command forwarded. Waiting for the extension background worker…";
             setStatus(batchSearchReportButton,progressMessage,"info");
             window.__badocOperationModalUpdate?.(progressMessage);
@@ -538,10 +538,10 @@
                 setStatus(button,"The Badoc Hub extension check is unavailable on this page. Refresh Badoc Hub and retry.","error");
                 return;
               }
-              setStatus(button,"Checking Badoc Hub Extension v1.6.9 and preparing the direct SPX export…","info");
+              setStatus(button,"Checking Badoc Hub Extension v1.7.0 and preparing the direct SPX export…","info");
               const bridgeReady=await ensureBridge();
               if(!bridgeReady){
-                setStatus(button,"Badoc Hub Extension v1.6.9 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.","error");
+                setStatus(button,"Badoc Hub Extension v1.7.0 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.","error");
                 return;
               }
               assignmentTaskExportPending=true;
@@ -555,7 +555,7 @@
               if(typeof postBadocSpxMessage!=="function"){
                 finishAssignmentTaskReportError("SPX bridge is not available on this dashboard page.");
               }else{
-                armAssignmentTaskReportWatchdog(15000,"The Assignment Task request was not acknowledged by the extension within 15 seconds. Reload Badoc Hub Extension v1.6.9, refresh Test2, and retry. If this repeats, inspect the extension service worker for errors.");
+                armAssignmentTaskReportWatchdog(15000,"The Assignment Task request was not acknowledged by the extension within 15 seconds. Reload Badoc Hub Extension v1.7.0, refresh Test2, and retry. If this repeats, inspect the extension service worker for errors.");
                 postBadocSpxMessage("BADOC_START_ASSIGNMENT_TASK_EXPORT",{selectedDate:today});
               }
             }
@@ -580,10 +580,10 @@
                 setStatus(button,"The Badoc Hub extension check is unavailable. Refresh Badoc Hub and retry.","error");
                 return;
               }
-              setStatus(button,"Checking Badoc Hub Extension v1.5.33 and preparing "+extracted.numbers.length.toLocaleString()+" SPX Tracking Number(s)…","info");
+              setStatus(button,"Checking Badoc Hub Extension v1.7.0 and preparing "+extracted.numbers.length.toLocaleString()+" SPX Tracking Number(s)…","info");
               const bridgeReady=await ensureBridge();
               if(!bridgeReady){
-                setStatus(button,"Badoc Hub Extension v1.5.33 or later is required. Install or reload the extension, then refresh Badoc Hub.","error");
+                setStatus(button,"Badoc Hub Extension v1.7.0 or later is required. Install or reload the extension, then refresh Badoc Hub.","error");
                 return;
               }
               batchSearchExportPending=true;
