@@ -114,8 +114,14 @@ function build(){
     let assignedDate=today;
     if(assignedTime){
       const match=assignedTime.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      const slash=assignedTime.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
       if(match)assignedDate=match[1]+"-"+String(Number(match[2])).padStart(2,"0")+"-"+String(Number(match[3])).padStart(2,"0");
-      else {
+      else if(slash){
+        let year=Number(slash[3]);if(year<100)year+=2000;
+        const first=Number(slash[1]),second=Number(slash[2]);
+        const month=first>12?second:first,day=first>12?first:second;
+        if(month>=1&&month<=12&&day>=1&&day<=31)assignedDate=String(year)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+      }else {
         const parsed=new Date(assignedTime);
         if(!Number.isNaN(parsed.getTime()))assignedDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(parsed);
       }
