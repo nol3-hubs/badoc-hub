@@ -35,8 +35,11 @@ const startedAt = manilaNow();
 const operationalDate = (!IS_SCHEDULED || startedAt.hour === 23) ? startedAt.date : addDays(startedAt.date, -1);
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
+  // GitHub Actions schedules can be delayed for hours. Permit a guarded
+  // catch-up on the reset date until noon Manila, using the previous day's
+  // still-uncleared shared data. The cloud marker prevents duplicate resets.
   return (t.date === operationalDate && t.hour === 23) ||
-    (t.date === resetDate && t.hour < 3);
+    (t.date === resetDate && t.hour < 12);
 }
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
