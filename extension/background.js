@@ -3214,7 +3214,7 @@ async function runBatchSearchExportJob(job) {
       selectedDate:String(job.selectedDate||""),
       sourceTaskId:String(job.sourceTaskId||""),
       headers:sourceHeaders,
-      csvText:batchSearchCsv(outputRows,sourceHeaders),
+      sourceMatrix:[sourceHeaders,...outputRows],
       fileName:"batch_search_result.csv",
       inputCount:inputRows.length,
       uniqueInputCount:tns.length,
