@@ -116,9 +116,8 @@
   const STEPS=[
     {id:"cloud",label:"Shared cloud data",run:async()=>{
       if(typeof window.__badocSharedPullNow!=="function")return skip("Cloud sync not ready");
-      await Promise.race([window.__badocSharedPullNow(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Shared cloud pull timed out after 20 seconds. SPX imports will continue; cloud data can retry in the background.")),20000))]);
-      await sleep(300);
-      return ok("Shared settings and lists loaded; parcel, Assigned Today, and linehaul data are refreshed by the SPX steps.");
+      await Promise.race([window.__badocSharedPullNow(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Shared cloud pull timed out after 20 seconds.")),20000))]);
+      return ok("Shared settings and lists loaded; final shared-data refresh will run after all uploads finish.");
     }},
     {id:"inbound",label:"Received / Transported / Transporting",run:spxButtonStep("syncParcelInboundFromSPX","parcelInboundSpxSyncStatus")},
     {id:"assignedToday",label:"Assigned Today",run:assignedTodayStep()},
@@ -267,6 +266,23 @@
       window.__badocSyncAllInProgress=false;
       modalKeys.forEach(key=>{window[key]=saved[key]});
       running=false;
+    }
+
+    // Apply the authoritative cloud state only after all SPX imports and cloud
+    // writes have finished. The earlier preflight runs while writes are paused.
+    if(!cancelled&&typeof window.__badocSharedPullNow==="function"){
+      try{
+        await Promise.race([
+          window.__badocSharedPullNow(),
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 30 seconds.")),30000))
+        ]);
+        window.updateOperationProgress?.();
+        states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
+      }catch(error){
+        console.warn("Sync All final shared cloud refresh failed:",error);
+        states[0]=fail("SPX sync steps finished, but shared cloud refresh failed: "+(error&&error.message||"Unknown error"));
+      }
+      renderSteps(states);
     }
     const nOk=states.filter(state=>state.state==="ok").length;
     const nSkip=states.filter(state=>state.state==="skip").length;
