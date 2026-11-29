@@ -3079,13 +3079,12 @@ async function runBatchSearchExportJob(job) {
   const sourceHeaders=[];
   let downloadedFileRows=0;
   const rawTns=Array.isArray(job.trackingNumbers)?job.trackingNumbers:[];
-  // Master list: preserve every Assignment Task TN row, including duplicates.
+  // Assignment Task drives the SPX search only; it is not the output schema or
+  // row source. The copied result must come from SPX's actual downloaded file.
   const inputRows=rawTns.map(value=>String(value??"").normalize("NFKC").trim().replace(/\s+/g,"")).filter(Boolean);
-  const inputByKey=new Map();
   const uniqueSearchTns=new Map();
   for(const inputTn of inputRows) {
     const key=normalizeBatchSearchTn(inputTn);
-    if(!inputByKey.has(key))inputByKey.set(key,inputTn);
     if(!/^[A-Z0-9_-]{6,60}$/.test(key)) {
       if(!failedByTn.has(key))failedByTn.set(key,"Tracking number is not in a supported SPX format.");
       continue;
@@ -3103,10 +3102,11 @@ async function runBatchSearchExportJob(job) {
 
   try {
     if(!inputRows.length)throw new Error("The Assignment Task SPX Tracking Number column contains no non-empty rows.");
-    if(tns.length>50000)throw new Error("Batch Search is limited to 50,000 unique tracking numbers per run. The Assignment Task rows have been retained; split the input into smaller runs.");
+    if(tns.length>50000)throw new Error("Batch Search is limited to 50,000 unique tracking numbers per run. Split the input into smaller runs.");
     sendProgress(
       "Loaded "+inputRows.length.toLocaleString()+" Assignment Task tracking-number row(s) · "+
-      tns.length.toLocaleString()+" unique valid SPX lookup(s)"+(failedByTn.size?" · "+failedByTn.size.toLocaleString()+" invalid row(s) will be retained as Search Failed":"")+"."
+      tns.length.toLocaleString()+" unique valid SPX lookup(s)"+
+      (failedByTn.size?" · "+failedByTn.size.toLocaleString()+" invalid row(s) will be included in the completion count":"")+"."
     );
 
     if(tns.length) {
@@ -3124,33 +3124,36 @@ async function runBatchSearchExportJob(job) {
         const batchKeys=new Set(batch.map(normalizeBatchSearchTn));
         sendProgress(
           "SPX Batch Search "+(i+1)+"/"+batches.length+" · searching "+
-          batch.length.toLocaleString()+" unique TN(s) from the Assignment Task master list…"
+          batch.length.toLocaleString()+" unique TN(s) from the Assignment Task input…"
         );
         try {
           const response=await executeSpxBatchSearch(tabId,batch,job);
-          if(!response||!Array.isArray(response.results)||!Array.isArray(response.sourceRows)) {
-            throw new Error("SPX downloaded Batch Search file returned an invalid result payload.");
+          if(!response||!Array.isArray(response.results)||!Array.isArray(response.sourceRows)||!Array.isArray(response.sourceHeaders)||!response.sourceHeaders.length) {
+            throw new Error("SPX downloaded Batch Search file returned an invalid result payload or no original headers.");
+          }
+          const responseHeaders=response.sourceHeaders.map(value=>String(value??""));
+          if(!sourceHeaders.length)sourceHeaders.push(...responseHeaders);
+          else if(sourceHeaders.length!==responseHeaders.length||sourceHeaders.some((header,index)=>header!==responseHeaders[index])) {
+            throw new Error("SPX returned different headers for separate Batch Search downloads. The files were not combined because that would change the original columns.");
           }
           if(response.fileName)downloadedFileNames.push(String(response.fileName));
           downloadedFileRows+=Math.max(0,Number(response.fileRowCount||0));
-          for(const header of (Array.isArray(response.sourceHeaders)?response.sourceHeaders:[])) {
-            if(!sourceHeaders.includes(String(header)))sourceHeaders.push(String(header));
-          }
           for(const row of response.sourceRows) {
+            if(!Array.isArray(row?.sourceValues)||row.sourceValues.length!==sourceHeaders.length) {
+              throw new Error("A downloaded SPX row did not match the original header width. Refusing to rebuild or drop its fields.");
+            }
             downloadedRecords.push({
-              sourceFields:row?.sourceFields&&typeof row.sourceFields==="object"?row.sourceFields:{},
+              sourceValues:row.sourceValues.slice(),
               matchedKeys:Array.isArray(row?.matchedKeys)
                 ?[...new Set(row.matchedKeys.map(normalizeBatchSearchTn).filter(key=>batchKeys.has(key)))]
                 :[],
               explicitlyNotFound:row?.explicitlyNotFound===true
             });
           }
-          const foundInBatch=response.results.length;
           sendProgress(
-            "Batch "+(i+1)+"/"+batches.length+" complete · read "+
-            Number(response.fileRowCount||0).toLocaleString()+" downloaded row(s) from "+
-            String(response.fileName||"SPX export")+" · "+foundInBatch.toLocaleString()+
-            " matched result key(s)."
+            "Batch "+(i+1)+"/"+batches.length+" complete · copied "+
+            Number(response.fileRowCount||0).toLocaleString()+" source row(s) and "+
+            responseHeaders.length.toLocaleString()+" original column(s) from "+String(response.fileName||"SPX export")+"."
           );
         } catch(error) {
           const message=String(error?.message||error);
@@ -3163,58 +3166,37 @@ async function runBatchSearchExportJob(job) {
           break;
         }
       }
-    } else {
-      sendProgress("No valid tracking numbers to submit to SPX. Keeping every non-empty Assignment Task row in the result as Search Failed.");
     }
 
-    // Map each downloaded SPX record to every Assignment Task tracking number
-    // it identifies (matched, SPX, SLS, or 3PL). The input list controls output
-    // row count and order; SPX cannot add or remove master-list rows.
-    const recordByKey=new Map();
+    if(!sourceHeaders.length||!downloadedRecords.length) {
+      throw new Error("SPX did not provide a downloadable result file with headers and data rows. No replacement headers or rows were generated.");
+    }
+
+    // Output only the SPX downloaded dataset. Keep its header sequence, row
+    // sequence, and all cell values. Do not add Assignment Task or result fields.
+    const outputRows=downloadedRecords.map(record=>record.sourceValues);
+    const foundKeys=new Set();
     for(const record of downloadedRecords) {
-      for(const key of record.matchedKeys||[]) {
-        if(!recordByKey.has(key))recordByKey.set(key,record);
-      }
+      if(record.explicitlyNotFound)continue;
+      for(const key of record.matchedKeys||[])foundKeys.add(key);
     }
+    const matchedCount=inputRows.filter(value=>foundKeys.has(normalizeBatchSearchTn(value))).length;
+    const failedCount=inputRows.filter(value=>failedByTn.has(normalizeBatchSearchTn(value))).length;
+    const notFoundCount=Math.max(0,inputRows.length-matchedCount-failedCount);
+    const failedBatchCount=failedByTn.size
+      ?[...new Set([...failedByTn.keys()])].filter(key=>tns.some(value=>normalizeBatchSearchTn(value)===key)).length
+      :0;
 
-    const inputHeader="Assignment Task Tracking Number";
-    const resultHeader=sourceHeaders.some(header=>normalizeBatchSearchTn(header)==="SEARCHRESULT")
-      ?"Badoc Search Result":"Search Result";
-    const errorHeader=sourceHeaders.some(header=>normalizeBatchSearchTn(header)==="ERROR")
-      ?"Badoc Error":"Error";
-    const outputHeaders=[inputHeader,...sourceHeaders,resultHeader,errorHeader];
-    const outputRows=[];
-    let matchedCount=0,notFoundCount=0,failedCount=0;
-
-    // Exactly one output row for each non-empty Assignment Task source row.
-    // Duplicate tracking numbers remain duplicated and in the same order.
-    for(const inputTn of inputRows) {
-      const key=normalizeBatchSearchTn(inputTn);
-      const record=recordByKey.get(key)||null;
-      const row={};
-      row[inputHeader]=inputTn;
-      for(const header of sourceHeaders)row[header]=String(record?.sourceFields?.[header]??"");
-      const error=failedByTn.get(key)||"";
-      const explicitNotFound=record?.explicitlyNotFound===true;
-      let result="Not Found";
-      if(error) { result="Search Failed"; failedCount++; }
-      else if(record&&!explicitNotFound) { result="Found"; matchedCount++; }
-      else { notFoundCount++; }
-      row[resultHeader]=result;
-      row[errorHeader]=error;
-      outputRows.push(row);
-    }
-
-    if(!sourceHeaders.length) {
-      sourceHeaders.push("SPX Tracking Number","SLS Tracking Number","3PL Tracking Number","Status");
-      const insertAt=1;
-      outputHeaders.splice(insertAt,0,...sourceHeaders);
-    }
-    sendProgress("SPX export read successfully · "+downloadedFileRows.toLocaleString()+" downloaded row(s) checked · preparing "+outputRows.length.toLocaleString()+" Assignment Task rows.","success");
+    sendProgress(
+      "SPX download preserved · "+downloadedRecords.length.toLocaleString()+" downloaded row(s) · "+
+      sourceHeaders.length.toLocaleString()+" original column(s). No extra columns were added.",
+      "success"
+    );
     sendToPort(job.ownerPort,"BADOC_SPX_BATCH_SEARCH_CSV",{
       selectedDate:String(job.selectedDate||""),
       sourceTaskId:String(job.sourceTaskId||""),
-      csvText:batchSearchCsv(outputRows,outputHeaders),
+      headers:sourceHeaders,
+      csvText:batchSearchCsv(outputRows,sourceHeaders),
       fileName:"batch_search_result.csv",
       inputCount:inputRows.length,
       uniqueInputCount:tns.length,
@@ -3227,7 +3209,7 @@ async function runBatchSearchExportJob(job) {
       matchedCount,
       notFoundCount,
       failedCount,
-      failedBatchCount:failedByTn.size?[...new Set([...failedByTn.keys()])].filter(key=>tns.some(value=>normalizeBatchSearchTn(value)===key)).length:0
+      failedBatchCount
     });
   } catch(error) {
     if(tabId)job.keepSpxTabOpen=true;
@@ -3256,7 +3238,7 @@ async function runBatchSearchExportJob(job) {
           if(dashboardWindowId)await chrome.windows.update(dashboardWindowId,{focused:true});
           await chrome.tabs.update(dashboardTabId,{active:true});
         } catch(error) {
-          console.warn("Could not return to the Test2 dashboard tab after Batch Search:",error);
+          console.warn("Could not return to the dashboard tab after Batch Search:",error);
         }
       }
     }
