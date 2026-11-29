@@ -395,8 +395,8 @@
       const verified=JSON.parse(await readback.text());
       if(!Array.isArray(verified)||verified.length!==rows.length)
         throw Error("Riders Data cloud read-back verification failed: row count differs.");
-      const originalIds=rows.map(row=>String(value(row,["Driver ID","Rider ID","ID","Driver Code"])).trim());
-      const verifiedIds=verified.map(row=>String(value(row,["Driver ID","Rider ID","ID","Driver Code"])).trim());
+      const originalIds=rows.map(row=>assignedLedgerField(row,["Driver ID","Rider ID","ID","Driver Code"]));
+      const verifiedIds=verified.map(row=>assignedLedgerField(row,["Driver ID","Rider ID","ID","Driver Code"]));
       if(originalIds.some((id,index)=>id&&id!==verifiedIds[index]))
         throw Error("Riders Data cloud read-back verification failed: rider IDs differ.");
       const version=Math.max(Date.now(),Number((await state())?.settings_version||0)+1);
