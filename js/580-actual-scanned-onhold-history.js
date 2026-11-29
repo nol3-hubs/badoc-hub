@@ -165,7 +165,10 @@
       (riderId && key(row["Driver ID"]) === key(riderId)) ||
       (riderName && key(row["Driver Name"]) === key(riderName))
     );
-    return matched?.["Vehicle Type"] || fallback || "";
+    const rosterVehicle = matched
+      ? field(matched, ["Vehicle Type", "Rider Vehicle Type", "Driver Vehicle Type", "Vehicle", "Vehicle Category", "Fleet Type"])
+      : "";
+    return rosterVehicle || fallback || "";
   }
   function findAssignedTodayLedgerMatch(tn, date) {
     const trackingKey = key(tn);
@@ -452,9 +455,9 @@
   }
   function normalizedVehicle(value) {
     const valueKey = key(value);
-    if (valueKey === "2WH" || valueKey === "2W") return "2WH";
-    if (valueKey === "3WH" || valueKey === "3W" || valueKey === "3WC") return "3WH";
-    if (valueKey === "FLEXI" || valueKey === "FLEX") return "FLEXI";
+    if (["2WH","2W","2WHEEL","2WHEELER","2WHEELERS","TWOWHEEL","TWOWHEELER","MOTORCYCLE"].includes(valueKey)) return "2WH";
+    if (["3WH","3W","3WC","3WHEEL","3WHEELER","3WHEELERS","THREEWHEEL","THREEWHEELER","TRICYCLE"].includes(valueKey)) return "3WH";
+    if (valueKey === "FLEXI" || valueKey === "FLEX" || valueKey.includes("FLEXI")) return "FLEXI";
     return "UNKNOWN";
   }
   function currentRowMatches(record, filters) {
@@ -754,6 +757,9 @@
   }, true);
   window.addEventListener("badoc:parcel-data-updated", captureCurrentState);
   window.addEventListener("badoc:assigned-today-ledger-updated", function () {
+    window.__badocRenderActualScannedByRiders?.();
+  });
+  window.addEventListener("badoc:riders-data-updated", function () {
     window.__badocRenderActualScannedByRiders?.();
   });
 
