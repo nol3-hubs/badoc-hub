@@ -137,6 +137,31 @@
     });
     return [...merged.values()].sort((a,b)=>String(a.dateKey).localeCompare(String(b.dateKey))||String(a.trackingKey).localeCompare(String(b.trackingKey)));
   }
+  function mergeOnholdHistoryLedger(previousRows,incomingRows){
+    const merged=new Map();
+    const add=row=>{
+      if(!row||typeof row!=="object")return;
+      const tn=String(row.tn||row.trackingNumber||row["SPX TN"]||row["SLS Tracking Number"]||"").trim();
+      const trackingKey=String(row.trackingKey||tn).toUpperCase().replace(/[^A-Z0-9]/g,"");
+      const date=String(row.onholdDate||row.dateKey||"").trim();
+      if(!tn||!trackingKey||!date)return;
+      const composite=date+"|"+trackingKey,old=merged.get(composite);
+      if(!old){merged.set(composite,{...row,key:composite,tn,trackingKey,onholdDate:date});return;}
+      const oldId=String(old.riderId||"").trim(),newId=String(row.riderId||"").trim();
+      const idConflict=!!(oldId&&newId&&oldId.toUpperCase().replace(/[^A-Z0-9]/g,"")!==newId.toUpperCase().replace(/[^A-Z0-9]/g,""));
+      merged.set(composite,{
+        ...old,key:composite,tn:old.tn||tn,trackingKey,onholdDate:date,
+        onholdAt:old.onholdAt||row.onholdAt||"",riderId:oldId||newId,
+        riderName:String(old.riderName||"").trim()||(!idConflict?String(row.riderName||"").trim():""),
+        atNumber:old.atNumber||row.atNumber||"",town:old.town||row.town||"",
+        vehicle:old.vehicle||row.vehicle||"",area:old.area||row.area||"",
+        orderId:old.orderId||row.orderId||"",recordedAt:Number(old.recordedAt||row.recordedAt||0)
+      });
+    };
+    (Array.isArray(previousRows)?previousRows:[]).forEach(add);
+    (Array.isArray(incomingRows)?incomingRows:[]).forEach(add);
+    return [...merged.values()].sort((a,b)=>String(a.onholdDate).localeCompare(String(b.onholdDate))||String(a.trackingKey).localeCompare(String(b.trackingKey)));
+  }
 
   function status(t){
     const e=document.getElementById("sharedStatus"),s=e?.querySelector(".top-sync-text");
@@ -433,6 +458,10 @@
     if(window.__badocSyncAllInProgress)return 0;
     const rows=badocSaveOnholdExportRows(record.rows);
     window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
+    if(Array.isArray(record.onholdHistory)){
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,record.onholdHistory);
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{rows:window.__badocActualScannedOnholdHistoryRows,source:"cloud",count:window.__badocActualScannedOnholdHistoryRows.length}}))}catch{}
+    }
     try{await badocPersistOnholdExportRows(rows)}catch(error){console.warn("Assigned Today local cache save failed; cloud copy remains available:",error)}
     try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:window.__badocActualScannedAssignedLedgerRows.length,source:"cloud"}}))}catch{}
     if(!Array.isArray(record.assignedRiderLedger)&&rows.length&&typeof window.__badocCloudSaveAssignedTodayRiderLedger==="function"){
@@ -583,6 +612,7 @@
         :(Array.isArray(previousRecord?.rows)?buildAssignedTodayRiderLedger(previousRecord.rows,previousRecord.todayDate||assignedLedgerManilaToday()):[]);
       const incomingLedger=buildAssignedTodayRiderLedger(rows,String(meta?.todayDate||assignedLedgerManilaToday()));
       const assignedRiderLedger=mergeAssignedTodayRiderLedger(previousLedger,incomingLedger);
+      const onholdHistory=mergeOnholdHistoryLedger(previousRecord?.onholdHistory,window.__badocActualScannedOnholdHistoryRows);
       const currentState=await state();
       const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
       const payload={
@@ -595,6 +625,9 @@
         returnRowCount:Number(meta?.returnRowCount||0),
         assignedRiderLedger,
         assignedRiderLedgerVersion:1,
+        onholdHistory,
+        onholdHistoryCount:onholdHistory.length,
+        onholdHistoryVersion:1,
         ledgerSavedAt:Date.now(),
         savedAt:Date.now(),
         savedBy:deviceId
@@ -626,6 +659,65 @@
   };
   // Used for one-time migration of an older cloud snapshot that predates the
   // rider ledger. It only updates the ledger field, preserving the export rows.
+  // Publish device-captured OnHold events into the shared Assigned Today snapshot.
+  window.__badocCloudSaveActualScannedOnholdHistory=async function(rowsInput){
+    const deadline=Date.now()+20000;
+    while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    if(!started)throw Error("Shared cloud sync is not ready.");
+    if(!Array.isArray(rowsInput))throw Error("Actual Scanned OnHold history is invalid.");
+    const incoming=mergeOnholdHistoryLedger([],rowsInput);
+    if(!incoming.length)return {historyCount:0,saved:false};
+    let sharedWriterLease=false;
+    pendingCloudWrites.add("onholdExports");
+    try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      const previousBlob=await get(P.onholdExports);
+      let previousRecord=null;
+      if(previousBlob){try{previousRecord=JSON.parse(await previousBlob.text())}catch{previousRecord=null}}
+      const validPrevious=previousRecord&&previousRecord.schemaVersion===1&&previousRecord.recordType==="onhold-today-exports"&&Array.isArray(previousRecord.rows);
+      const rows=validPrevious?previousRecord.rows:(Array.isArray(window.__badocOnholdExportRows)?window.__badocOnholdExportRows:[]);
+      const oldLedger=Array.isArray(previousRecord?.assignedRiderLedger)?previousRecord.assignedRiderLedger:
+        (Array.isArray(rows)?buildAssignedTodayRiderLedger(rows,previousRecord?.todayDate||assignedLedgerManilaToday()):[]);
+      const mergedHistory=mergeOnholdHistoryLedger(previousRecord?.onholdHistory,
+        mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,incoming));
+      const payload={
+        ...(validPrevious?previousRecord:{}),schemaVersion:1,recordType:"onhold-today-exports",
+        rows:Array.isArray(rows)?rows:[],rowCount:Array.isArray(rows)?rows.length:0,
+        todayDate:String(previousRecord?.todayDate||assignedLedgerManilaToday()),
+        assignedRiderLedger:oldLedger,assignedRiderLedgerVersion:1,
+        onholdHistory:mergedHistory,onholdHistoryCount:mergedHistory.length,onholdHistoryVersion:1,
+        ledgerSavedAt:Number(previousRecord?.ledgerSavedAt||Date.now()),
+        savedAt:Date.now(),savedBy:deviceId,onholdHistorySavedAt:Date.now()
+      };
+      const currentState=await state(),version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
+      await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
+      const readback=await get(P.onholdExports);
+      if(!readback)throw Error("OnHold history cloud read-back failed: shared file is missing.");
+      const verified=JSON.parse(await readback.text());
+      const verifiedHistory=Array.isArray(verified?.onholdHistory)?verified.onholdHistory:[];
+      const verifiedKeys=new Set(verifiedHistory.map(row=>String(row?.key||"")));
+      if(incoming.some(row=>!verifiedKeys.has(row.key)))throw Error("OnHold history cloud read-back verification failed.");
+      let stateError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{await setState({onhold_exists:true,onhold_version:version});stateError=null;break;}
+        catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+      }
+      if(stateError)throw stateError;
+      seen.onholdExports=version;
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,verifiedHistory);
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{rows:window.__badocActualScannedOnholdHistoryRows,source:"cloud-save",count:window.__badocActualScannedOnholdHistoryRows.length}}))}catch{}
+      await announce("onholdExports","history-save");
+      status("Actual Scanned OnHold history synced to shared cloud");
+      return {historyCount:verifiedHistory.length,version,savedAt:payload.onholdHistorySavedAt};
+    }catch(error){
+      status("OnHold history cloud sync failed — local history kept");
+      throw Error("OnHold history is saved on this device, but its shared cloud write failed: "+String(error?.message||error));
+    }finally{
+      pendingCloudWrites.delete("onholdExports");
+      if(sharedWriterLease)await releaseSharedFileWriterLease();
+    }
+  };
+
   window.__badocCloudSaveAssignedTodayRiderLedger=async function(ledgerRows){
     const deadline=Date.now()+20000;
     while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
@@ -678,6 +770,9 @@
         schemaVersion:1,recordType:"onhold-today-exports",rows:[],rowCount:0,
         todayDate:String(record?.todayDate||assignedLedgerManilaToday()),
         assignedRiderLedger:preservedLedger,assignedRiderLedgerVersion:1,
+        onholdHistory:mergeOnholdHistoryLedger(record?.onholdHistory,window.__badocActualScannedOnholdHistoryRows),
+        onholdHistoryCount:mergeOnholdHistoryLedger(record?.onholdHistory,window.__badocActualScannedOnholdHistoryRows).length,
+        onholdHistoryVersion:1,
         ledgerSavedAt:Number(record?.ledgerSavedAt||Date.now()),
         savedAt:Date.now(),savedBy:deviceId,onholdRowsClearedAt:Date.now()
       };
