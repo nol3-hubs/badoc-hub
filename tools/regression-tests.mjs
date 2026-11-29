@@ -134,6 +134,25 @@ test('Actual Scanned OnHold history is merged and synchronized through the share
   assert.equal(merged[0].town,'Badoc');
   assert.equal(merged[0].vehicle,'3WH');
 });
+test('Actual Scanned resolves common vehicle labels and unique first/last-name roster matches',()=>{
+  const actual=readFileSync(resolve(root,'actual-scanned.js'),'utf8');
+  const start=actual.indexOf('function norm(v)');
+  const end=actual.indexOf('function assignmentMap',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const factory=new Function('ridersData',actual.slice(start,end)+';return {vehicle,riderNameLooseKey,rosterIndexes};');
+  const api=factory([
+    {'Driver ID':'298210','Driver Name':'Jian A. Tangonan Taclay','Vehicle Type':'3-Wheeler'},
+    {'Driver ID':'266822','Driver Name':'Mark Paul Aganus De Guzman','Vehicle Type':'2W'},
+    {'Driver ID':'267929','Driver Name':'Roderick Evangelista Valido','Vehicle Type':'Flexi'}
+  ]);
+  assert.equal(api.vehicle('3-Wheeler'),'3WH');
+  assert.equal(api.vehicle('2 Wheel Vehicle'),'2WH');
+  assert.equal(api.vehicle('Motorbike'),'2WH');
+  assert.equal(api.vehicle('Flexi Rider'),'FLEXI');
+  const roster=api.rosterIndexes();
+  assert.equal(roster.count,3);
+  assert.equal(roster.byLooseName.get(api.riderNameLooseKey('Jian Anthony Tangonan Taclay'))['Driver ID'],'298210');
+});
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
