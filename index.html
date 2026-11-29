@@ -7,7 +7,7 @@
 <title>Badoc Hub</title>
 <meta name="description" content="Badoc Hub parcel receiving dashboard with SPX Bridge sync.">
 <meta name="badoc-main-app" content="v2">
-<meta name="badoc-app-version" content="v166">
+<meta name="badoc-app-version" content="v167">
 <meta name="badoc-bridge-files" content="js/bridge-files.js?v=889c9e88">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
@@ -445,6 +445,7 @@
       <div class="kpi"><div class="num" id="actualScannedMismatches">0</div><div class="lab">RIDER MISMATCHES</div></div>
     </div>
     <p class="actual-scan-note" id="actualScannedNote">Rider attribution comes from the Planning Board Assigned Today export and is synchronized through shared cloud storage. This is assignment data, not proof of a physical scan event.</p>
+    <p class="actual-scan-note" id="actualScannedHistoryCloudStatus" aria-live="polite">OnHold history: checking shared cloud sync…</p>
   </div>
   <div class="section">
     <div class="actual-scan-section-head"><h2>Assigned Today Rider Workload</h2><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn secondary" type="button" id="actualScanReset">Reset Filters</button><button class="btn secondary" type="button" id="actualScannedExport">Export Filtered CSV</button></div></div>
