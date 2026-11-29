@@ -119,6 +119,7 @@ test('Actual Scanned OnHold history is merged and synchronized through the share
   assert.doesNotMatch(cloud,/const f=e\.target\.files\?\.\[0\];if\(!f\|\|!started\)return/);
   assert.match(cloud,/OnHold history cloud read-back verification failed/);
   assert.match(history,/const loadCloud = window\.__badocCloudLoadActualScannedOnholdHistory/);
+  assert.match(history,/const AT_NUMBER_ALIASES = \["AT Number", "AT No"\]/);
   assert.match(history,/refreshSharedHistoryFromCloud/);
   assert.match(cloud,/window\.__badocRidersDataCloudLoaded!==true/);
   assert.match(cloud,/window\.__badocReloadSharedRidersData=async function/);
