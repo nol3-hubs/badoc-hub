@@ -350,6 +350,13 @@ window.__badocRenderActualScannedByRiders=render;
 // Shared read-only data contract for EOD Data: use the same Assigned Today
 // parcel cohort and Planning Board rider attribution as the Actual Scanned page.
 window.__badocGetActualScannedByRidersData=function(){return build()};
+ // The shared-cloud module is loaded earlier in index.html. On a fast connection,
+ // its first pull can finish before this page registers the ledger event listener.
+ // In that case, read the already-applied cloud snapshot once the history wrapper
+ // has also loaded instead of leaving the initial "Waiting" state on screen.
+ if(Array.isArray(window.__badocActualScannedAssignedLedgerRows)||window.__badocVolumeSnapshotCloudReady===true){
+   setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
+ }
 window.addEventListener("badoc:parcel-data-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
 window.addEventListener("badoc:assigned-today-ledger-updated",function(){if(byId("actualScannedByRiders")?.classList.contains("active"))render()});
 document.addEventListener("input",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))render()});
