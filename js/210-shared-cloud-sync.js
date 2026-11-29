@@ -363,25 +363,107 @@
     if(typeof render==="function")render();
     if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
   }
+  const RIDERS_LOCAL_CACHE_KEY="badoc_riders_data_v1";
+  function readLocalRidersBackup(){
+    try{
+      const raw=localStorage.getItem(RIDERS_LOCAL_CACHE_KEY);
+      const rows=raw?JSON.parse(raw):null;
+      return Array.isArray(rows)?rows:null;
+    }catch(error){console.warn("Local Riders Data backup read:",error);return null}
+  }
+  function saveLocalRidersBackup(rows){
+    try{localStorage.setItem(RIDERS_LOCAL_CACHE_KEY,JSON.stringify(Array.isArray(rows)?rows:[]));return true}
+    catch(error){console.warn("Local Riders Data backup write:",error);return false}
+  }
+  async function waitForSharedCloudStart(timeoutMs=20000){
+    const deadline=Date.now()+timeoutMs;
+    while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    if(!started)throw Error("Shared cloud sync is not ready.");
+  }
+  window.__badocCloudSaveRidersData=async function(rowsInput,meta={}){
+    await waitForSharedCloudStart();
+    if(!Array.isArray(rowsInput)||!rowsInput.length)throw Error("Riders CSV contains no rider rows.");
+    const rows=rowsInput.map(row=>({...row}));
+    saveLocalRidersBackup(rows);
+    let sharedWriterLease=false;
+    pendingCloudWrites.add("settings");
+    try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      await put(P.riders,new Blob([JSON.stringify(rows)],{type:"application/json"}),"application/json");
+      const readback=await get(P.riders);
+      if(!readback)throw Error("Riders Data cloud read-back failed: shared file is missing.");
+      const verified=JSON.parse(await readback.text());
+      if(!Array.isArray(verified)||verified.length!==rows.length)
+        throw Error("Riders Data cloud read-back verification failed: row count differs.");
+      const originalIds=rows.map(row=>String(value(row,["Driver ID","Rider ID","ID","Driver Code"])).trim());
+      const verifiedIds=verified.map(row=>String(value(row,["Driver ID","Rider ID","ID","Driver Code"])).trim());
+      if(originalIds.some((id,index)=>id&&id!==verifiedIds[index]))
+        throw Error("Riders Data cloud read-back verification failed: rider IDs differ.");
+      const version=Math.max(Date.now(),Number((await state())?.settings_version||0)+1);
+      let stateError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{await setState({settings_version:version});stateError=null;break}
+        catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)))}
+      }
+      if(stateError)throw stateError;
+      seen.settings=version;
+      if(typeof ridersData!=="undefined")ridersData=verified;
+      if(typeof initRidersData==="function")initRidersData();
+      if(typeof renderRiders==="function")renderRiders();
+      window.__badocRidersDataCloudLoaded=true;
+      window.__badocRidersDataCloudFound=true;
+      window.__badocRidersDataCloudCount=verified.length;
+      try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{
+        count:verified.length,found:true,source:meta.source||"cloud-save"
+      }}))}catch{}
+      await announce("settings","riders");
+      status("Riders Data saved and verified in shared cloud");
+      return {rowCount:verified.length,version,verified:true};
+    }finally{
+      pendingCloudWrites.delete("settings");
+      if(sharedWriterLease)await releaseSharedFileWriterLease();
+    }
+  };
   async function applyRidersData(){
     const rb=await get(P.riders);
-    let loaded=false;
+    let cloudFound=false,rows=[];
     if(rb){
-      const rr=JSON.parse(await rb.text());
-      if(Array.isArray(rr)&&typeof ridersData!=="undefined"){
-        ridersData=rr;
-        loaded=true;
-        if(typeof initRidersData==="function")initRidersData();
-        if(typeof renderRiders==="function")renderRiders();
+      const parsed=JSON.parse(await rb.text());
+      if(!Array.isArray(parsed))throw Error("Shared Riders Data file is not a valid row array.");
+      rows=parsed;
+      cloudFound=true;
+      saveLocalRidersBackup(rows);
+    }else{
+      const localRows=readLocalRidersBackup();
+      if(localRows?.length){
+        rows=localRows;
+        saveLocalRidersBackup(rows);
+      }
+    }
+    if(typeof ridersData!=="undefined")ridersData=rows;
+    if(typeof initRidersData==="function")initRidersData();
+    if(typeof renderRiders==="function")renderRiders();
+    if(!cloudFound&&rows.length){
+      try{
+        await window.__badocCloudSaveRidersData(rows,{source:"local-cache-migration"});
+        cloudFound=true;
+      }catch(error){
+        window.__badocRidersDataCloudLoaded=false;
+        window.__badocRidersDataCloudFound=false;
+        window.__badocRidersDataCloudCount=rows.length;
+        try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{
+          count:rows.length,found:false,source:"local-cache-pending-cloud"
+        }}))}catch{}
+        throw error;
       }
     }
     window.__badocRidersDataCloudLoaded=true;
-    window.__badocRidersDataCloudFound=loaded;
-    window.__badocRidersDataCloudCount=Array.isArray(ridersData)?ridersData.length:0;
+    window.__badocRidersDataCloudFound=cloudFound;
+    window.__badocRidersDataCloudCount=rows.length;
     try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{
-      count:window.__badocRidersDataCloudCount,found:loaded,source:"shared-cloud-refresh"
+      count:rows.length,found:cloudFound,source:cloudFound?"shared-cloud-refresh":"shared-cloud-empty"
     }}))}catch{}
-    return window.__badocRidersDataCloudCount;
+    return rows.length;
   }
   window.__badocReloadSharedRidersData=async function(){
     try{return await applyRidersData()}
@@ -1151,6 +1233,7 @@
     const empty=[];
     try{
       ridersData=empty;
+      saveLocalRidersBackup(empty);
       const input=document.getElementById("ridersCsvFile");if(input)input.value="";
       if(typeof initRidersData==="function")initRidersData();
       if(typeof renderRiders==="function")renderRiders();
@@ -1177,32 +1260,26 @@
 
   // Sync Riders Data to the same shared Cloud storage. This does not affect Clear All Data.
   document.getElementById("ridersCsvFile")?.addEventListener("change",e=>{
-    const f=e.target.files?.[0];if(!f||!started)return;
+    const f=e.target.files?.[0];if(!f)return;
     (async()=>{
+      const hint=document.getElementById("ridersHint");
       try{
         const text=await f.text();
         const parsed=parseCsvText(text);
         if(!Array.isArray(parsed)||!parsed.length)throw Error("No rider rows found");
         ridersData=parsed;
+        saveLocalRidersBackup(parsed);
         initRidersData();
         renderRiders();
-        // The dashboard is fully initialized by the time a rider upload occurs.
-        // Refresh town cards here, not during the initial renderRiders() call.
         if(typeof render==="function")render();
-        try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:ridersData.length,source:"local-upload"}}))}catch{}
-        const version=Date.now();
-        await put(P.riders,new Blob([JSON.stringify(ridersData)],{type:"application/json"}),"application/json");
-        await setState({settings_version:version});
-        seen.settings=version;
-        await announce("settings","riders");
-        const hint=document.getElementById("ridersHint");
-        if(hint)hint.textContent=`Loaded ${ridersData.length} riders from ${f.name}. Synced to all devices.`;
-        status("Riders Data synced");
+        try{window.dispatchEvent(new CustomEvent("badoc:riders-data-updated",{detail:{count:parsed.length,source:"local-upload"}}))}catch{}
+        if(hint)hint.textContent=`Loaded ${parsed.length} riders from ${f.name}. Saving and verifying shared cloud copy…`;
+        const result=await window.__badocCloudSaveRidersData(parsed,{source:"csv-upload"});
+        if(hint)hint.textContent=`Loaded ${result.rowCount} riders from ${f.name}. Shared cloud copy verified; available on other devices.`;
       }catch(err){
         console.error("Riders sync failed:",err);
-        const hint=document.getElementById("ridersHint");
-        if(hint)hint.textContent="Unable to sync the rider CSV. Local rider data was kept.";
-        status("Riders sync error — data kept");
+        if(hint)hint.textContent="Riders CSV is kept on this device, but cloud sync failed: "+String(err?.message||err)+". Retry the upload after Cloud is connected.";
+        status("Riders Data cloud sync failed — local backup kept");
       }
     })();
   },true);
