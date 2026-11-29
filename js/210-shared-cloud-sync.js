@@ -122,9 +122,14 @@
         ?Number(row.assignedAtMs)>=Number(old.assignedAtMs)
         :Number(row.capturedAt||0)>=Number(old.capturedAt||0);
       const preferred=nextIsNewer?row:old,other=nextIsNewer?old:row;
+      const preferredId=String(preferred.riderId||"").trim(),otherId=String(other.riderId||"").trim();
+      const preferredName=String(preferred.riderName||"").trim(),otherName=String(other.riderName||"").trim();
+      const identityConflict=!!((preferredId&&otherId&&preferredId.toUpperCase().replace(/[^A-Z0-9]/g,"")!==otherId.toUpperCase().replace(/[^A-Z0-9]/g,""))||
+        (preferredName&&otherName&&preferredName.toUpperCase().replace(/[^A-Z0-9]/g,"")!==otherName.toUpperCase().replace(/[^A-Z0-9]/g,"")));
       merged.set(key,{...other,...preferred,dateKey:date,trackingKey:tn,
         trackingNumber:preferred.trackingNumber||other.trackingNumber,
-        riderId:preferred.riderId||other.riderId||"",riderName:preferred.riderName||other.riderName||"",
+        riderId:preferredId||(!identityConflict?otherId:""),
+        riderName:preferredName||(!identityConflict?otherName:""),
         town:preferred.town||other.town||"",vehicle:preferred.vehicle||other.vehicle||"",
         orderId:preferred.orderId||other.orderId||"",status:preferred.status||other.status||"",
         assignedTime:preferred.assignedTime||other.assignedTime||"",
