@@ -19,6 +19,18 @@ vm.runInContext(extract('function parseCSV(text){','\nwindow.__badocParseCSV=par
 vm.runInContext(extract('function badocPickupTimeValue(row){','\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;'),sandbox);
 vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBatches(){'),sandbox);
 
+test('Batch Search copies only the original SPX downloaded headers and rows',()=>{
+  const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
+  const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
+  assert.match(extension,/const outputRows=downloadedRecords\.map\(record=>record\.sourceValues\)/);
+  assert.match(extension,/csvText:batchSearchCsv\(outputRows,sourceHeaders\)/);
+  assert.match(extension,/headers:sourceHeaders/);
+  assert.doesNotMatch(extension,/const inputHeader/);
+  assert.doesNotMatch(extension,/row\[resultHeader\]=result/);
+  assert.match(reports,/window\.__badocBatchSearchResultHeaders/);
+  assert.match(reports,/batchSearchRowsToTsv\(rows,window\.__badocBatchSearchResultHeaders\)/);
+});
+
 test('CSV parser handles BOM, quoted commas, escaped quotes and CRLF',()=>{
   const rows=sandbox.parseCSV('\uFEFFSLS Tracking Number,Town Name,Remark\r\nSPEPH123,"BADOC, NORTH","said ""hello"""');
   assert.equal(rows.length,1);assert.equal(rows[0]['Town Name'],'BADOC, NORTH');assert.equal(rows[0].Remark,'said "hello"');
