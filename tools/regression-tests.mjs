@@ -103,6 +103,32 @@ test('cloud uploads and cloud clears share a cross-device writer lease',()=>{
   assert.match(cloud,/await acquireSharedFileWriterLease\(\);sharedWriterLease=true/);
   assert.match(cloud,/if\(sharedWriterLease\)await releaseSharedFileWriterLease\(\)/);
 });
+test('Actual Scanned OnHold history is merged and synchronized through the shared cloud snapshot',()=>{
+  const cloud=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
+  const history=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+  assert.match(cloud,/window\.__badocCloudSaveActualScannedOnholdHistory=async function/);
+  assert.match(cloud,/onholdHistoryCount:onholdHistory\.length/);
+  assert.match(cloud,/OnHold history cloud read-back verification failed/);
+  assert.match(cloud,/mergeOnholdHistoryLedger\(record\?\.onholdHistory,window\.__badocActualScannedOnholdHistoryRows\)/);
+  assert.match(history,/queueCloudHistorySync\(changed\)/);
+  assert.match(history,/badoc:actual-scanned-onhold-history-updated/);
+  assert.match(history,/pendingSharedHistoryRows/);
+
+  const start=cloud.indexOf('function mergeOnholdHistoryLedger(');
+  const end=cloud.indexOf('\n\n  function status(t)',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const context={};
+  vm.createContext(context);
+  vm.runInContext(cloud.slice(start,end)+';this.mergeOnholdHistoryLedger=mergeOnholdHistoryLedger;',context);
+  const original={key:'2026-11-29|SPEPH123',tn:'SPEPH123',trackingKey:'SPEPH123',onholdDate:'2026-11-29',onholdAt:'first-event',riderId:'1001',riderName:'Rider A'};
+  const merged=context.mergeOnholdHistoryLedger([original],[{...original,riderId:'',riderName:'',onholdAt:'later-event',town:'Badoc',vehicle:'3WH'}]);
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].onholdAt,'first-event');
+  assert.equal(merged[0].riderId,'1001');
+  assert.equal(merged[0].riderName,'Rider A');
+  assert.equal(merged[0].town,'Badoc');
+  assert.equal(merged[0].vehicle,'3WH');
+});
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
