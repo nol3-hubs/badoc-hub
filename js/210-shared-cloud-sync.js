@@ -27,6 +27,107 @@
   }catch{}
   const deviceId=crypto?.randomUUID?.()||("d-"+Date.now()+"-"+Math.random().toString(36).slice(2));
 
+  // Compact rider attribution ledger derived ONLY from Planning Board's
+  // Assigned Today Forward/Return export. It travels inside the existing
+  // shared Assigned Today cloud snapshot so no new table or database setup is needed.
+  const ASSIGNED_LEDGER_TN_ALIASES=["SPX TN","SLS Tracking Number","SPX Tracking Number","Tracking Number","Tracking No","SPX Tracking No","Waybill Number","AWB"];
+  const ASSIGNED_LEDGER_ID_ALIASES=["Driver ID","Rider ID","Delivery Driver ID","Delivery Rider ID","Last Mile Driver ID","LM Driver ID","Courier ID"];
+  const ASSIGNED_LEDGER_NAME_ALIASES=["Driver Name","Rider Name","Delivery Driver Name","Delivery Rider Name","Last Mile Driver Name","LM Driver Name","Courier Name","Driver","Rider"];
+  const ASSIGNED_LEDGER_TIME_ALIASES=["Assigned Time","Assigned DateTime","Assign Time","Assignment Time","Assigned At","Assigned Date","Pick Up Time","Pickup Time","Pick Up DateTime","Pickup DateTime"];
+  function assignedLedgerField(row,aliases){
+    const wanted=new Set(aliases.map(value=>String(value).toLowerCase().replace(/[^a-z0-9]/g,"")));
+    for(const name of Object.keys(row||{})){
+      if(wanted.has(String(name).toLowerCase().replace(/[^a-z0-9]/g,""))&&String(row[name]??"").trim())return String(row[name]).trim();
+    }
+    return "";
+  }
+  function assignedLedgerDateKey(raw,fallback){
+    const value=String(raw??"").trim();if(!value)return fallback||"";
+    let m=value.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    if(m)return m[1]+"-"+String(Number(m[2])).padStart(2,"0")+"-"+String(Number(m[3])).padStart(2,"0");
+    m=value.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})/);
+    if(m){let year=Number(m[3]);if(year<100)year+=2000;return String(year)+"-"+String(Number(m[1])).padStart(2,"0")+"-"+String(Number(m[2])).padStart(2,"0")}
+    const parsed=new Date(value);
+    if(!Number.isNaN(parsed.getTime())){
+      const p={};new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(parsed).forEach(part=>{if(part.type!=="literal")p[part.type]=part.value});
+      if(p.year&&p.month&&p.day)return p.year+"-"+p.month+"-"+p.day;
+    }
+    return fallback||"";
+  }
+  function assignedLedgerManilaToday(){
+    const p={};new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).forEach(part=>{if(part.type!=="literal")p[part.type]=part.value});
+    return p.year+"-"+p.month+"-"+p.day;
+  }
+  function assignedLedgerMillis(raw,dateKey){
+    const value=String(raw??"").trim();
+    const m=value.match(/(?:^|[ T])(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(AM|PM)?$/i);
+    const d=(dateKey||assignedLedgerDateKey(value,"" )).match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    if(!d)return 0;
+    let hour=m?Number(m[1]):0;
+    const mer=String(m?.[4]||"").toUpperCase();
+    if(mer==="AM"&&hour===12)hour=0;else if(mer==="PM"&&hour<12)hour+=12;
+    return Date.UTC(Number(d[1]),Number(d[2])-1,Number(d[3]),hour-8,m?Number(m[2]):0,m?Number(m[3]||0):0);
+  }
+  function buildAssignedTodayRiderLedger(rows,todayDate){
+    const date=String(todayDate||assignedLedgerManilaToday()).trim();
+    const result=[];
+    (Array.isArray(rows)?rows:[]).forEach(row=>{
+      if(!row||typeof row!=="object")return;
+      let trackingNumber="";
+      try{trackingNumber=String(typeof window.spxTN==="function"?window.spxTN(row)||"":"").trim()}catch{}
+      if(!trackingNumber)trackingNumber=assignedLedgerField(row,ASSIGNED_LEDGER_TN_ALIASES);
+      const trackingKey=trackingNumber.toUpperCase().replace(/[^A-Z0-9]/g,"");
+      if(!trackingKey)return;
+      const assignedTime=assignedLedgerField(row,ASSIGNED_LEDGER_TIME_ALIASES);
+      const rowDate=assignedLedgerDateKey(assignedTime,date);
+      // SPX's Assigned Today request already constrains pick_up_time to today.
+      // If the CSV includes the timestamp, verify it; if SPX omits it, retain
+      // the server-filtered row under the export's explicit Manila date.
+      if(rowDate&&date&&rowDate!==date)return;
+      const rawId=assignedLedgerField(row,ASSIGNED_LEDGER_ID_ALIASES);
+      const rawName=assignedLedgerField(row,ASSIGNED_LEDGER_NAME_ALIASES);
+      const invalid=/^(?:0+|N\\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i;
+      const riderId=invalid.test(rawId)?"":rawId;
+      const riderName=invalid.test(rawName)?"":rawName;
+      result.push({
+        dateKey:rowDate||date,trackingNumber,trackingKey,riderId,riderName,
+        town:assignedLedgerField(row,["Town Name","Town","Delivery Town","Municipality"]),
+        vehicle:assignedLedgerField(row,["Vehicle Type","Rider Vehicle Type","Driver Vehicle Type"]),
+        orderId:assignedLedgerField(row,["Order ID","Shopee Order SN","Order SN","Order Number"]),
+        status:assignedLedgerField(row,["Parcel Status To","Status To","Status","Parcel Status","Delivery Status","Current Status"]),
+        assignedTime,assignedAtMs:assignedLedgerMillis(assignedTime,rowDate||date),
+        source:"Planning Board Assigned Today",capturedAt:Date.now()
+      });
+    });
+    const unique=new Map();result.forEach(row=>unique.set(row.dateKey+"|"+row.trackingKey,row));
+    return [...unique.values()];
+  }
+  function mergeAssignedTodayRiderLedger(previousRows,incomingRows){
+    const merged=new Map();
+    (Array.isArray(previousRows)?previousRows:[]).forEach(row=>{
+      const date=String(row?.dateKey||"").trim(),tn=String(row?.trackingKey||row?.trackingNumber||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+      if(date&&tn)merged.set(date+"|"+tn,{...row,dateKey:date,trackingKey:tn});
+    });
+    (Array.isArray(incomingRows)?incomingRows:[]).forEach(row=>{
+      const date=String(row?.dateKey||"").trim(),tn=String(row?.trackingKey||row?.trackingNumber||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+      if(!date||!tn)return;
+      const key=date+"|"+tn,old=merged.get(key);
+      if(!old){merged.set(key,{...row,dateKey:date,trackingKey:tn});return;}
+      const nextIsNewer=Number(row.assignedAtMs||0)&&Number(old.assignedAtMs||0)
+        ?Number(row.assignedAtMs)>=Number(old.assignedAtMs)
+        :Number(row.capturedAt||0)>=Number(old.capturedAt||0);
+      const preferred=nextIsNewer?row:old,other=nextIsNewer?old:row;
+      merged.set(key,{...other,...preferred,dateKey:date,trackingKey:tn,
+        trackingNumber:preferred.trackingNumber||other.trackingNumber,
+        riderId:preferred.riderId||other.riderId||"",riderName:preferred.riderName||other.riderName||"",
+        town:preferred.town||other.town||"",vehicle:preferred.vehicle||other.vehicle||"",
+        orderId:preferred.orderId||other.orderId||"",status:preferred.status||other.status||"",
+        assignedTime:preferred.assignedTime||other.assignedTime||"",
+        source:"Planning Board Assigned Today",capturedAt:Math.max(Number(row.capturedAt||0),Number(old.capturedAt||0))});
+    });
+    return [...merged.values()].sort((a,b)=>String(a.dateKey).localeCompare(String(b.dateKey))||String(a.trackingKey).localeCompare(String(b.trackingKey)));
+  }
+
   function status(t){
     const e=document.getElementById("sharedStatus"),s=e?.querySelector(".top-sync-text");
     // Pickup upload success is shown in the Pickup import panel. Do not hide or
@@ -318,7 +419,12 @@
       throw Error("Shared Assigned Today export has an invalid format.");
     if(window.__badocSyncAllInProgress)return 0;
     const rows=badocSaveOnholdExportRows(record.rows);
+    window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
     try{await badocPersistOnholdExportRows(rows)}catch(error){console.warn("Assigned Today local cache save failed; cloud copy remains available:",error)}
+    try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:window.__badocActualScannedAssignedLedgerRows.length,source:"cloud"}}))}catch{}
+    if(!Array.isArray(record.assignedRiderLedger)&&rows.length){
+      window.__badocCloudSaveAssignedTodayRiderLedger?.(window.__badocActualScannedAssignedLedgerRows).catch(error=>console.warn("Assigned Today ledger migration:",error));
+    }
     const live=badocGetOnholdRows(typeof getParcelCountRows==="function"?getParcelCountRows():[],false);
     window.__badocOnholdTnKeys=new Set(live.map(row=>badocOnholdKey(spxTN(row))).filter(Boolean));
     try{if(typeof render==="function")render()}catch(e){console.warn("Assigned Today cloud render:",e)}
@@ -442,46 +548,87 @@
     finally{pulling=false}
   }
 
-  // Publish Assigned Today to the same shared file store/state channel used by
-  // other dashboard devices. IndexedDB remains a local cache, not the sync layer.
+  // Publish the Planning Board Assigned Today export and its compact rider/TN
+  // ledger in one shared cloud file. The ledger is append/merge-by-date+TN,
+  // so status refreshes and next-day exports do not erase earlier attribution.
   window.__badocCloudSaveOnholdToday=async function(rowsInput,meta={}){
     const deadline=Date.now()+20000;
     while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
     if(!started)throw Error("Shared cloud sync is not ready.");
-    const rows=badocSaveOnholdExportRows(Array.isArray(rowsInput)?rowsInput:[]);
     if(!Array.isArray(rowsInput))throw Error("Assigned Today export rows are invalid.");
-    // Keep a local recovery copy, but cloud persistence is the success condition.
+    const rows=badocSaveOnholdExportRows(rowsInput);
     try{await badocPersistOnholdExportRows(rows)}catch(error){console.warn("Assigned Today local backup failed; continuing with cloud save:",error)}
-    const currentState=await state();
-    const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
-    const payload={
-      schemaVersion:1,
-      recordType:"onhold-today-exports",
-      rows,
-      rowCount:rows.length,
-      todayDate:String(meta?.todayDate||""),
-      forwardRowCount:Number(meta?.forwardRowCount||0),
-      returnRowCount:Number(meta?.returnRowCount||0),
-      savedAt:Date.now(),
-      savedBy:deviceId
-    };
-    pendingCloudWrites.add("onholdExports");
+    let sharedWriterLease=false;
     try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      const previousBlob=await get(P.onholdExports);
+      let previousRecord=null;
+      if(previousBlob){try{previousRecord=JSON.parse(await previousBlob.text())}catch{previousRecord=null}}
+      const previousLedger=Array.isArray(previousRecord?.assignedRiderLedger)?previousRecord.assignedRiderLedger:[];
+      const incomingLedger=buildAssignedTodayRiderLedger(rows,String(meta?.todayDate||assignedLedgerManilaToday()));
+      const assignedRiderLedger=mergeAssignedTodayRiderLedger(previousLedger,incomingLedger);
+      const currentState=await state();
+      const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
+      const payload={
+        schemaVersion:1,
+        recordType:"onhold-today-exports",
+        rows,
+        rowCount:rows.length,
+        todayDate:String(meta?.todayDate||assignedLedgerManilaToday()),
+        forwardRowCount:Number(meta?.forwardRowCount||0),
+        returnRowCount:Number(meta?.returnRowCount||0),
+        assignedRiderLedger,
+        assignedRiderLedgerVersion:1,
+        ledgerSavedAt:Date.now(),
+        savedAt:Date.now(),
+        savedBy:deviceId
+      };
+      pendingCloudWrites.add("onholdExports");
       await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
       await setState({onhold_exists:true,onhold_version:version});
       seen.onholdExports=version;
       window.__badocOnholdExportRows=rows;
+      window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
       const live=badocGetOnholdRows(typeof getParcelCountRows==="function"?getParcelCountRows():[],false);
       window.__badocOnholdTnKeys=new Set(live.map(row=>badocOnholdKey(spxTN(row))).filter(Boolean));
+      try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:assignedRiderLedger.length,source:"cloud-save"}}))}catch{}
       await announce("onholdExports","save");
-      status("Assigned Today synced to shared cloud");
-      return {rowCount:rows.length,version,savedAt:payload.savedAt};
+      status("Assigned Today and rider mapping synced to shared cloud");
+      return {rowCount:rows.length,ledgerCount:assignedRiderLedger.length,version,savedAt:payload.savedAt};
     }catch(error){
       status("Assigned Today cloud sync failed — local copy kept");
       throw Error("Assigned Today is saved on this device, but the shared cloud write failed: "+String(error?.message||error));
     }finally{
       pendingCloudWrites.delete("onholdExports");
+      if(sharedWriterLease)await releaseSharedFileWriterLease();
     }
+  };
+  // Used for one-time migration of an older cloud snapshot that predates the
+  // rider ledger. It only updates the ledger field, preserving the export rows.
+  window.__badocCloudSaveAssignedTodayRiderLedger=async function(ledgerRows){
+    const deadline=Date.now()+20000;
+    while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    if(!started)throw Error("Shared cloud sync is not ready.");
+    if(!Array.isArray(ledgerRows))throw Error("Assigned Today rider ledger is invalid.");
+    let sharedWriterLease=false;
+    try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      const blob=await get(P.onholdExports);
+      if(!blob)throw Error("There is no shared Assigned Today export to attach the rider ledger to.");
+      const record=JSON.parse(await blob.text());
+      if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports"||!Array.isArray(record.rows))throw Error("Shared Assigned Today export has an invalid format.");
+      const assignedRiderLedger=mergeAssignedTodayRiderLedger(record.assignedRiderLedger,ledgerRows);
+      const payload={...record,assignedRiderLedger,assignedRiderLedgerVersion:1,ledgerSavedAt:Date.now()};
+      const currentState=await state();
+      const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
+      await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
+      await setState({onhold_exists:true,onhold_version:version});
+      seen.onholdExports=version;
+      window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
+      await announce("onholdExports","ledger");
+      try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:assignedRiderLedger.length,source:"cloud-migration"}}))}catch{}
+      return {ledgerCount:assignedRiderLedger.length,version};
+    }finally{if(sharedWriterLease)await releaseSharedFileWriterLease();}
   };
   window.__badocCloudClearOnholdToday=async function(){
     const deadline=Date.now()+15000;
