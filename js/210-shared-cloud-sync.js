@@ -43,9 +43,9 @@
   }
   function assignedLedgerDateKey(raw,fallback){
     const value=String(raw??"").trim();if(!value)return fallback||"";
-    let m=value.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})/);
+    let m=value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if(m)return m[1]+"-"+String(Number(m[2])).padStart(2,"0")+"-"+String(Number(m[3])).padStart(2,"0");
-    m=value.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})/);
+    m=value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
     if(m){let year=Number(m[3]);if(year<100)year+=2000;return String(year)+"-"+String(Number(m[1])).padStart(2,"0")+"-"+String(Number(m[2])).padStart(2,"0")}
     const parsed=new Date(value);
     if(!Number.isNaN(parsed.getTime())){
@@ -60,8 +60,8 @@
   }
   function assignedLedgerMillis(raw,dateKey){
     const value=String(raw??"").trim();
-    const m=value.match(/(?:^|[ T])(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(AM|PM)?$/i);
-    const d=(dateKey||assignedLedgerDateKey(value,"" )).match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    const m=value.match(/(?:^|[ T])(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+    const d=(dateKey||assignedLedgerDateKey(value,"" )).match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if(!d)return 0;
     let hour=m?Number(m[1]):0;
     const mer=String(m?.[4]||"").toUpperCase();
@@ -86,7 +86,7 @@
       if(rowDate&&date&&rowDate!==date)return;
       const rawId=assignedLedgerField(row,ASSIGNED_LEDGER_ID_ALIASES);
       const rawName=assignedLedgerField(row,ASSIGNED_LEDGER_NAME_ALIASES);
-      const invalid=/^(?:0+|N\\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i;
+      const invalid=/^(?:0+|N\/?A|NONE|NULL|UNKNOWN|UNASSIGNED|-)$/i;
       const riderId=invalid.test(rawId)?"":rawId;
       const riderName=invalid.test(rawName)?"":rawName;
       result.push({
@@ -406,6 +406,8 @@
       // explicit cloud state says the shared Assigned Today snapshot was removed.
       if(sharedState?.onhold_exists===false&&version>0){
         await badocClearOnholdExportRows();
+        window.__badocActualScannedAssignedLedgerRows=[];
+        try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:0,source:"cloud-clear"}}))}catch{}
         try{if(typeof render==="function")render()}catch(e){}
         try{if(typeof renderRecords==="function")renderRecords()}catch(e){}
       }
@@ -422,8 +424,9 @@
     window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
     try{await badocPersistOnholdExportRows(rows)}catch(error){console.warn("Assigned Today local cache save failed; cloud copy remains available:",error)}
     try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:window.__badocActualScannedAssignedLedgerRows.length,source:"cloud"}}))}catch{}
-    if(!Array.isArray(record.assignedRiderLedger)&&rows.length){
-      window.__badocCloudSaveAssignedTodayRiderLedger?.(window.__badocActualScannedAssignedLedgerRows).catch(error=>console.warn("Assigned Today ledger migration:",error));
+    if(!Array.isArray(record.assignedRiderLedger)&&rows.length&&typeof window.__badocCloudSaveAssignedTodayRiderLedger==="function"){
+      window.__badocCloudSaveAssignedTodayRiderLedger(window.__badocActualScannedAssignedLedgerRows)
+        .catch(error=>console.warn("Assigned Today ledger migration:",error));
     }
     const live=badocGetOnholdRows(typeof getParcelCountRows==="function"?getParcelCountRows():[],false);
     window.__badocOnholdTnKeys=new Set(live.map(row=>badocOnholdKey(spxTN(row))).filter(Boolean));
@@ -641,6 +644,8 @@
     seen.onholdExports=version;
     await announce("onholdExports","clear");
     await badocClearOnholdExportRows();
+    window.__badocActualScannedAssignedLedgerRows=[];
+    try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:0,source:"cloud-clear"}}))}catch{}
     return true;
   };
 
