@@ -275,66 +275,60 @@ function build(){
   return {records:records,sourceCount:eligibleByKey.size,rosterCount:roster.count};
 }
 function setNumber(id,n){const el=byId(id);if(el)el.textContent=Number(n||0).toLocaleString()}
-function optionList(values,selected,label){
-  return '<option value="">'+esc(label)+'</option>'+values.map(v=>'<option value="'+esc(v)+'"'+(String(v)===String(selected)?" selected":"")+'>'+esc(v)+'</option>').join("");
+function renderTownDistribution(rows){
+  const details=byId("actualScannedTownDistribution");
+  if(!details||!details.open)return;
+  const townMap=new Map();
+  (Array.isArray(rows)?rows:[]).forEach(r=>{
+    if(!r.townKey)return;
+    if(!townMap.has(r.townKey))townMap.set(r.townKey,{town:r.town,assigned:r.assigned,scanners:new Set(),count:0,mismatch:0});
+    const g=townMap.get(r.townKey);
+    if(r.hasScanner){g.scanners.add(r.actualName);g.count++;}
+    if(r.comparison==="Mismatch")g.mismatch++;
+  });
+  const body=byId("actualScannedTownBody");if(!body)return;
+  const towns=[...townMap.values()].sort((a,b)=>a.town.localeCompare(b.town,undefined,{sensitivity:"base"}));
+  body.innerHTML=towns.length?towns.map(t=>
+    '<tr><td><strong>'+esc(t.town)+'</strong></td><td>'+esc(t.assigned||"Not assigned")+'</td>'+
+    '<td>'+esc([...t.scanners].sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:"base"})).join(", ")||"No rider attribution")+'</td>'+
+    '<td class="num">'+t.count.toLocaleString()+'</td><td class="num">'+t.mismatch.toLocaleString()+'</td></tr>'
+  ).join(""):'<tr><td colspan="5" class="actual-scan-empty">No town scan data available.</td></tr>';
 }
+window.__renderActualScannedTownDistribution=()=>renderTownDistribution(window.__actualScannedTownDistributionRows||[]);
+const townDistributionDetails=byId("actualScannedTownDistribution");
+if(townDistributionDetails)townDistributionDetails.addEventListener("toggle",()=>{
+  if(townDistributionDetails.open)window.__renderActualScannedTownDistribution?.();
+});
 function render(){
   const root=byId("actualScannedByRiders");if(!root)return;
-  const data=build(),all=data.records;
-  const today=manilaTodayKey(),dateSelect=byId("actualScanDate");
-  let requestedDate=dateSelect?.value||"";
-  if(lastRenderManilaDayKey&&lastRenderManilaDayKey!==today)requestedDate=today;
-  if(!requestedDate)requestedDate=today;
-  lastRenderManilaDayKey=today;
-  const dates=[...new Set([today,...all.map(r=>r.date).filter(Boolean)])].sort().reverse();
-  if(dateSelect){
-    const chosen=requestedDate===ALL_DATES_VALUE?ALL_DATES_VALUE:(dates.includes(requestedDate)?requestedDate:today);
-    dateSelect.innerHTML='<option value="'+ALL_DATES_VALUE+'">All dates</option>'+dates.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join("");
-    dateSelect.value=chosen;
-  }
-  const selected={
-    date:dateSelect?.value||today,vehicle:byId("actualScanVehicle")?.value||"",
-    rider:byId("actualScanRider")?.value||"",town:byId("actualScanTown")?.value||"",compare:byId("actualScanCompare")?.value||"",
-    status:byId("actualScanStatus")?.value||"",search:byId("actualScanSearch")?.value||""
-  };
-  const riderOptions=[...new Map(all.filter(r=>r.hasScanner).map(r=>[r.riderKey,r.actualName])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
-  const towns=[...new Set(all.map(r=>r.town).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  const statuses=[...new Set(all.map(r=>r.status).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  const riderSelect=byId("actualScanRider");
-  if(riderSelect){riderSelect.innerHTML='<option value="">All riders</option>'+riderOptions.map(x=>'<option value="'+esc(x[0])+'"'+(x[0]===selected.rider?' selected':'')+'>'+esc(x[1])+'</option>').join("");if(riderOptions.some(x=>x[0]===selected.rider))riderSelect.value=selected.rider;}
-  [["actualScanTown",towns,selected.town,"All towns"],["actualScanStatus",statuses,selected.status,"All statuses"]].forEach(x=>{
-    const el=byId(x[0]);if(!el)return;el.innerHTML=optionList(x[1],x[2],x[3]);if(x[1].includes(x[2]))el.value=x[2];
-  });
-  const q=norm(selected.search);
-  const rows=all.filter(r=>{
-    if(selected.date&&selected.date!==ALL_DATES_VALUE&&r.date!==selected.date)return false;
-    if(selected.vehicle&&r.vehicle!==selected.vehicle)return false;
-    if(selected.rider&&r.riderKey!==selected.rider)return false;
-    if(selected.town&&r.town!==selected.town)return false;
-    if(selected.compare&&r.comparison!==selected.compare)return false;
-    if(selected.status&&r.status!==selected.status)return false;
-    if(q&&!([r.actualName,r.actualId,r.tn,r.orderId,r.town,r.assigned,r.status].some(v=>norm(v).includes(q))))return false;
-    return true;
-  });
+  const data=build(),all=data.records,today=manilaTodayKey();
+  const rows=all.filter(r=>r.date===today);
   const scanned=rows.filter(r=>r.hasScanner),groups=new Map();
   scanned.forEach(r=>{
-    if(!groups.has(r.riderKey))groups.set(r.riderKey,{key:r.riderKey,id:r.actualId,name:r.actualName,vehicle:r.vehicle,count:0,delivered:0,onhold:0,mismatch:0,towns:new Set(),townBreakdown:new Map()});
-    const g=groups.get(r.riderKey);g.count++;if(r.delivered)g.delivered++;if(r.onhold)g.onhold++;if(r.comparison==="Mismatch")g.mismatch++;
+    if(!groups.has(r.riderKey))groups.set(r.riderKey,{
+      key:r.riderKey,id:r.actualId,name:r.actualName,vehicle:r.vehicle,
+      count:0,delivered:0,onhold:0,mismatch:0,towns:new Set(),townBreakdown:new Map()
+    });
+    const g=groups.get(r.riderKey);
+    g.count++;if(r.delivered)g.delivered++;if(r.onhold)g.onhold++;if(r.comparison==="Mismatch")g.mismatch++;
     if(r.town){
       g.towns.add(r.town);
       const townKey=r.townKey||norm(r.town);
       if(!g.townBreakdown.has(townKey))g.townBreakdown.set(townKey,{town:r.town,count:0,delivered:0,onhold:0,mismatch:0});
-      const town=g.townBreakdown.get(townKey);
-      town.count++;if(r.delivered)town.delivered++;if(r.onhold)town.onhold++;if(r.comparison==="Mismatch")town.mismatch++;
+      const t=g.townBreakdown.get(townKey);
+      t.count++;if(r.delivered)t.delivered++;if(r.onhold)t.onhold++;if(r.comparison==="Mismatch")t.mismatch++;
     }
     if(g.vehicle==="UNKNOWN"&&r.vehicle!=="UNKNOWN")g.vehicle=r.vehicle;
   });
-  const riders=[...groups.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-  setNumber("actualScannedParcels",scanned.length);setNumber("actualScannedRiders",riders.length);
+  const riders=[...groups.values()].sort((a,b)=>
+    a.name.localeCompare(b.name,undefined,{sensitivity:"base"})||a.key.localeCompare(b.key)
+  );
+  setNumber("actualScannedParcels",scanned.length);
+  setNumber("actualScannedRiders",riders.length);
   setNumber("actualScanned2WH",riders.filter(r=>r.vehicle==="2WH").length);
   setNumber("actualScanned3WH",riders.filter(r=>r.vehicle==="3WH").length);
   setNumber("actualScannedFlexi",riders.filter(r=>r.vehicle==="FLEXI").length);
-  setNumber("actualScannedMismatches",scanned.filter(r=>r.comparison==="Mismatch").length);
+  setNumber("actualScannedTotalOnhold",rows.filter(r=>r.onhold).length);
   const src=byId("actualScannedSourceStatus");
   if(src)src.textContent=data.sourceCount?data.sourceCount.toLocaleString()+" Planning Board Assigned Today parcels":"No Assigned Today parcels in the shared snapshot";
   const unidentified=rows.filter(r=>!r.hasScanner).length;
@@ -370,20 +364,9 @@ function render(){
       '<td class="num">'+r.delivered.toLocaleString()+'</td><td class="num">'+r.onhold.toLocaleString()+'</td>'+
       '<td class="num">'+r.mismatch.toLocaleString()+'</td>'+
       '<td><details class="actual-scan-town-dropdown"><summary>'+r.towns.size.toLocaleString()+' towns <span aria-hidden="true">▾</span></summary>'+townList+'</details></td></tr>';
-  }).join(""):'<tr><td colspan="7" class="actual-scan-empty">'+(all.length?"No assigned rider matches these filters.":"No Assigned Today parcels are saved yet. Sync Assigned Today from the Planning Board first.")+'</td></tr>';
-  const townMap=new Map();
-  rows.forEach(r=>{
-    if(!r.townKey)return;
-    if(!townMap.has(r.townKey))townMap.set(r.townKey,{town:r.town,assigned:r.assigned,scanners:new Set(),count:0,mismatch:0});
-    const g=townMap.get(r.townKey);if(r.hasScanner){g.scanners.add(r.actualName);g.count++}if(r.comparison==="Mismatch")g.mismatch++;
-  });
-  const townBody=byId("actualScannedTownBody");
-  const townRows=[...townMap.values()].sort((a,b)=>a.town.localeCompare(b.town));
-  if(townBody)townBody.innerHTML=townRows.length?townRows.map(t=>
-    '<tr><td><strong>'+esc(t.town)+'</strong></td><td>'+esc(t.assigned||"Not assigned")+'</td>'+
-    '<td>'+esc([...t.scanners].sort((a,b)=>a.localeCompare(b)).join(", ")||"No rider attribution")+'</td>'+
-    '<td class="num">'+t.count.toLocaleString()+'</td><td class="num">'+t.mismatch.toLocaleString()+'</td></tr>'
-  ).join(""):'<tr><td colspan="5" class="actual-scan-empty">No town scan data for the current filters.</td></tr>';
+  }).join(""):'<tr><td colspan="7" class="actual-scan-empty">'+(all.length?"No assigned rider records for today.":"No Assigned Today parcels are saved yet. Sync Assigned Today from the Planning Board first.")+'</td></tr>';
+  window.__actualScannedTownDistributionRows=rows;
+  if(byId("actualScannedTownDistribution")?.open)window.__renderActualScannedTownDistribution?.();
   const selectedKey=window.__actualScannedSelectedRider||"";
   const chosen=riders.find(r=>r.key===selectedKey);
   const detail=byId("actualScannedDetail");
@@ -401,11 +384,6 @@ function render(){
       byId("actualScannedDetailNote").textContent=detailRows.length>500?"Showing first 500 of "+detailRows.length.toLocaleString()+" matching parcels.":"Parcel details for the selected rider.";
     }
   }
-  root.__actualCsv=rows.map(r=>({
-    "Order ID":r.orderId,"SPX Tracking Number":r.tn,"Town":r.town,"Activity Date":r.date,
-    "Status":r.status,"Actual Rider":r.actualName,"Actual Rider ID":r.actualId,
-    "Vehicle":r.vehicle,"Assigned Rider":r.assigned,"Assignment Result":r.comparison
-  }));
 }
 window.__badocRenderActualScannedByRiders=render;
 // Shared read-only data contract for EOD Data: use the same Assigned Today
@@ -424,28 +402,10 @@ window.addEventListener("badoc:assigned-today-ledger-updated",function(){
   }
 });
 window.addEventListener("badoc:riders-data-updated",render);
-let filterInputTimer=0;
-// Typing in the search box rebuilt the whole table on every keystroke; wait for a short pause.
-document.addEventListener("input",function(e){
-  if(!e.target?.closest?.("#actualScannedByRiders .actual-scan-filters"))return;
-  clearTimeout(filterInputTimer);
-  filterInputTimer=setTimeout(render,150);
-});
-document.addEventListener("change",function(e){if(e.target?.closest?.("#actualScannedByRiders .actual-scan-filters")){clearTimeout(filterInputTimer);render()}});
 document.addEventListener("click",function(e){
   if(e.target?.closest?.("#actualScannedRiderBody .actual-scan-town-dropdown"))return;
   const row=e.target?.closest?.("#actualScannedRiderBody tr[data-rider-key]");
   if(row){window.__actualScannedSelectedRider=row.dataset.riderKey||"";render();return}
   if(e.target?.closest?.("#actualScannedDetailClose")){window.__actualScannedSelectedRider="";render();return}
-  if(e.target?.closest?.("#actualScanReset")){
-    ["actualScanSearch","actualScanDate","actualScanRider","actualScanVehicle","actualScanTown","actualScanCompare","actualScanStatus"].forEach(id=>{const el=byId(id);if(el)el.value="";});
-    window.__actualScannedSelectedRider="";render();return;
-  }
-  if(e.target?.closest?.("#actualScannedExport")){
-    const data=byId("actualScannedByRiders")?.__actualCsv||[];
-    if(!data.length){alert("No filtered parcel records to export.");return}
-    if(typeof window.download==="function"&&typeof window.csv==="function")window.download("actual-scanned-by-riders.csv",window.csv(data));
-    else alert("CSV export is not available in this page.");
-  }
 });
 })();

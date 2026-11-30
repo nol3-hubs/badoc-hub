@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
-<link rel="stylesheet" href="css/app.css?v=53af0e14">
+<link rel="stylesheet" href="css/app.css?v=0acfc471">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -439,33 +439,29 @@
       <div class="kpi"><div class="num" id="actualScanned3WH">0</div><div class="lab">3WH</div></div>
       <div class="kpi"><div class="num" id="actualScanned2WH">0</div><div class="lab">2WH</div></div>
       <div class="kpi"><div class="num" id="actualScannedFlexi">0</div><div class="lab">FLEXI</div></div>
-      <div class="kpi"><div class="num" id="actualScannedMismatches">0</div><div class="lab">RIDER MISMATCHES</div></div>
+      <div class="kpi"><div class="num" id="actualScannedTotalOnhold">0</div><div class="lab">TOTAL ONHOLD</div></div>
     </div>
     <p class="actual-scan-note" id="actualScannedNote">Rider attribution comes from the Planning Board Assigned Today export and is synchronized through shared cloud storage. This is assignment data, not proof of a physical scan event.</p>
     <p class="actual-scan-note" id="actualScannedHistoryCloudStatus" aria-live="polite">OnHold history: checking shared cloud sync…</p>
   </div>
   <div class="section">
-    <div class="actual-scan-section-head"><h2>Assigned Today Rider Workload</h2><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn secondary" type="button" id="actualScanReset">Reset Filters</button><button class="btn secondary" type="button" id="actualScannedExport">Export Filtered CSV</button></div></div>
-    <div class="actual-scan-filters">
-      <div><label for="actualScanSearch">SEARCH</label><input id="actualScanSearch" type="search" placeholder="Rider, ID, tracking number or town"></div>
-      <div><label for="actualScanDate">ASSIGNED DATE</label><select id="actualScanDate"><option value="">All dates</option></select></div>
-      <div><label for="actualScanRider">RIDER</label><select id="actualScanRider"><option value="">All riders</option></select></div>
-      <div><label for="actualScanVehicle">VEHICLE</label><select id="actualScanVehicle"><option value="">All vehicles</option><option value="3WH">3WH</option><option value="2WH">2WH</option><option value="FLEXI">Flexi</option><option value="UNKNOWN">Unknown</option></select></div>
-      <div><label for="actualScanTown">TOWN</label><select id="actualScanTown"><option value="">All towns</option></select></div>
-      <div><label for="actualScanCompare">ASSIGNMENT</label><select id="actualScanCompare"><option value="">All assignments</option><option value="Match">Match</option><option value="Mismatch">Mismatch</option><option value="No planned rider">No planned rider</option><option value="No assigned rider">No assigned rider</option></select></div>
-      <div><label for="actualScanStatus">STATUS</label><select id="actualScanStatus"><option value="">All statuses</option></select></div>
-    </div>
+    <div class="actual-scan-section-head"><h2>Assigned Today Rider Workload</h2></div>
     <div class="actual-scan-table-wrap"><table class="actual-scan-table">
-      <thead><tr><th>RIDER</th><th>VEHICLE</th><th class="num">PARCELS</th><th class="num">DELIVERED</th><th class="num">EVER / CURRENT ONHOLD</th><th class="num">MISMATCH</th><th>TOWN BREAKDOWN</th></tr></thead>
+      <thead><tr><th>RIDER</th><th>VEHICLE</th><th class="num">PARCELS</th><th class="num">DELIVERED</th><th class="num">CURRENT ONHOLD</th><th class="num">MISMATCH</th><th>TOWN BREAKDOWN</th></tr></thead>
       <tbody id="actualScannedRiderBody"><tr><td colspan="7" class="actual-scan-empty">No Assigned Today data loaded.</td></tr></tbody>
     </table></div>
   </div>
-  <div class="section">
-    <div class="actual-scan-section-head"><h2>Assigned Town Distribution</h2><span class="hint">Planning Board rider compared with the planned town rider</span></div>
-    <div class="actual-scan-table-wrap"><table class="actual-scan-table">
-      <thead><tr><th>TOWN</th><th>ASSIGNED RIDER</th><th>ATTRIBUTED RIDERS</th><th class="num">ASSIGNED PARCELS</th><th class="num">MISMATCHES</th></tr></thead>
-      <tbody id="actualScannedTownBody"><tr><td colspan="5" class="actual-scan-empty">No town scan data loaded.</td></tr></tbody>
-    </table></div>
+  <div class="section actual-scan-town-distribution-section">
+    <details id="actualScannedTownDistribution" class="actual-scan-distribution-dropdown">
+      <summary class="actual-scan-distribution-summary">
+        <span><strong>Assigned Town Distribution</strong><small>Planning Board rider compared with the planned town rider</small></span>
+        <span class="actual-scan-distribution-indicator" aria-hidden="true">▾</span>
+      </summary>
+      <div class="actual-scan-table-wrap"><table class="actual-scan-table">
+        <thead><tr><th>TOWN</th><th>ASSIGNED RIDER</th><th>ATTRIBUTED RIDERS</th><th class="num">ASSIGNED PARCELS</th><th class="num">MISMATCHES</th></tr></thead>
+        <tbody id="actualScannedTownBody"><tr><td colspan="5" class="actual-scan-empty">Open this section to load town distribution.</td></tr></tbody>
+      </table></div>
+    </details>
   </div>
   <div class="section actual-scan-detail" id="actualScannedDetail" hidden>
     <div class="actual-scan-section-head"><h2 id="actualScannedDetailTitle">Rider Parcels</h2><button type="button" class="btn secondary" id="actualScannedDetailClose">Close</button></div>
@@ -1055,8 +1051,8 @@
 <script src="./extension/pod-checker/app.js?v=d3014535" defer></script>
 <script src="js/560-sidebar-state-sync.js?v=6f625cd0" id="badoc-sidebar-state-sync-v2" defer></script>
 <script src="js/570-settings-center.js?v=d41ee833" id="badoc-settings-center-runtime" defer></script>
-<script src="actual-scanned.js?v=a6b035b4" defer></script>
-<script src="js/580-actual-scanned-onhold-history.js?v=8eb47ee3" defer></script>
+<script src="actual-scanned.js?v=fdccdb70" defer></script>
+<script src="js/580-actual-scanned-onhold-history.js?v=705763fa" defer></script>
 
 </body>
 </html>

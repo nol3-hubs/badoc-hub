@@ -649,15 +649,7 @@
     return data;
   }
   function selectedFilters() {
-    return {
-      date: document.getElementById("actualScanDate")?.value || todayManilaKey(),
-      vehicle: document.getElementById("actualScanVehicle")?.value || "",
-      rider: document.getElementById("actualScanRider")?.value || "",
-      town: document.getElementById("actualScanTown")?.value || "",
-      compare: document.getElementById("actualScanCompare")?.value || "",
-      status: document.getElementById("actualScanStatus")?.value || "",
-      search: norm(document.getElementById("actualScanSearch")?.value || "")
-    };
+    return {date:todayManilaKey(),vehicle:"",rider:"",town:"",compare:"",status:"",search:""};
   }
   function setNumber(id, value) {
     const element = document.getElementById(id);
@@ -695,59 +687,21 @@
     if (filters.search && ![record.riderName, record.riderId, record.tn, record.orderId, record.town, "Historical OnHold"].some(value => norm(value).includes(filters.search))) return false;
     return true;
   }
-  function rebuildFilterOptions(data, savedFilters) {
-    const filters = savedFilters || selectedFilters();
-    const history = [...historyByKey.values()];
-    const current = Array.isArray(data?.records) ? data.records : [];
-    const rebuild = (id, values, selected, placeholder) => {
-      const element = document.getElementById(id);
-      if (!element) return;
-      const unique = [...new Set(values.map(value => String(value || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      element.innerHTML = '<option value="">' + esc(placeholder) + '</option>' + unique.map(value => '<option value="' + esc(value) + '">' + esc(value) + '</option>').join("");
-      if (unique.includes(selected)) element.value = selected;
-    };
-    const dates = [...new Set([todayManilaKey(), ...current.map(record => record.date), ...history.map(record => record.onholdDate)])];
-    const riderValues = new Map();
-    current.filter(record => record.hasScanner).forEach(record => riderValues.set(record.riderKey, record.actualName));
-    history.forEach(record => {
-      const resolved = resolveOnholdAttribution({ tn: record.tn, event: record, date: record.onholdDate });
-      const riderKey = resolved.riderKey || UNATTRIBUTED_RIDER_KEY;
-      const name = resolved.riderName || "Unattributed OnHold";
-      if (name && !riderValues.has(riderKey)) riderValues.set(riderKey, name);
-    });
-    const dateSelect = document.getElementById("actualScanDate");
-    const uniqueDates = [...new Set(dates.map(value => String(value || "").trim()).filter(Boolean))].sort((a, b) => b.localeCompare(a));
-    if (dateSelect) {
-      dateSelect.innerHTML = '<option value="' + ALL_DATES_VALUE + '">All dates</option>' +
-        uniqueDates.map(value => '<option value="' + esc(value) + '">' + esc(value) + '</option>').join("");
-      const requestedDate = filters.date || todayManilaKey();
-      dateSelect.value = requestedDate === ALL_DATES_VALUE
-        ? ALL_DATES_VALUE
-        : (uniqueDates.includes(requestedDate) ? requestedDate : todayManilaKey());
-    }
-    const riderSelect = document.getElementById("actualScanRider");
-    if (riderSelect) {
-      const values = [...riderValues.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-      riderSelect.innerHTML = '<option value="">All riders</option>' + values.map(([value, label]) => '<option value="' + esc(value) + '">' + esc(label) + '</option>').join("");
-      if (riderValues.has(filters.rider)) riderSelect.value = filters.rider;
-    }
-    rebuild("actualScanTown", [...current.map(record => record.town), ...history.map(record => record.town)], filters.town, "All towns");
-    rebuild("actualScanStatus", [...current.map(record => record.status), "Historical OnHold"], filters.status, "All statuses");
-  }
   function refreshVisibleCounts(data, savedFilters) {
     const root = document.getElementById("actualScannedByRiders");
     if (!root) return;
     const filters = savedFilters || selectedFilters();
-    rebuildFilterOptions(data, filters);
     const currentRows = (Array.isArray(data.records) ? data.records : []).filter(record => !record.historicalOnly && currentRowMatches(record, filters));
     const historyRows = [...historyByKey.values()].filter(record => historyRowMatches(record, filters));
+    window.__actualScannedTownDistributionRows=currentRows;
+    if(document.getElementById("actualScannedTownDistribution")?.open)window.__renderActualScannedTownDistribution?.();
     const riderStats = new Map();
     const ensureRider = (riderKey, id, name, vehicle) => {
       if (!riderKey) return null;
       if (!riderStats.has(riderKey)) riderStats.set(riderKey, {
         key: riderKey, id: id || "", name: name || (id ? "Driver " + id : "Unidentified"),
         vehicle: normalizedVehicle(vehicle), count: 0, delivered: 0, mismatch: 0,
-        everTns: new Set(), currentTns: new Set(), towns: new Map()
+        currentTns: new Set(), towns: new Map()
       });
       const group = riderStats.get(riderKey);
       if (!group.id && id) group.id = id;
@@ -761,7 +715,7 @@
       const townKey = norm(townName);
       if (!group.towns.has(townKey)) group.towns.set(townKey, {
         town: townName, scanned: 0, delivered: 0, mismatch: 0,
-        everTns: new Set(), currentTns: new Set()
+        currentTns: new Set()
       });
       return group.towns.get(townKey);
     };
@@ -784,10 +738,7 @@
       const name = resolved.riderName || "Unattributed OnHold";
       const group = ensureRider(riderKey, resolved.riderId, name, resolved.vehicle || record.vehicle);
       if (!group) return;
-      const tnKey = key(record.tn);
-      if (tnKey) group.everTns.add(tnKey);
-      const town = ensureTown(group, record.town);
-      if (town && tnKey) town.everTns.add(tnKey);
+      ensureTown(group, record.town);
     });
     // Current OnHold is a live status. Attribute every current OnHold parcel from
     // its matching same-day OnHold event first, then from an actual scanner field.
@@ -809,16 +760,16 @@
       if (town && tnKey) town.currentTns.add(tnKey);
     });
     const riders = [...riderStats.values()].map(group => ({
-      ...group, ever: group.everTns.size, current: group.currentTns.size
-    })).sort((a, b) => b.count - a.count || b.current - a.current || b.ever - a.ever || a.name.localeCompare(b.name));
+      ...group, current: group.currentTns.size
+    })).sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity:"base"}) || a.key.localeCompare(b.key));
     const body = document.getElementById("actualScannedRiderBody");
     if (body) body.innerHTML = riders.length ? riders.map(rider => {
       const townRows = [...rider.towns.values()].sort((a, b) =>
-        (b.scanned + b.everTns.size) - (a.scanned + a.everTns.size) || a.town.localeCompare(b.town));
+        (b.scanned + b.currentTns.size) - (a.scanned + a.currentTns.size) || a.town.localeCompare(b.town));
       const townList = townRows.length
         ? '<div class="actual-scan-town-dropdown-list">' + townRows.map(town =>
           '<div class="actual-scan-town-dropdown-item"><div class="actual-scan-town-dropdown-name">' + esc(town.town) + '</div>' +
-          '<strong>' + town.scanned.toLocaleString() + ' scanned · ' + town.everTns.size.toLocaleString() + ' Ever OnHold</strong>' +
+          '<strong>' + town.scanned.toLocaleString() + ' scanned parcels</strong>' +
           '<small>Delivered ' + town.delivered.toLocaleString() + ' · Current OnHold ' + town.currentTns.size.toLocaleString() + ' · Mismatch ' + town.mismatch.toLocaleString() + '</small></div>'
         ).join("") + '</div>'
         : '<div class="actual-scan-town-dropdown-empty">No town data for this rider.</div>';
@@ -826,7 +777,7 @@
         '<td><strong>' + esc(rider.name) + '</strong><small style="display:block;color:var(--muted);font-size:9px">' + esc(rider.id || "") + '</small></td>' +
         '<td>' + esc(rider.vehicle === "UNKNOWN" ? "Unknown" : rider.vehicle) + '</td>' +
         '<td class="num">' + rider.count.toLocaleString() + '</td><td class="num">' + rider.delivered.toLocaleString() + '</td>' +
-        '<td class="num" title="Ever OnHold / Current OnHold">' + rider.ever.toLocaleString() + ' / ' + rider.current.toLocaleString() + '</td>' +
+        '<td class="num" title="Current OnHold">' + rider.current.toLocaleString() + '</td>' +
         '<td class="num">' + rider.mismatch.toLocaleString() + '</td>' +
         '<td><details class="actual-scan-town-dropdown"><summary>' + rider.towns.size.toLocaleString() + ' towns <span aria-hidden="true">▾</span></summary>' + townList + '</details></td></tr>';
     }).join("") : '<tr><td colspan="7" class="actual-scan-empty">No rider scan or OnHold history for these filters.</td></tr>';
@@ -848,7 +799,7 @@
     setNumber("actualScanned2WH", actualRiders.filter(rider => rider.vehicle === "2WH").length);
     setNumber("actualScanned3WH", actualRiders.filter(rider => rider.vehicle === "3WH").length);
     setNumber("actualScannedFlexi", actualRiders.filter(rider => rider.vehicle === "FLEXI").length);
-    setNumber("actualScannedMismatches", currentRows.filter(record => record.hasScanner && record.comparison === "Mismatch").length);
+    setNumber("actualScannedTotalOnhold", currentRows.filter(record => record.currentOnhold).length);
     const note = document.getElementById("actualScannedNote");
     if (note) {
       const currentOnholdRows = currentRows.filter(record => record.currentOnhold);
@@ -878,7 +829,7 @@
       detail.hidden = false;
       const rider = riderStats.get(selectedRider);
       const heading = document.getElementById("actualScannedDetailTitle");
-      if (heading && rider) heading.textContent = rider.name + ' · ' + rider.ever.toLocaleString() + ' Ever OnHold';
+      if (heading && rider) heading.textContent = rider.name + ' · ' + rider.current.toLocaleString() + ' Current OnHold';
       selectedHistory.forEach(record => {
         const row = document.createElement("tr");
         row.dataset.historyEventRow = "true";
@@ -889,49 +840,10 @@
         detailBody.appendChild(row);
       });
       const detailNote = document.getElementById("actualScannedDetailNote");
-      if (detailNote) detailNote.textContent = 'Historical OnHold events are shown below the current parcel rows. Export Filtered CSV includes both current parcel records and these OnHold history events.';
+      if (detailNote) detailNote.textContent = 'Historical OnHold events are shown below the current parcel rows.';
     }
 
-    const currentCsv = currentRows.map(record => {
-      const histories = historiesForTrackingNumber(record.tn);
-      const onholdEvent = record.currentOnhold ? findHistory(record.tn, record.row, record.date) : null;
-      const resolved = record.currentOnhold ? resolveOnholdAttribution({
-        tn: record.tn, row: record.row, event: onholdEvent, date: record.date,
-        actualId: record.actualId, actualName: record.actualName, hasScanner: record.hasScanner && !record.assignmentRecovered
-      }) : null;
-      const onholdRiderId = resolved?.riderId || "";
-      const onholdRiderName = resolved?.riderName || "";
-      const onholdAttribution = record.currentOnhold ? (resolved?.source || "Unattributed OnHold") :
-        (histories.length ? "Historical OnHold recorded" : "Not OnHold");
-      return {
-        "Record Type": "Current parcel", "Order ID": record.orderId, "SPX Tracking Number": record.tn,
-        "Town": record.town, "Activity Date": record.date, "Status": record.status,
-        "Actual Rider": record.actualName, "Actual Rider ID": record.actualId, "Vehicle": record.vehicle,
-        "Rider Attribution Source": record.attributionSource || (record.hasScanner ? "Planning Board Assigned Today" : "Unattributed"),
-        "Assigned Today Date": record.assignmentDate || "", "Rider Source": record.assignmentAttribution || "",
-        "OnHold Rider": record.currentOnhold ? (onholdRiderName || "Unattributed OnHold") : "",
-        "OnHold Rider ID": onholdRiderId, "OnHold AT Number": resolved?.atNumber || "",
-        "OnHold Attribution": onholdAttribution,
-        "Assigned Rider": record.assigned, "Assignment Result": record.comparison,
-        "Ever OnHold": histories.length || record.currentOnhold ? "Yes" : "No",
-        "Current OnHold": record.currentOnhold ? "Yes" : "No",
-        "OnHold Dates": [...new Set(histories.map(item => item.onholdDate).filter(Boolean))].join("; ")
-      };
-    });
-    const historyCsv = historyRows.map(record => {
-      const resolved = resolveOnholdAttribution({ tn: record.tn, event: record, date: record.onholdDate });
-      return {
-        "Record Type": "OnHold history", "Order ID": record.orderId || "", "SPX Tracking Number": record.tn,
-        "Town": record.town || "", "Activity Date": record.onholdDate || "", "Status": "Historical OnHold",
-        "Actual Rider": record.riderName || "", "Actual Rider ID": record.riderId || "",
-        "OnHold Rider": resolved.riderName || "Unattributed OnHold", "OnHold Rider ID": resolved.riderId || "",
-        "OnHold AT Number": resolved.atNumber || record.atNumber || "", "OnHold Attribution": resolved.source,
-        "Rider Attribution Source": resolved.source, "Assigned Today Date": resolved.assignmentDate || record.onholdDate || "",
-        "Vehicle": normalizedVehicle(resolved.vehicle || record.vehicle), "Assigned Rider": "", "Assignment Result": "Historical event",
-        "Ever OnHold": "Yes", "Current OnHold": "Unknown", "OnHold Dates": record.onholdDate || ""
-      };
-    });
-    root.__actualCsv = [...currentCsv, ...historyCsv];
+
   }
 
   function patchedRender() {
