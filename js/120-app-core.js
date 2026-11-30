@@ -1997,70 +1997,11 @@ function updateParcelIncomingButton(){
  if(state)state.textContent=on?"Incoming linehaul included in totals and town counts":"Incoming linehaul not included";
 }
 
-function planningBoardReceivedStamp(value){
-  const raw=String(value??"").trim();
-  if(!raw)return null;
-  let m=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(AM|PM)?$/i);
-  if(m){
-    let hour=Number(m[4]),mer=String(m[7]||"").toUpperCase();
-    if(mer==="AM"&&hour===12)hour=0;else if(mer==="PM"&&hour<12)hour+=12;
-    const month=Number(m[2]),day=Number(m[3]);
-    if(month<1||month>12||day<1||day>31||hour>23||Number(m[5])>59)return null;
-    return {dateKey:[m[1],String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"),minutes:hour*60+Number(m[5])+Number(m[6]||0)/60};
-  }
-  m=raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
-  if(m){
-    let year=Number(m[3]);if(year<100)year+=2000;
-    let first=Number(m[1]),second=Number(m[2]);
-    const month=first>12?second:first,day=first>12?first:second;
-    let hour=Number(m[4]),mer=String(m[7]||"").toUpperCase();
-    if(mer==="AM"&&hour===12)hour=0;else if(mer==="PM"&&hour<12)hour+=12;
-    if(month<1||month>12||day<1||day>31||hour>23||Number(m[5])>59)return null;
-    return {dateKey:[String(year),String(month).padStart(2,"0"),String(day).padStart(2,"0")].join("-"),minutes:hour*60+Number(m[5])+Number(m[6]||0)/60};
-  }
-  const parsed=new Date(raw);
-  if(Number.isNaN(parsed.getTime()))return null;
-  const parts=new Intl.DateTimeFormat("en-CA",{
-    timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit",
-    hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
-  }).formatToParts(parsed);
-  const values={};parts.forEach(part=>{if(part.type!=="literal")values[part.type]=part.value;});
-  if(!values.year||!values.hour)return null;
-  return {dateKey:values.year+"-"+values.month+"-"+values.day,minutes:Number(values.hour)*60+Number(values.minute||0)+Number(values.second||0)/60};
-}
-function planningBoardIsReceivedAfterCutoffToday(row){
-  const key=Object.keys(row||{}).find(name=>
-    String(name).toLowerCase().replace(/[^a-z0-9]/g,"")==="currentstationreceivedtime"&&
-    String(row[name]??"").trim()!==""
-  );
-  if(!key)return false;
-  const stamp=planningBoardReceivedStamp(row[key]);
-  if(!stamp||stamp.minutes<900)return false;
-  const parts=new Intl.DateTimeFormat("en-CA",{
-    timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"
-  }).formatToParts(new Date());
-  const today={};parts.forEach(part=>{if(part.type!=="literal")today[part.type]=part.value;});
-  const todayKey=today.year+"-"+today.month+"-"+today.day;
-  return stamp.dateKey===todayKey;
-}
-function filterPlanningBoardIncoming(source){
-  const originalRows=Array.isArray(source?.rows)?source.rows:[];
-  const rows=originalRows.filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
-  const townCounts={};
-  rows.forEach(row=>{
-    const town=badocRowMeta(row)?.town||row?.["Town Name"]||row?.["Town"]||row?.town||"";
-    const key=norm(town);
-    if(key)townCounts[key]=(townCounts[key]||0)+1;
-  });
-  return {...(source||{}),rows,total:rows.length,townCounts};
-}
-
 function render(){
- const v=getParcelCountRows().filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
- const m=(Array.isArray(current?.mis)?current.mis:[]).filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
+ const v=getParcelCountRows(),m=current?.mis||[];
  const badoc=v.filter(x=>x._area==="Badoc");
  const pinili=v.filter(x=>x._area==="Pinili");
- const incoming=filterPlanningBoardIncoming(parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]});
+ const incoming=parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]};
  window.__badocParcelIncomingMetricRows=Array.isArray(incoming.rows)?incoming.rows:[];
  const allMetricRows=[...badoc,...pinili,...window.__badocParcelIncomingMetricRows];
  const metricTotals=parcelMetricSummary(allMetricRows);
@@ -2334,17 +2275,15 @@ function recordFiltersActive(){
   });
 }
 function updateDashboardFromParcelFilters(){
-  const all=(typeof getParcelCountRows==="function"?getParcelCountRows():(Array.isArray(current?.valid)?current.valid:[]))
-    .filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
-  const filtered=(Array.isArray(window.__parcelRecordFiltered)?window.__parcelRecordFiltered:all)
-    .filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
+  const all=typeof getParcelCountRows==="function"?getParcelCountRows():(Array.isArray(current?.valid)?current.valid:[]);
+  const filtered=Array.isArray(window.__parcelRecordFiltered)?window.__parcelRecordFiltered:all;
   const active=recordFiltersActive();
   const rows=active?filtered:all;
 
   const total=$("total"), badoc=$("badocTotal"), pinili=$("piniliTotal"), mis=$("misTotal");
   const bc=rows.filter(r=>norm(r?._area)==="BADOC").length;
   const pc=rows.filter(r=>norm(r?._area)==="PINILI").length;
-  const incoming=filterPlanningBoardIncoming(parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]});
+  const incoming=parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]};
   window.__badocParcelIncomingMetricRows=Array.isArray(incoming.rows)?incoming.rows:[];
   const badocIncoming=Object.entries(incoming.townCounts).reduce((n,[town,c])=>n+((towns.badoc||[]).some(x=>norm(x)===town)?c:0),0);
   const piniliIncoming=Object.entries(incoming.townCounts).reduce((n,[town,c])=>n+((towns.pinili||[]).some(x=>norm(x)===town)?c:0),0);
@@ -2370,8 +2309,7 @@ function updateDashboardFromParcelFilters(){
   if(bsr)bsr.textContent=`SR ${fmtAreaRate(calcAreaRate(rows.filter(r=>norm(r?._area)==="BADOC")))}%`;
   if(psr)psr.textContent=`SR ${fmtAreaRate(calcAreaRate(rows.filter(r=>norm(r?._area)==="PINILI")))}%`;
 
-  const allMis=(Array.isArray(current?.mis)?current.mis:[])
-    .filter(row=>!planningBoardIsReceivedAfterCutoffToday(row));
+  const allMis=Array.isArray(current?.mis)?current.mis:[];
   const key=r=>norm(r?.["SLS Tracking Number"]||r?.["SLS Tracking"]||r?.["Tracking Number"]||r?.["Order ID"]||"");
   const keys=new Set(rows.map(key).filter(Boolean));
   const mc=active?allMis.filter(r=>keys.has(key(r))).length:allMis.length;
