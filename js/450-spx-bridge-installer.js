@@ -8,7 +8,6 @@ const BRIDGE_VERSION="1";
   // Android uses cloud-only mode; desktop extension polling is disabled there.
   const isAndroid=/Android/i.test(navigator.userAgent);
   const requiredPackageVersion=isFirefox?REQUIRED_FIREFOX_VERSION:REQUIRED_CHROME_VERSION;
-  const requiredPackageVersion=isFirefox?REQUIRED_FIREFOX_VERSION:REQUIRED_CHROME_VERSION;
   // Keep the visible "Extension vX" labels (e.g. the operation modal subtitle) equal to the real requirement.
   (function(){const apply=()=>document.querySelectorAll("[data-required-extension-version]").forEach(el=>{el.textContent=requiredPackageVersion});
     if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply,{once:true});else apply();})();
