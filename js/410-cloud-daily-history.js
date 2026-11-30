@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v228";
+  const SNAPSHOT_VERSION="v229";
   let historyClient=null;
 
   function cfg(){
@@ -155,7 +155,10 @@
     const actualScanData=typeof window.__badocGetActualScannedByRidersData==="function"
       ?window.__badocGetActualScannedByRidersData():{records:[],sourceCount:0};
     const actualParcelRecords=Array.isArray(actualScanData?.records)?actualScanData.records:[];
-    const actualRecords=actualParcelRecords.filter(r=>r&&r.hasScanner);
+    // Match the Actual Scanned by Riders page: only the selected snapshot date
+    // and records with an identified actual rider contribute to rider metrics.
+    const actualDateRecords=actualParcelRecords.filter(r=>r&&clean(r.date)===clean(date));
+    const actualRecords=actualDateRecords.filter(r=>r.hasScanner);
     const normRiderName=v=>clean(v).toUpperCase().replace(/[\s_-]+/g,"");
     const layoutByRiderArea=new Map();
     riderGroups.forEach(g=>{if(clean(g.rider)){const k=normRiderName(g.rider)+"|"+clean(g.area).toUpperCase();if(!layoutByRiderArea.has(k))layoutByRiderArea.set(k,g);}});
@@ -218,7 +221,7 @@
         topTotals:"Dashboard menu → Today's Volume (opTodayVolume)",
         parcelCount:"Current Parcel Count dataset (merged uploaded parcel CSVs), deduplicated by SPX TN",
         linehaul:incomingEnabled?"Current Linehaul Task dataset":"Not included (incoming linehaul disabled)",
-        riders:"Actual Scanned by Riders module: shared records from __badocGetActualScannedByRidersData; rider metrics include records with hasScanner=true",
+        riders:"Actual Scanned by Riders module: shared records from __badocGetActualScannedByRidersData, filtered to snapshot date and hasScanner=true",
         townCounts:"Current Town Counts layout and parcel statuses",
         onHold:"Uploaded Parcel Count On-Hold status + latest SPX Forward/Return exports, deduplicated by SPX TN",
         riderPositions:"Current Town Counts rider selections/positions",
@@ -262,9 +265,9 @@
       // Show the coverage behind rider percentages: rows without an actual
       // Driver/Rider ID or name cannot be assigned to an individual rider.
       riderAttribution:{
-        eligibleParcels:actualParcelRecords.length,
+        eligibleParcels:actualDateRecords.length,
         attributedParcels:actualRecords.length,
-        unattributedParcels:Math.max(0,actualParcelRecords.length-actualRecords.length)
+        unattributedParcels:Math.max(0,actualDateRecords.length-actualRecords.length)
       },
       riderPerformance:groupDetails,
       townPerformance:Object.entries(areaRows).flatMap(([area,areaList])=>{
