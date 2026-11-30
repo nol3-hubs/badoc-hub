@@ -20,6 +20,41 @@
     return "HTTPS endpoint reachable (HTTP "+response.status+")";
   }
 
+  async function probeSharedStateRest(databaseUrl){
+    const base=String(databaseUrl||"").replace(/\/+$/g,"");
+    const endpoint=base+"/badoc/rows/badoc_shared_state/1.json?shallow=true&_="+Date.now();
+    let response;
+    try{
+      response=await fetch(endpoint,{method:"GET",cache:"no-store",headers:{Accept:"application/json"}});
+    }catch(error){
+      throw Error("Shared-state HTTPS read could not reach the database: "+String(error?.message||error||"network error"));
+    }
+    const body=await response.text().catch(()=>"");
+    if(response.status===401||response.status===403){
+      throw Error("Shared-state REST read denied (HTTP "+response.status+"). The database rules require read access or authentication for /badoc/rows/badoc_shared_state/1.");
+    }
+    if(!response.ok){
+      throw Error("Shared-state REST read returned HTTP "+response.status+": "+body.slice(0,220));
+    }
+    let value=null;
+    try{value=body?JSON.parse(body):null}catch{throw Error("Shared-state REST read returned invalid JSON.");}
+    if(value===null)return {exists:false,message:"REST HTTP "+response.status+"; shared-state row 1 is missing at /badoc/rows/badoc_shared_state/1."};
+    if(typeof value!=="object"||Array.isArray(value))return {exists:false,message:"REST HTTP "+response.status+"; shared-state path exists but is not a row object."};
+    return {exists:true,message:"REST HTTP "+response.status+"; shared-state row 1 is readable."};
+  }
+
+  function formatFirebaseDiagnostics(){
+    const diag=window.BadocCloud.getConnectionDiagnostics?.()||{};
+    const sdk=Array.isArray(diag.sdkLogs)?diag.sdkLogs.slice(-8):[];
+    const csp=Array.isArray(diag.cspBlocks)?diag.cspBlocks.slice(-8):[];
+    return [
+      "Transport: "+String(diag.transport||"unknown"),
+      "Connection state: "+String(diag.connected),
+      sdk.length?"Firebase SDK: "+sdk.join(" | "):"Firebase SDK: no matching transport log captured",
+      csp.length?"Browser CSP: "+csp.join(" | "):"Browser CSP: no blocked request recorded"
+    ].join("; ");
+  }
+
   async function runCloudTest(){
     const btn=document.getElementById("cloudTestBtn"),out=document.getElementById("cloudTestResult");
     if(btn)btn.disabled=true;
@@ -35,25 +70,23 @@
       });
 
       const httpsProbe=await probeFirebaseHttps(cfg.url);
-      if(typeof window.BadocCloud.waitForConnection!=="function")throw Error(httpsProbe+"; Firebase SDK connection diagnostics are not available in this build. Refresh the dashboard and retry.");
+      const sharedRest=await probeSharedStateRest(cfg.url);
+      if(!sharedRest.exists)throw Error(httpsProbe+"; "+sharedRest.message);
+      if(typeof window.BadocCloud.waitForConnection!=="function")throw Error(httpsProbe+"; "+sharedRest.message+"; Firebase SDK connection diagnostics are not available in this build. Refresh the dashboard and retry.");
       try{
         await window.BadocCloud.waitForConnection(15000);
       }catch(error){
-        const diag=window.BadocCloud.getConnectionDiagnostics?.()||{};
-        const sdk=Array.isArray(diag.sdkLogs)?diag.sdkLogs.slice(-8):[];
-        const csp=Array.isArray(diag.cspBlocks)?diag.cspBlocks.slice(-8):[];
-        const details=[
-          "Transport: "+String(diag.transport||"unknown"),
-          "Connection state: "+String(diag.connected),
-          sdk.length?"Firebase SDK: "+sdk.join(" | "):"Firebase SDK: no matching transport log captured",
-          csp.length?"Browser CSP: "+csp.join(" | "):"Browser CSP: no blocked request recorded"
-        ];
-        throw Error(httpsProbe+"; "+String(error?.message||error)+"; "+details.join("; "));
+        throw Error(httpsProbe+"; "+sharedRest.message+"; "+String(error?.message||error)+"; "+formatFirebaseDiagnostics());
       }
 
-      const sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
-      if(sharedState.error)throw Error("Shared state row read: "+(sharedState.error.message||sharedState.error));
-      if(!sharedState.data)throw Error("Shared state row 1 is missing. The Firebase database is reachable, but the shared cloud state has not been initialized.");
+      let sharedState;
+      try{
+        sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
+      }catch(error){
+        throw Error(httpsProbe+"; "+sharedRest.message+"; Shared-state SDK read threw: "+String(error?.message||error)+"; "+formatFirebaseDiagnostics());
+      }
+      if(sharedState.error)throw Error("Shared state row read: "+(sharedState.error.message||sharedState.error)+"; "+sharedRest.message+"; "+formatFirebaseDiagnostics());
+      if(!sharedState.data)throw Error(sharedRest.message+"; Firebase SDK returned no shared-state record.");
 
       const bucket="exported-files";
       const listed=await c.storage.from(bucket).list("current",{limit:10});
@@ -87,7 +120,7 @@
       });
       try{await c.removeChannel(ch)}catch{}
 
-      if(out)out.textContent="CONNECTED ✓  "+httpsProbe+"  Firebase SDK ✓  Shared state row ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
+      if(out)out.textContent="CONNECTED ✓  "+httpsProbe+"  "+sharedRest.message+"  Firebase SDK ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
     }catch(e){
       console.error("Cloud test failed:",e);
       if(out)out.textContent="FAILED ✕  "+(e?.message||String(e));
