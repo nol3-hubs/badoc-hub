@@ -336,6 +336,42 @@ const BRIDGE_VERSION="1";
     if(event.source!==window)return;
     const data=event.data||{};
     if(data.source!==BADOC_SPX_BRIDGE_SOURCE)return;
+    if(data.type==="BADOC_BRIDGE_READY"){
+      if(String(data.version||"").trim()!==BRIDGE_VERSION)return;
+      const packageVersion=String(data.packageVersion||"").trim();
+      if(packageVersion)installedPackageVersion=packageVersion;
+      if(!packageVersion||compareVersions(packageVersion,requiredPackageVersion)<0){
+        bridgeReady=false;
+        const detail=packageVersion
+          ?"Extension v"+packageVersion+" is outdated. Required: v"+requiredPackageVersion+"."
+          :"Detected an extension without package-version reporting. Update the extension.";
+        setBridgeDownloadStatus(detail);
+        updateVersionIndicator("outdated",detail);
+        return;
+      }
+      if(data.connected===false){
+        bridgeReady=false;
+        const detail="v"+packageVersion+" detected; waiting for background service…";
+        setBridgeDownloadStatus("Extension "+detail);
+        updateVersionIndicator("disconnected",detail);
+        return;
+      }
+      bridgeReady=true;
+      const detail="v"+packageVersion+" connected";
+      setBridgeDownloadStatus("Extension "+detail);
+      updateVersionIndicator("ok",detail);
+      return;
+    }
+    if(data.type==="BADOC_BRIDGE_DISCONNECTED"){
+      bridgeReady=false;
+      const reason=String(data.message||"Background bridge disconnected.").trim();
+      const detail=installedPackageVersion
+        ?"v"+installedPackageVersion+" detected; background bridge disconnected."
+        :"Extension bridge disconnected.";
+      setBridgeDownloadStatus(detail+" "+reason);
+      updateVersionIndicator("disconnected",detail);
+      return;
+    }
     if(data.type==="BADOC_EXTENSIONS_OPENED") setBridgeDownloadStatus("✅ Chrome Extensions opened in a new tab.");
   });
     bridgeModal()?.addEventListener("click",e=>{if(e.target===bridgeModal())closeBridgeInstaller();});
