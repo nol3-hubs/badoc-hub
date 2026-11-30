@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
-<link rel="stylesheet" href="css/app.css?v=0acfc471">
+<link rel="stylesheet" href="css/app.css?v=a11a198c">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -441,13 +441,12 @@
       <div class="kpi"><div class="num" id="actualScannedFlexi">0</div><div class="lab">FLEXI</div></div>
       <div class="kpi"><div class="num" id="actualScannedTotalOnhold">0</div><div class="lab">TOTAL ONHOLD</div></div>
     </div>
-    <p class="actual-scan-note" id="actualScannedNote">Rider attribution comes from the Planning Board Assigned Today export and is synchronized through shared cloud storage. This is assignment data, not proof of a physical scan event.</p>
     <p class="actual-scan-note" id="actualScannedHistoryCloudStatus" aria-live="polite">OnHold history: checking shared cloud sync…</p>
   </div>
   <div class="section">
     <div class="actual-scan-section-head"><h2>Assigned Today Rider Workload</h2></div>
     <div class="actual-scan-table-wrap"><table class="actual-scan-table">
-      <thead><tr><th>RIDER</th><th>VEHICLE</th><th class="num">PARCELS</th><th class="num">DELIVERED</th><th class="num">CURRENT ONHOLD</th><th class="num">MISMATCH</th><th>TOWN BREAKDOWN</th></tr></thead>
+      <thead><tr><th>RIDER</th><th>VEHICLE</th><th class="num">PARCELS</th><th class="num">DELIVERED</th><th class="num">ONHOLD</th><th class="num">MISMATCH</th><th>TOWN BREAKDOWN</th></tr></thead>
       <tbody id="actualScannedRiderBody"><tr><td colspan="7" class="actual-scan-empty">No Assigned Today data loaded.</td></tr></tbody>
     </table></div>
   </div>

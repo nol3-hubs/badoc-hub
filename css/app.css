@@ -1088,7 +1088,7 @@ html[data-theme="light"] .side > .theme-switch-row{
 #actualScannedByRiders .actual-scan-table{width:100%;min-width:780px;border-collapse:collapse;font-size:11px}
 #actualScannedByRiders .actual-scan-table th{position:sticky;top:0;background:var(--panel2);color:var(--muted);text-align:left;font-size:9px;padding:9px 8px;white-space:nowrap}
 #actualScannedByRiders .actual-scan-table td{padding:9px 8px;border-top:1px solid var(--line);color:var(--text);vertical-align:middle}
-#actualScannedByRiders .actual-scan-table .num{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
+#actualScannedByRiders .actual-scan-table .num{text-align:center!important;font-variant-numeric:tabular-nums;font-weight:800}
 #actualScannedByRiders .actual-scan-rider-row{cursor:pointer}
 #actualScannedByRiders .actual-scan-rider-row:hover,#actualScannedByRiders .actual-scan-rider-row.is-selected{background:var(--panel2)}
 #actualScannedByRiders .actual-scan-note{margin:8px 1px 0;color:var(--muted);font-size:10px;line-height:1.5}
