@@ -14,6 +14,53 @@
   var dbp = null;
   var health = { connected: null, lastOkAt: 0, lastError: "", lastErrorAt: 0, errors: 0, transport: "SDK default" };
   var transportConfigured = false;
+  var sdkTransportLogs = [];
+  var cspTransportBlocks = [];
+  var diagnosticsInstalled = false;
+  function redactDiagnostic(value) {
+    return String(value || "")
+      .replace(/((?:auth|token|access_token|idToken|key)=)[^&\s]+/gi, "$1[redacted]")
+      .replace(/(https?:\/\/[^?\s]+)\?[^\s]*/gi, "$1?[redacted]")
+      .replace(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "[redacted-token]")
+      .slice(0, 320);
+  }
+  function addDiagnosticLog(list, value) {
+    list.push(redactDiagnostic(value));
+    if (list.length > 20) list.shift();
+  }
+  function installConnectionDiagnostics(fb) {
+    if (diagnosticsInstalled) return;
+    diagnosticsInstalled = true;
+    try {
+      var ns = fb && fb.database;
+      if (ns && typeof ns.enableLogging === "function") {
+        ns.enableLogging(function (message) {
+          var line = String(message || "");
+          if (/error|fail|warn|connect|websocket|long.?poll|polling|transport|handshake|closed|timeout|http/i.test(line)) {
+            addDiagnosticLog(sdkTransportLogs, line);
+          }
+        }, false);
+      }
+    } catch (error) {
+      addDiagnosticLog(sdkTransportLogs, "Could not enable Firebase SDK logging: " + (error && error.message || error));
+    }
+    try {
+      window.addEventListener("securitypolicyviolation", function (event) {
+        var directive = String(event.effectiveDirective || event.violatedDirective || "unknown directive");
+        var blocked = redactDiagnostic(String(event.blockedURI || "unknown URI").replace(/\?.*$/, ""));
+        addDiagnosticLog(cspTransportBlocks, directive + " blocked " + blocked);
+      });
+    } catch (_) {}
+  }
+  function getConnectionDiagnostics() {
+    return {
+      transport: health.transport,
+      connected: health.connected,
+      lastError: health.lastError,
+      sdkLogs: sdkTransportLogs.slice(-12),
+      cspBlocks: cspTransportBlocks.slice(-12)
+    };
+  }
   function watchClock(db) {
     try { db.ref(".info/serverTimeOffset").on("value", function (s) { var v = s.val(); if (typeof v === "number" && window.__badocTime) window.__badocTime.setOffset(v); }); } catch (e) {}
     try { db.ref(".info/connected").on("value", function (s) { health.connected = s.val() === true; if (health.connected) health.lastOkAt = Date.now(); }); } catch (e) {}
@@ -28,6 +75,7 @@
         if (!fb || !fb.database) throw new Error("Firebase SDK not loaded");
         var cfg = window.BADOC_FIREBASE_CONFIG || {};
         if (!cfg.databaseURL) throw new Error("Firebase databaseURL missing");
+        installConnectionDiagnostics(fb);
         var app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(cfg);
         var dbi = fb.database(app);
         // Firebase exposes forceLongPolling on the Realtime Database INSTANCE
@@ -583,6 +631,7 @@
 
   window.BadocCloud = {
     health: function () { return Object.assign({}, health, { offset: window.__badocTime ? window.__badocTime.offset() : 0 }); },
+    getConnectionDiagnostics: getConnectionDiagnostics,
     claim: claim,
     release: release,
     claimCfr1Lease: claimCfr1Lease,

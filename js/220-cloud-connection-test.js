@@ -39,7 +39,16 @@
       try{
         await window.BadocCloud.waitForConnection(15000);
       }catch(error){
-        throw Error(httpsProbe+"; "+String(error?.message||error));
+        const diag=window.BadocCloud.getConnectionDiagnostics?.()||{};
+        const sdk=Array.isArray(diag.sdkLogs)?diag.sdkLogs.slice(-8):[];
+        const csp=Array.isArray(diag.cspBlocks)?diag.cspBlocks.slice(-8):[];
+        const details=[
+          "Transport: "+String(diag.transport||"unknown"),
+          "Connection state: "+String(diag.connected),
+          sdk.length?"Firebase SDK: "+sdk.join(" | "):"Firebase SDK: no matching transport log captured",
+          csp.length?"Browser CSP: "+csp.join(" | "):"Browser CSP: no blocked request recorded"
+        ];
+        throw Error(httpsProbe+"; "+String(error?.message||error)+"; "+details.join("; "));
       }
 
       const sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
