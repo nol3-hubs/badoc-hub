@@ -12,7 +12,8 @@
   "use strict";
   var ROOT = "badoc";
   var dbp = null;
-  var health = { connected: null, lastOkAt: 0, lastError: "", lastErrorAt: 0, errors: 0 };
+  var health = { connected: null, lastOkAt: 0, lastError: "", lastErrorAt: 0, errors: 0, transport: "SDK default" };
+  var transportConfigured = false;
   function watchClock(db) {
     try { db.ref(".info/serverTimeOffset").on("value", function (s) { var v = s.val(); if (typeof v === "number" && window.__badocTime) window.__badocTime.setOffset(v); }); } catch (e) {}
     try { db.ref(".info/connected").on("value", function (s) { health.connected = s.val() === true; if (health.connected) health.lastOkAt = Date.now(); }); } catch (e) {}
@@ -27,6 +28,25 @@
         if (!fb || !fb.database) throw new Error("Firebase SDK not loaded");
         var cfg = window.BADOC_FIREBASE_CONFIG || {};
         if (!cfg.databaseURL) throw new Error("Firebase databaseURL missing");
+        // Some managed/corporate networks interrupt WebSocket upgrades. Firebase
+        // supports forcing Realtime Database to use HTTP long-polling instead.
+        // Set this before creating the first Database instance / listener.
+        if (!transportConfigured) {
+          try {
+            var databaseApi = fb.database;
+            var internalApi = databaseApi && databaseApi.INTERNAL;
+            if (internalApi && typeof internalApi.forceLongPolling === "function") {
+              internalApi.forceLongPolling();
+              health.transport = "HTTP long-polling";
+            } else {
+              health.transport = "SDK default (long-polling API unavailable)";
+            }
+          } catch (transportError) {
+            health.transport = "SDK default (long-polling setup failed)";
+            health.transportWarning = String(transportError && transportError.message || transportError);
+          }
+          transportConfigured = true;
+        }
         var app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(cfg);
         var dbi = fb.database(app); watchClock(dbi); resolve(dbi);
       } catch (e) { dbp = null; reject(e); }
@@ -85,14 +105,18 @@
           rememberCloudError(error);
           done(reject, error instanceof Error ? error : new Error(String(error || "Firebase connection-state read failed")));
         };
-        var limit = Math.max(1000, Number(timeoutMs) || 15000);
+        var limit = Math.max(1000, Number(timeoutMs) || 20000);
         timer = setTimeout(function () {
-          var error = new Error("Firebase Realtime Database did not establish a connection within " + Math.round(limit / 1000) + " seconds. The current browser/network may be blocking or interrupting Firebase connectivity.");
+          var error = new Error("Firebase Realtime Database did not establish a connection within " + Math.round(limit / 1000) + " seconds using " + health.transport + ". The browser/network may be blocking Firebase HTTPS requests or the database endpoint may be unavailable.");
           rememberCloudError(error);
           done(reject, error);
         }, limit);
-        try { connectedRef.on("value", onValue, onError); }
-        catch (error) { rememberCloudError(error); done(reject, error); }
+        try {
+          connectedRef.on("value", onValue, onError);
+          // Ask the SDK to reconnect in case another app component previously
+          // placed this database instance offline.
+          if (typeof db.goOnline === "function") db.goOnline();
+        } catch (error) { rememberCloudError(error); done(reject, error); }
       });
     });
   }

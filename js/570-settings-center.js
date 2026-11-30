@@ -30,7 +30,9 @@
       :cloudHealth?.connected===false
         ?"Firebase Realtime Database is offline from this browser"+(cloudHealth.lastError?" · "+cloudHealth.lastError:"")+(sharedText?" · "+sharedText:"")
         :"Waiting for Firebase Realtime Database connection"+(sharedText?" · "+sharedText:"");
-    setState("settingsDashboardCloudStatus",cloudState,cloudDetail);
+    const transportDetail=cloudHealth?.transport?" · Transport: "+cloudHealth.transport:"";
+    const finalCloudDetail=cloudDetail+transportDetail;
+    setState("settingsDashboardCloudStatus",cloudState,finalCloudDetail);
     const pickupText=text("#firstMileCloudSyncStatus",text("#firstMileCombinedMeta","First Mile status has not been reported yet."));
     const pickupLower=pickupText.toLowerCase();
     const pickupState=/failed|unavailable|error/.test(pickupLower)?"Attention needed":/synced|shared cloud/.test(pickupLower)?"Synced":/pending|retry|connecting/.test(pickupLower)?"Pending":"Waiting";
