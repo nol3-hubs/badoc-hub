@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v230";;
+  const SNAPSHOT_VERSION="v231";;
   let historyClient=null;
 
   function cfg(){
@@ -219,6 +219,50 @@
 
     const groupDetails=actualRiderPerformance;
 
+
+    // Town performance uses the same eligible, date-filtered, rider-attributed
+    // parcel records as the Actual Scanned by Riders page.
+    const townAreaLookup=new Map();
+    riderGroups.forEach(group=>{
+      (Array.isArray(group.towns)?group.towns:[]).forEach(town=>{
+        const key=normRiderName(town);
+        if(key&&!townAreaLookup.has(key))townAreaLookup.set(key,clean(group.area).toUpperCase());
+      });
+    });
+    const actualTownGroups=new Map();
+    actualRecords.forEach(record=>{
+      const town=clean(record.town);
+      const townKey=normRiderName(town);
+      if(!townKey)return;
+      const recordArea=clean(record.area).toUpperCase();
+      const area=(recordArea==="BADOC"||recordArea==="PINILI")
+        ?recordArea:(townAreaLookup.get(townKey)||"UNASSIGNED");
+      const groupKey=area+"|"+townKey;
+      if(!actualTownGroups.has(groupKey)){
+        actualTownGroups.set(groupKey,{
+          area,town,delivered:0,onHold:0,delivering:0,received:0,total:0
+        });
+      }
+      const group=actualTownGroups.get(groupKey);
+      group.total++;
+      if(record.delivered)group.delivered++;
+      if(record.delivering)group.delivering++;
+      if(record.onhold)group.onHold++;
+      const currentStatus=statusNorm(record.status);
+      if(!record.delivered&&!record.delivering&&!record.onhold&&
+         (currentStatus==="RECEIVED"||currentStatus==="LMHUB RECEIVED"))group.received++;
+    });
+    const actualTownPerformance=[...actualTownGroups.values()].map(group=>({
+      area:group.area,
+      town:group.town,
+      delivered:group.delivered,
+      onHold:group.onHold,
+      delivering:group.delivering,
+      received:group.received,
+      total:group.total,
+      successRate:pct(group.delivered,group.total)
+    })).sort((a,b)=>a.area.localeCompare(b.area)||a.town.localeCompare(b.town));
+
     return {
       version:SNAPSHOT_VERSION,
       date,
@@ -271,20 +315,7 @@
       })),
       exemptionDetails,
       riderPerformance:groupDetails,
-      townPerformance:Object.entries(areaRows).flatMap(([area,areaList])=>{
-        const byTown=new Map();
-        areaList.forEach(r=>{
-          const town=clean(r?.["Town Name"]||r?.["Town"]||"");
-          if(!town)return;
-          if(!byTown.has(town))byTown.set(town,[]);
-          byTown.get(town).push(r);
-        });
-        return [...byTown.entries()].map(([town,townRows])=>{
-          const ts=statusCounts(townRows);
-          const den=ts.received+ts.delivered+ts.delivering+ts.hold;
-          return {area,town,delivered:ts.delivered,onHold:ts.hold,delivering:ts.delivering,received:ts.received,total:townRows.length,successRate:pct(ts.delivered,den)};
-        });
-      }),
+      townPerformance:actualTownPerformance,
       townCounts:{
         Badoc:areaRows.Badoc.map(r=>clean(r["Town Name"])).filter(Boolean).reduce((m,t)=>(m[t]=(m[t]||0)+1,m),{}),
         Pinili:areaRows.Pinili.map(r=>clean(r["Town Name"])).filter(Boolean).reduce((m,t)=>(m[t]=(m[t]||0)+1,m),{})
@@ -452,8 +483,20 @@
     t=t.filter(x=>matchQ(x.town));
     if(ui.below)t=t.filter(x=>n(x.successRate)<90);
     t=t.slice().sort((a,b)=>n(a.successRate)-n(b.successRate)||String(a.town).localeCompare(String(b.town)));
-    const rows=t.map(x=>`<tr><td><div class="dh2-town-cell"><strong>${escH(x.town)}</strong><small class="dh2-area-label">${escH(x.area)}</small></div></td><td>${fmt(x.delivered)}</td><td>${fmt(x.onHold)}</td><td>${fmt(x.total)}</td><td><div class="dh2-rate"><i class="sr-${srClass(x.successRate)||"none"}" style="--w:${Math.min(100,n(x.successRate)).toFixed(1)}%"></i><b>${fmt1(x.successRate)}%</b></div></td></tr>`).join("");
-    return toolbar(false)+(rows?`<div class="dh2-tablewrap"><table class="dh2-table"><thead><tr><th>Town</th><th>Delivered</th><th>On hold</th><th>Total</th><th>Success</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="dh2-empty">No towns match these filters.</div>');
+    const rows=t.map(x=>'<tr>'+
+      '<td style="text-align:left!important"><div class="dh2-town-cell"><strong>'+escH(x.town)+'</strong><small class="dh2-area-label">'+escH(x.area)+'</small></div></td>'+
+      '<td style="text-align:right!important">'+fmt(x.delivered)+'</td>'+
+      '<td style="text-align:right!important">'+fmt(x.onHold)+'</td>'+
+      '<td style="text-align:right!important">'+fmt(x.total)+'</td>'+
+      '<td style="text-align:right!important"><div class="dh2-rate" style="justify-content:flex-end!important"><i class="sr-'+(srClass(x.successRate)||"none")+'" style="--w:'+Math.min(100,n(x.successRate)).toFixed(1)+'%"></i><b>'+fmt1(x.successRate)+'%</b></div></td>'+
+      '</tr>').join("");
+    return toolbar(false)+(rows?'<div class="dh2-tablewrap"><table class="dh2-table" style="width:100%!important;min-width:760px!important;table-layout:fixed!important"><thead><tr>'+
+      '<th scope="col" style="width:40%!important;text-align:left!important">Town</th>'+
+      '<th scope="col" style="width:13%!important;text-align:right!important">Delivered</th>'+
+      '<th scope="col" style="width:13%!important;text-align:right!important">On Hold</th>'+
+      '<th scope="col" style="width:18%!important;text-align:right!important">Attributed Parcels</th>'+
+      '<th scope="col" style="width:16%!important;text-align:right!important">Success Rate</th>'+
+      '</tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="dh2-empty">No towns match these filters.</div>');
   }
   function tabCfr1(s){
     const c=s.cfr1&&typeof s.cfr1==="object"?s.cfr1:null,m=s.metrics||{};
