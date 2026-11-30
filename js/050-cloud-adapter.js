@@ -28,18 +28,21 @@
         if (!fb || !fb.database) throw new Error("Firebase SDK not loaded");
         var cfg = window.BADOC_FIREBASE_CONFIG || {};
         if (!cfg.databaseURL) throw new Error("Firebase databaseURL missing");
-        // Some managed/corporate networks interrupt WebSocket upgrades. Firebase
-        // supports forcing Realtime Database to use HTTP long-polling instead.
-        // Set this before creating the first Database instance / listener.
+        var app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(cfg);
+        var dbi = fb.database(app);
+        // Firebase exposes forceLongPolling on the Realtime Database INSTANCE
+        // (dbi.INTERNAL), not on the firebase.database namespace function.
+        // Apply it before the first listener/ref starts a network connection.
         if (!transportConfigured) {
           try {
-            var databaseApi = fb.database;
-            var internalApi = databaseApi && databaseApi.INTERNAL;
+            var internalApi = dbi && dbi.INTERNAL;
             if (internalApi && typeof internalApi.forceLongPolling === "function") {
               internalApi.forceLongPolling();
               health.transport = "HTTP long-polling";
+              health.transportWarning = "";
             } else {
-              health.transport = "SDK default (long-polling API unavailable)";
+              health.transport = "SDK default (database instance long-polling API unavailable)";
+              health.transportWarning = "The loaded Firebase Realtime Database compat build does not expose Database.INTERNAL.forceLongPolling().";
             }
           } catch (transportError) {
             health.transport = "SDK default (long-polling setup failed)";
@@ -47,8 +50,7 @@
           }
           transportConfigured = true;
         }
-        var app = fb.apps && fb.apps.length ? fb.app() : fb.initializeApp(cfg);
-        var dbi = fb.database(app); watchClock(dbi); resolve(dbi);
+        watchClock(dbi); resolve(dbi);
       } catch (e) { dbp = null; reject(e); }
     });
     return dbp;
