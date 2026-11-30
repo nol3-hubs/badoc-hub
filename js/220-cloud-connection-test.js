@@ -1,4 +1,25 @@
 (function(){
+  async function probeFirebaseHttps(databaseUrl){
+    const base=String(databaseUrl||"").replace(/\/+$/g,"");
+    if(!/^https:\/\//i.test(base))throw Error("Firebase databaseURL must use HTTPS.");
+    const endpoint=base+"/badoc/.badoc-connection-probe.json?shallow=true&_="+Date.now();
+    let response;
+    try{
+      response=await fetch(endpoint,{method:"GET",cache:"no-store",headers:{Accept:"application/json"}});
+    }catch(error){
+      const reason=String(error?.message||error||"Network request failed");
+      throw Error("Firebase HTTPS probe failed before an HTTP response. "+reason+". Check DNS, firewall, proxy, browser privacy extensions, and Content Security Policy.");
+    }
+    const body=await response.text().catch(()=>"");
+    if(response.status===401||response.status===403){
+      throw Error("Firebase HTTPS endpoint is reachable (HTTP "+response.status+"), but the /badoc path denied the probe. Check Realtime Database rules.");
+    }
+    if(!response.ok){
+      throw Error("Firebase HTTPS endpoint responded with HTTP "+response.status+". "+body.slice(0,240));
+    }
+    return "HTTPS endpoint reachable (HTTP "+response.status+")";
+  }
+
   async function runCloudTest(){
     const btn=document.getElementById("cloudTestBtn"),out=document.getElementById("cloudTestResult");
     if(btn)btn.disabled=true;
@@ -13,8 +34,13 @@
         auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
       });
 
-      if(typeof window.BadocCloud.waitForConnection!=="function")throw Error("Firebase connection diagnostics are not available in this build. Refresh the dashboard and retry.");
-      await window.BadocCloud.waitForConnection(15000);
+      const httpsProbe=await probeFirebaseHttps(cfg.url);
+      if(typeof window.BadocCloud.waitForConnection!=="function")throw Error(httpsProbe+"; Firebase SDK connection diagnostics are not available in this build. Refresh the dashboard and retry.");
+      try{
+        await window.BadocCloud.waitForConnection(15000);
+      }catch(error){
+        throw Error(httpsProbe+"; "+String(error?.message||error));
+      }
 
       const sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
       if(sharedState.error)throw Error("Shared state row read: "+(sharedState.error.message||sharedState.error));
@@ -52,7 +78,7 @@
       });
       try{await c.removeChannel(ch)}catch{}
 
-      if(out)out.textContent="CONNECTED ✓  Shared state row ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
+      if(out)out.textContent="CONNECTED ✓  "+httpsProbe+"  Firebase SDK ✓  Shared state row ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
     }catch(e){
       console.error("Cloud test failed:",e);
       if(out)out.textContent="FAILED ✕  "+(e?.message||String(e));
