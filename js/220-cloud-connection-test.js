@@ -13,8 +13,8 @@
         auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
       });
 
-      const connection=window.BadocCloud.health?.();
-      if(connection?.connected===false)throw Error("Firebase Realtime Database is offline from this browser. Check the network or firewall, then retry.");
+      if(typeof window.BadocCloud.waitForConnection!=="function")throw Error("Firebase connection diagnostics are not available in this build. Refresh the dashboard and retry.");
+      await window.BadocCloud.waitForConnection(15000);
 
       const sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
       if(sharedState.error)throw Error("Shared state row read: "+(sharedState.error.message||sharedState.error));

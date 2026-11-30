@@ -62,6 +62,40 @@
       throw error;
     }).finally(function () { clearTimeout(timer); });
   }
+  function waitForConnection(timeoutMs) {
+    return getDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var settled = false, timer = null, connectedRef = db.ref(".info/connected");
+        var done = function (fn, value) {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          try { connectedRef.off("value", onValue); } catch (_) {}
+          fn(value);
+        };
+        var onValue = function (snap) {
+          var connected = snap && snap.val() === true;
+          health.connected = connected;
+          if (connected) {
+            rememberCloudSuccess();
+            done(resolve, true);
+          }
+        };
+        var onError = function (error) {
+          rememberCloudError(error);
+          done(reject, error instanceof Error ? error : new Error(String(error || "Firebase connection-state read failed")));
+        };
+        var limit = Math.max(1000, Number(timeoutMs) || 15000);
+        timer = setTimeout(function () {
+          var error = new Error("Firebase Realtime Database did not establish a connection within " + Math.round(limit / 1000) + " seconds. The current browser/network may be blocking or interrupting Firebase connectivity.");
+          rememberCloudError(error);
+          done(reject, error);
+        }, limit);
+        try { connectedRef.on("value", onValue, onError); }
+        catch (error) { rememberCloudError(error); done(reject, error); }
+      });
+    });
+  }
   function firebaseOnce(query, label, ms) {
     return new Promise(function (resolve, reject) {
       var settled = false, timer = null;
@@ -533,6 +567,7 @@
     completeCfr1Reset: completeCfr1Reset,
     recoverCfr1Reset: recoverCfr1Reset,
     provider: "firebase",
+    waitForConnection: waitForConnection,
     createClient: function () {
       return {
         from: function (t) { return new Query(t); },

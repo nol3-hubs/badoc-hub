@@ -22,10 +22,15 @@
   };
   function refreshConnection(){
     const cloudBox=$("sharedStatus");
-    const cloudText=text("#sharedStatus .top-sync-text",cloudBox?.textContent||"Waiting for cloud status");
-    const cloudLower=cloudText.toLowerCase();
-    const cloudState=/failed|error|offline/.test(cloudLower)?"Attention needed":/connected|synced|\bok\b/.test(cloudLower)?"Connected":/connect|retry|syncing/.test(cloudLower)?"Connecting…":"Waiting";
-    setState("settingsDashboardCloudStatus",cloudState,cloudText||"No cloud status reported");
+    const sharedText=text("#sharedStatus .top-sync-text",cloudBox?.textContent||"Waiting for cloud status");
+    const cloudHealth=window.BadocCloud?.health?.();
+    const cloudState=cloudHealth?.connected===true?"Connected":cloudHealth?.connected===false?"Attention needed":"Connecting…";
+    const cloudDetail=cloudHealth?.connected===true
+      ?"Firebase Realtime Database connected"+(sharedText?" · "+sharedText:"")
+      :cloudHealth?.connected===false
+        ?"Firebase Realtime Database is offline from this browser"+(cloudHealth.lastError?" · "+cloudHealth.lastError:"")+(sharedText?" · "+sharedText:"")
+        :"Waiting for Firebase Realtime Database connection"+(sharedText?" · "+sharedText:"");
+    setState("settingsDashboardCloudStatus",cloudState,cloudDetail);
     const pickupText=text("#firstMileCloudSyncStatus",text("#firstMileCombinedMeta","First Mile status has not been reported yet."));
     const pickupLower=pickupText.toLowerCase();
     const pickupState=/failed|unavailable|error/.test(pickupLower)?"Attention needed":/synced|shared cloud/.test(pickupLower)?"Synced":/pending|retry|connecting/.test(pickupLower)?"Pending":"Waiting";
@@ -180,6 +185,14 @@
     const permission=state.permission;
     el.textContent=permission==="granted"?"Browser permission: Allowed":permission==="denied"?"Browser permission: Blocked in browser settings":permission==="default"?"Browser permission: Not requested":"Browser notifications are not supported";
   }
+  window.addEventListener("message",event=>{
+    if(event.source!==window)return;
+    const data=event.data||{};
+    if(data.source!==(window.BADOC_SPX_BRIDGE_SOURCE||"BADOC_SPX_BRIDGE"))return;
+    if(data.type==="BADOC_BRIDGE_READY"||data.type==="BADOC_BRIDGE_DISCONNECTED"){
+      refreshConnection();
+    }
+  });
   window.__badocRefreshSettingsStatus=refreshConnection;
   window.__badocRefreshSettingsStorage=refreshStorage;
   window.__badocRefreshSettingsAppInfo=refreshAppInfo;
