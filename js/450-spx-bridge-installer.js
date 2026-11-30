@@ -5,6 +5,9 @@ const BRIDGE_VERSION="1";
   const REQUIRED_FIREFOX_VERSION="69.5.15";
   let installedPackageVersion="";
   const isFirefox=/Firefox\//i.test(navigator.userAgent);
+  // Android uses cloud-only mode; desktop extension polling is disabled there.
+  const isAndroid=/Android/i.test(navigator.userAgent);
+  const requiredPackageVersion=isFirefox?REQUIRED_FIREFOX_VERSION:REQUIRED_CHROME_VERSION;
   const requiredPackageVersion=isFirefox?REQUIRED_FIREFOX_VERSION:REQUIRED_CHROME_VERSION;
   // Keep the visible "Extension vX" labels (e.g. the operation modal subtitle) equal to the real requirement.
   (function(){const apply=()=>document.querySelectorAll("[data-required-extension-version]").forEach(el=>{el.textContent=requiredPackageVersion});
@@ -34,7 +37,7 @@ const BRIDGE_VERSION="1";
     // used to dismiss dialogs and should never reset the current page.
     const modal=bridgeModal();
     if(modal)modal.classList.remove("is-open");
-    if(!bridgeCheckInFlight)checkBridgeInstalled(BRIDGE_CHECK_TIMEOUT);
+    if(!isAndroid&&!bridgeCheckInFlight)checkBridgeInstalled(BRIDGE_CHECK_TIMEOUT);
   }
 
   function setBridgeDownloadStatus(message){
@@ -196,7 +199,7 @@ const BRIDGE_VERSION="1";
       if(anchor)anchor.appendChild(el);
       else document.body.appendChild(el);
     }
-    const colors={checking:["#64748b","#94a3b8"],ok:["#065f46","#34d399"],outdated:["#7f1d1d","#f87171"],missing:["#7c2d12","#fb923c"]};
+    const colors={checking:["#64748b","#94a3b8"],ok:["#065f46","#34d399"],outdated:["#7f1d1d","#f87171"],missing:["#7c2d12","#fb923c"],cloud:["#164e63","#67e8f9"]};
     const pair=colors[state]||colors.missing;
     el.style.background=pair[0]+"22";
     el.style.borderColor=pair[1]+"88";
@@ -243,9 +246,15 @@ const BRIDGE_VERSION="1";
       style.textContent="@keyframes badocExtensionStatusMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}@keyframes badocExtensionCheckSpin{to{transform:rotate(360deg)}}#badocExtensionVersionStatus:hover .badoc-extension-status-track{animation-play-state:paused!important}";
       document.head.appendChild(style);
     }
-    el.title="Detected extension version: "+(installedPackageVersion||"unknown")+" · Required: "+requiredPackageVersion+" · Hover to pause";
+    el.title=isAndroid?"Android cloud-only mode; desktop extension checks are disabled.":"Detected extension version: "+(installedPackageVersion||"unknown")+" · Required: "+requiredPackageVersion+" · Hover to pause";
   }
   function checkBridgeInstalled(timeout=BRIDGE_CHECK_TIMEOUT){
+    if(isAndroid){
+      bridgeReady=false;
+      setBridgeDownloadStatus("");
+      updateVersionIndicator("cloud","Cloud-only mode · Android · extension checks disabled");
+      return Promise.resolve(false);
+    }
     if(bridgeCheckInFlight)return bridgeCheckInFlight;
     bridgeReady=false;
     updateVersionIndicator("checking","Checking extension version…");
@@ -307,6 +316,7 @@ const BRIDGE_VERSION="1";
     return bridgeCheckInFlight;
   }
   async function ensureBadocSpxBridge(){
+    if(isAndroid){updateVersionIndicator("cloud","Cloud-only mode · Android · SPX extension features unavailable");return false;}
     const ready=await checkBridgeInstalled();
     if(ready)return true;
     openBridgeInstaller();
@@ -335,6 +345,12 @@ const BRIDGE_VERSION="1";
       e.preventDefault();
       closeBridgeInstaller();
     });
+    if(isAndroid){
+      bridgeReady=false;
+      updateVersionIndicator("cloud","Cloud-only mode · Android · extension checks disabled");
+      setBridgeDownloadStatus("");
+      return;
+    }
     checkBridgeInstalled(BRIDGE_CHECK_TIMEOUT);
     if(typeof window.__badocEvery==="function")window.__badocEvery(()=>{if(!bridgeCheckInFlight&&!bridgeReady)checkBridgeInstalled(BRIDGE_CHECK_TIMEOUT);},10000);
     else window.setInterval(()=>{if(!bridgeCheckInFlight&&!bridgeReady)checkBridgeInstalled(BRIDGE_CHECK_TIMEOUT);},10000);
