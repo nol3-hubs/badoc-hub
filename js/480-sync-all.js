@@ -381,6 +381,20 @@
   function startSchedule(){
     processSchedule();
     scheduleTimer=setInterval(processSchedule,30000);
+    // The first Sync All check can run before the extension finishes its
+    // startup handshake. Wake the due schedule as soon as the bridge reports
+    // READY instead of leaving the status stale until the next 30-second poll.
+    window.addEventListener("message",event=>{
+      if(event.source!==window)return;
+      const data=event.data||{};
+      if(data.source!==(window.BADOC_SPX_BRIDGE_SOURCE||"BADOC_SPX_BRIDGE"))return;
+      if(data.type==="BADOC_BRIDGE_READY"&&data.connected!==false&&bridgeReady()){
+        setTimeout(()=>processSchedule(),0);
+      }else if(data.type==="BADOC_BRIDGE_DISCONNECTED"&&!running){
+        const last=$("syncAllLast");
+        if(last)last.textContent="Extension disconnected · scheduled sync will resume when the bridge reconnects";
+      }
+    });
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)processSchedule()});
   }
 
