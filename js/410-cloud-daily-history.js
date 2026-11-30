@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v229";
+  const SNAPSHOT_VERSION="v230";;
   let historyClient=null;
 
   function cfg(){
@@ -99,6 +99,13 @@
       const value=Number(raw);
       return Number.isFinite(value)?value:fallback;
     };
+    const readDashboardPercent=(id,fallback)=>{
+      const node=document.getElementById(id);
+      const raw=clean(node&&node.textContent).replace(/,/g,"").replace(/%/g,"").trim();
+      if(!/^\d+(?:\.\d+)?$/.test(raw))return fallback;
+      const value=Number(raw);
+      return Number.isFinite(value)?value:fallback;
+    };
     const rows=typeof getParcelCountRows==="function"?getParcelCountRows():[];
     const liveCfr1=window.__badocCfr1Details||{};
     const cfr1HistoryScanned=Array.isArray(liveCfr1.scanned)?liveCfr1.scanned.map(r=>({
@@ -146,9 +153,9 @@
     const delivered=allStatus.delivered;
     const onHold=allStatus.hold;
     const statusDen=allStatus.received+allStatus.delivered+allStatus.delivering+allStatus.hold;
-    // EOD Total Volume must match the Dashboard's Today's Volume card exactly.
-    // updateOperationProgress() above refreshes this value before it is read.
-    const dashboardTodayVolume=readDashboardCount("opTodayVolume",0);
+    // EOD totals mirror Dashboard operational cards after the live refresh above.
+    const dashboardDispatched=readDashboardCount("opDispatched",0);
+    const dashboardSuccessRate=readDashboardPercent("opSuccessRate",0);
     const riderGroups=layoutSnapshot();
 
     // EOD Riders and Leaderboard share the same deduplicated actual-scanner data as the dashboard page.
@@ -204,7 +211,7 @@
     const eodLeaderboard=[...leaderboardGroups.values()].sort((a,b)=>b.scanned-a.scanned||a.name.localeCompare(b.name))
       .map((r,index)=>({rank:index+1,service:r.vehicle,name:r.name,scanned:r.scanned,delivered:r.delivered,delivering:r.delivering,
         onHold:r.onHold,successRate:pct(r.delivered,r.scanned)}));
-    const historyDispatched=dashboardTodayVolume;
+    const historyDispatched=dashboardDispatched;
     const historyDelivered=allStatus.delivered;
     const historyOnhold=allStatus.hold;
     const historyRedelivery=readDashboardCount("opRedelivery",0);
@@ -218,7 +225,8 @@
       capturedAt:phTimestamp(),
       captureReason:"pre-reset",
       source:{
-        topTotals:"Dashboard menu → Today's Volume (opTodayVolume)",
+        topTotals:"Dashboard menu → Dispatched (opDispatched)",
+        successRate:"Dashboard menu → Success Rate (opSuccessRate)",
         parcelCount:"Current Parcel Count dataset (merged uploaded parcel CSVs), deduplicated by SPX TN",
         linehaul:incomingEnabled?"Current Linehaul Task dataset":"Not included (incoming linehaul disabled)",
         riders:"Actual Scanned by Riders module: shared records from __badocGetActualScannedByRidersData, filtered to snapshot date and hasScanner=true",
@@ -235,7 +243,7 @@
         onHold:historyOnhold,
         redelivery:historyRedelivery,
         rts:historyRts,
-        successRate:pct(historyDelivered,historyDelivered+historyOnhold+allStatus.delivering+allStatus.received),
+        successRate:dashboardSuccessRate,
         threeWcRiders:three,
         twoWhRiders:two,
         flexiRiders:flex,
@@ -262,13 +270,6 @@
         status:statusOf(r)
       })),
       exemptionDetails,
-      // Show the coverage behind rider percentages: rows without an actual
-      // Driver/Rider ID or name cannot be assigned to an individual rider.
-      riderAttribution:{
-        eligibleParcels:actualDateRecords.length,
-        attributedParcels:actualRecords.length,
-        unattributedParcels:Math.max(0,actualDateRecords.length-actualRecords.length)
-      },
       riderPerformance:groupDetails,
       townPerformance:Object.entries(areaRows).flatMap(([area,areaList])=>{
         const byTown=new Map();
@@ -359,7 +360,7 @@
   window.__badocLoadDailyHistorySnapshot=loadSnapshot;
 
     // ───────── Daily History UI (v7) ─────────
-  const ui={tab:"riders",area:"all",q:"",below:false,sort:"pos",cfr:"unscanned",open:new Set()};
+  const ui={tab:"riders",area:"all",q:"",below:false,sort:"name",cfr:"unscanned",open:new Set()};
   const snapCache=new Map();
   let curDate=null,lastHtml="",loadSeq=0;
   const srClass=p=>{p=n(p);return p<=0?"":p>=95?"good":p>=90?"warn":"low"};
@@ -421,7 +422,7 @@
   function toolbar(withRiderControls){
     return `<div class="dh2-tools"><input type="search" class="dh2-search" data-dh-q placeholder="${withRiderControls?"Search rider or town…":"Search town…"}" value="${escH(ui.q)}" autocomplete="off">
       <select data-dh-area aria-label="Area"><option value="all"${ui.area==="all"?" selected":""}>All areas</option><option value="BADOC"${ui.area==="BADOC"?" selected":""}>Badoc</option><option value="PINILI"${ui.area==="PINILI"?" selected":""}>Pinili</option></select>
-      ${withRiderControls?`<select data-dh-sort aria-label="Sort"><option value="pos"${ui.sort==="pos"?" selected":""}>Layout order</option><option value="low"${ui.sort==="low"?" selected":""}>Lowest success first</option><option value="high"${ui.sort==="high"?" selected":""}>Highest success first</option></select>`:""}
+      ${withRiderControls?`<select data-dh-sort aria-label="Sort"><option value="name"${ui.sort==="name"?" selected":""}>Name A–Z</option><option value="low"${ui.sort==="low"?" selected":""}>Lowest success first</option><option value="high"${ui.sort==="high"?" selected":""}>Highest success first</option></select>`:""}
       <button type="button" class="dh2-pill${ui.below?" is-on":""}" data-dh-below>Below 90%</button></div>`;
   }
   function statRow(o){
@@ -432,7 +433,8 @@
     g=g.filter(x=>matchQ(x.rider,(x.towns||[]).join(" ")));
     if(ui.below)g=g.filter(x=>clean(x.rider)&&n(x.successRate)<90);
     if(ui.sort==="low")g=g.slice().sort((a,b)=>(clean(a.rider)?0:1)-(clean(b.rider)?0:1)||n(a.successRate)-n(b.successRate));
-    if(ui.sort==="high")g=g.slice().sort((a,b)=>n(b.successRate)-n(a.successRate));
+    else if(ui.sort==="high")g=g.slice().sort((a,b)=>n(b.successRate)-n(a.successRate));
+    else g=g.slice().sort((a,b)=>(clean(a.rider)?0:1)-(clean(b.rider)?0:1)||clean(a.rider).localeCompare(clean(b.rider),undefined,{sensitivity:"base"}));
     const cards=g.map(x=>{
       const key=clean(x.area)+"|"+x.position,sr=n(x.successRate),name=clean(x.rider),cls=name?srClass(sr):"";
       const towns=Array.isArray(x.townDetails)?x.townDetails:[];
@@ -443,9 +445,7 @@
         <div class="dh2-chips-sm">${(x.towns||[]).map(t=>`<span>${escH(t)}</span>`).join("")}</div>
         ${towns.length?`<details data-dh-open="${escH(key)}"${ui.open.has(key)?" open":""}><summary>Town breakdown</summary><div class="dh2-mini">${towns.map(t=>`<div><span>${escH(t.town)}</span><span>${fmt(t.delivered)}/${fmt(t.total)}</span><b class="sr-${srClass(t.successRate)||"none"}">${fmt1(t.successRate)}%</b></div>`).join("")}</div></details>`:""}
       </article>`}).join("");
-    const a=s.riderAttribution&&typeof s.riderAttribution==="object"?s.riderAttribution:null;
-    const attributionNote=a?`<div class="dh2-note">Source: ${fmt(a.eligibleParcels)} unique eligible Parcel Count parcels; ${fmt(a.attributedParcels)} have an actual Driver/Rider ID or name and are included in rider rates; ${fmt(a.unattributedParcels)} without an identifiable actual rider are excluded. Success rate = Delivered ÷ attributed parcels. Planned Assigned Rider is not used.</div>`:"";
-    return toolbar(true)+attributionNote+(cards?`<div class="dh2-grid">${cards}</div>`:'<div class="dh2-empty">No riders match these filters.</div>');
+    return toolbar(true)+(cards?'<div class="dh2-grid">'+cards+'</div>':'<div class="dh2-empty">No riders match these filters.</div>');
   }
   function tabTowns(s){
     let t=(Array.isArray(s.townPerformance)?s.townPerformance:[]).filter(x=>x&&clean(x.town)&&(ui.area==="all"||clean(x.area).toUpperCase()===ui.area));
