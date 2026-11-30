@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v227";
+  const SNAPSHOT_VERSION="v228";
   let historyClient=null;
 
   function cfg(){
@@ -146,7 +146,9 @@
     const delivered=allStatus.delivered;
     const onHold=allStatus.hold;
     const statusDen=allStatus.received+allStatus.delivered+allStatus.delivering+allStatus.hold;
-    const totalVolume=rows.length+n(incoming.total);
+    // EOD Total Volume must match the Dashboard's Today's Volume card exactly.
+    // updateOperationProgress() above refreshes this value before it is read.
+    const dashboardTodayVolume=readDashboardCount("opTodayVolume",0);
     const riderGroups=layoutSnapshot();
 
     // EOD Riders and Leaderboard share the same deduplicated actual-scanner data as the dashboard page.
@@ -199,7 +201,7 @@
     const eodLeaderboard=[...leaderboardGroups.values()].sort((a,b)=>b.scanned-a.scanned||a.name.localeCompare(b.name))
       .map((r,index)=>({rank:index+1,service:r.vehicle,name:r.name,scanned:r.scanned,delivered:r.delivered,delivering:r.delivering,
         onHold:r.onHold,successRate:pct(r.delivered,r.scanned)}));
-    const historyDispatched=totalVolume;
+    const historyDispatched=dashboardTodayVolume;
     const historyDelivered=allStatus.delivered;
     const historyOnhold=allStatus.hold;
     const historyRedelivery=readDashboardCount("opRedelivery",0);
@@ -213,10 +215,10 @@
       capturedAt:phTimestamp(),
       captureReason:"pre-reset",
       source:{
-        topTotals:"Planning Board source: current Parcel Count rows + enabled incoming linehaul for total volume",
+        topTotals:"Dashboard menu → Today's Volume (opTodayVolume)",
         parcelCount:"Current Parcel Count dataset (merged uploaded parcel CSVs), deduplicated by SPX TN",
         linehaul:incomingEnabled?"Current Linehaul Task dataset":"Not included (incoming linehaul disabled)",
-        riders:"Actual Scanned by Riders: unique Parcel Count TNs with recognized actual Driver/Rider ID or name",
+        riders:"Actual Scanned by Riders module: shared records from __badocGetActualScannedByRidersData; rider metrics include records with hasScanner=true",
         townCounts:"Current Town Counts layout and parcel statuses",
         onHold:"Uploaded Parcel Count On-Hold status + latest SPX Forward/Return exports, deduplicated by SPX TN",
         riderPositions:"Current Town Counts rider selections/positions",
