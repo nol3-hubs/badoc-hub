@@ -90,7 +90,7 @@
       rows.push(["Daily records",row(!last?"idle":(behind?"warn":"ok"),"Daily History",last?("Newest saved day: "+last+(behind?" — yesterday ("+yday+") has not been saved yet":"")):"No days saved yet","")]);
     }catch(e){rows.push(["Daily records",row("idle","Daily History","Could not read saved days","")])}    try{
       var rs=JSON.parse(localStorage.getItem("badoc_reset_status")||"null");
-      if(rs){var rst=rs.state==="done"||rs.state==="already-done"?"ok":(rs.state==="failed"?"fail":"idle");
+      if(rs){var rst=rs.state==="done"||rs.state==="already-done"?"ok":(rs.state==="failed"?"fail":(rs.state==="outside-window"||rs.state==="recovery-required"?"warn":"idle"));
         rows.push(["Daily records",row(rst,"12 AM reset (this device)",rs.date+" · "+rs.state+(rs.reason?" — "+rs.reason:""),ago(rs.at))])}
     }catch(e){}
     // issues
