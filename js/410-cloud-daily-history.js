@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v231";;
+  const SNAPSHOT_VERSION="v232";;;
   let historyClient=null;
 
   function cfg(){
@@ -274,7 +274,7 @@
         parcelCount:"Current Parcel Count dataset (merged uploaded parcel CSVs), deduplicated by SPX TN",
         linehaul:incomingEnabled?"Current Linehaul Task dataset":"Not included (incoming linehaul disabled)",
         riders:"Actual Scanned by Riders module: shared records from __badocGetActualScannedByRidersData, filtered to snapshot date and hasScanner=true",
-        townCounts:"Current Town Counts layout and parcel statuses",
+        townCounts:"Actual Scanned by Riders: date-filtered parcels with identifiable rider attribution, grouped by town",
         onHold:"Uploaded Parcel Count On-Hold status + latest SPX Forward/Return exports, deduplicated by SPX TN",
         riderPositions:"Current Town Counts rider selections/positions",
         misrouted:"Current Parcel Count misrouted rows",
@@ -317,8 +317,8 @@
       riderPerformance:groupDetails,
       townPerformance:actualTownPerformance,
       townCounts:{
-        Badoc:areaRows.Badoc.map(r=>clean(r["Town Name"])).filter(Boolean).reduce((m,t)=>(m[t]=(m[t]||0)+1,m),{}),
-        Pinili:areaRows.Pinili.map(r=>clean(r["Town Name"])).filter(Boolean).reduce((m,t)=>(m[t]=(m[t]||0)+1,m),{})
+        Badoc:actualTownPerformance.filter(t=>t.area==="BADOC").reduce((m,t)=>(m[t.town]=t.total,m),{}),
+        Pinili:actualTownPerformance.filter(t=>t.area==="PINILI").reduce((m,t)=>(m[t.town]=t.total,m),{})
       },
       rawState:{
         linehaulIncluded:incomingEnabled,
