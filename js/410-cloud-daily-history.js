@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v232";;;
+  const SNAPSHOT_VERSION="v233";;;;
   let historyClient=null;
 
   function cfg(){
@@ -482,20 +482,21 @@
     let t=(Array.isArray(s.townPerformance)?s.townPerformance:[]).filter(x=>x&&clean(x.town)&&(ui.area==="all"||clean(x.area).toUpperCase()===ui.area));
     t=t.filter(x=>matchQ(x.town));
     if(ui.below)t=t.filter(x=>n(x.successRate)<90);
-    t=t.slice().sort((a,b)=>n(a.successRate)-n(b.successRate)||String(a.town).localeCompare(String(b.town)));
+    // Town names always display alphabetically, with area as the tie-breaker.
+    t=t.slice().sort((a,b)=>String(a.town).localeCompare(String(b.town),undefined,{sensitivity:"base"})||String(a.area).localeCompare(String(b.area),undefined,{sensitivity:"base"}));
+    // Town-only color thresholds: <90 red, 90–94.9 orange, >=95 green.
+    const townRateClass=value=>n(value)>=95?"good":n(value)>=90?"warn":"low";
     const rows=t.map(x=>'<tr>'+
       '<td style="text-align:left!important"><div class="dh2-town-cell"><strong>'+escH(x.town)+'</strong><small class="dh2-area-label">'+escH(x.area)+'</small></div></td>'+
       '<td style="text-align:right!important">'+fmt(x.delivered)+'</td>'+
       '<td style="text-align:right!important">'+fmt(x.onHold)+'</td>'+
-      '<td style="text-align:right!important">'+fmt(x.total)+'</td>'+
-      '<td style="text-align:right!important"><div class="dh2-rate" style="justify-content:flex-end!important"><i class="sr-'+(srClass(x.successRate)||"none")+'" style="--w:'+Math.min(100,n(x.successRate)).toFixed(1)+'%"></i><b>'+fmt1(x.successRate)+'%</b></div></td>'+
+      '<td style="text-align:right!important"><b class="sr-'+townRateClass(x.successRate)+'">'+fmt1(x.successRate)+'%</b></td>'+
       '</tr>').join("");
-    return toolbar(false)+(rows?'<div class="dh2-tablewrap"><table class="dh2-table" style="width:100%!important;min-width:760px!important;table-layout:fixed!important"><thead><tr>'+
-      '<th scope="col" style="width:40%!important;text-align:left!important">Town</th>'+
-      '<th scope="col" style="width:13%!important;text-align:right!important">Delivered</th>'+
-      '<th scope="col" style="width:13%!important;text-align:right!important">On Hold</th>'+
-      '<th scope="col" style="width:18%!important;text-align:right!important">Attributed Parcels</th>'+
-      '<th scope="col" style="width:16%!important;text-align:right!important">Success Rate</th>'+
+    return toolbar(false)+(rows?'<div class="dh2-tablewrap"><table class="dh2-table" style="width:100%!important;min-width:620px!important;table-layout:fixed!important"><thead><tr>'+
+      '<th scope="col" style="width:48%!important;text-align:left!important">Town</th>'+
+      '<th scope="col" style="width:16%!important;text-align:right!important">Delivered</th>'+
+      '<th scope="col" style="width:16%!important;text-align:right!important">On Hold</th>'+
+      '<th scope="col" style="width:20%!important;text-align:right!important">Success Rate</th>'+
       '</tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="dh2-empty">No towns match these filters.</div>');
   }
   function tabCfr1(s){
