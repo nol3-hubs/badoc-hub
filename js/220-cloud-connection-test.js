@@ -12,8 +12,15 @@
       const c=window.BadocCloud.createClient(cfg.url,cfg.key,{
         auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
       });
-      const bucket="exported-files";
 
+      const connection=window.BadocCloud.health?.();
+      if(connection?.connected===false)throw Error("Firebase Realtime Database is offline from this browser. Check the network or firewall, then retry.");
+
+      const sharedState=await c.from("badoc_shared_state").select("*").eq("id",1).maybeSingle();
+      if(sharedState.error)throw Error("Shared state row read: "+(sharedState.error.message||sharedState.error));
+      if(!sharedState.data)throw Error("Shared state row 1 is missing. The Firebase database is reachable, but the shared cloud state has not been initialized.");
+
+      const bucket="exported-files";
       const listed=await c.storage.from(bucket).list("current",{limit:10});
       if(listed.error)throw Error("Bucket access: "+(listed.error.message||listed.error));
 
@@ -45,7 +52,7 @@
       });
       try{await c.removeChannel(ch)}catch{}
 
-      if(out)out.textContent="CONNECTED ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
+      if(out)out.textContent="CONNECTED ✓  Shared state row ✓  Bucket ✓  Upload ✓  Download ✓  Delete ✓  Realtime: "+rt;
     }catch(e){
       console.error("Cloud test failed:",e);
       if(out)out.textContent="FAILED ✕  "+(e?.message||String(e));

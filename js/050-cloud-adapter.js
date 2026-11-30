@@ -37,6 +37,17 @@
   var FIREBASE_READ_TIMEOUT_MS = 20000;
   var FIREBASE_BLOB_READ_TIMEOUT_MS = 45000;
   var FIREBASE_WRITE_TIMEOUT_MS = 30000;
+  function rememberCloudError(error) {
+    health.lastError = String(error && error.message || error || "Firebase operation failed");
+    health.lastErrorAt = Date.now();
+    health.errors = Number(health.errors || 0) + 1;
+  }
+  function rememberCloudSuccess() {
+    health.connected = true;
+    health.lastOkAt = Date.now();
+    health.lastError = "";
+    health.lastErrorAt = 0;
+  }
   function withTimeout(promise, ms, label) {
     var timer;
     return Promise.race([
@@ -46,7 +57,10 @@
           reject(new Error((label || "Firebase operation") + " timed out after " + Math.round(ms / 1000) + " seconds. Check Firebase connectivity."));
         }, ms);
       })
-    ]).finally(function () { clearTimeout(timer); });
+    ]).catch(function (error) {
+      rememberCloudError(error);
+      throw error;
+    }).finally(function () { clearTimeout(timer); });
   }
   function firebaseOnce(query, label, ms) {
     return new Promise(function (resolve, reject) {
@@ -56,6 +70,8 @@
         settled = true;
         if (timer) clearTimeout(timer);
         try { query.off("value", onValue); } catch (_) {}
+        if (fn === resolve) rememberCloudSuccess();
+        else rememberCloudError(value);
         fn(value);
       };
       var onValue = function (snap) { done(resolve, snap); };

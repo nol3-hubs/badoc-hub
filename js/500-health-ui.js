@@ -60,7 +60,9 @@
     else{
       var st=ch.connected===true?"ok":(ch.connected===false?"fail":"idle");
       var recentErr=ch.lastErrorAt&&now-ch.lastErrorAt<10*60*1000;
-      rows.push(["Cloud",row(recentErr&&st==="ok"?"warn":st,"Cloud database",ch.connected===true?(recentErr?"Connected · last error: "+ch.lastError:"Connected"):(ch.connected===false?"Offline — changes will not sync":"Connecting…"),ago(ch.lastOkAt))]);
+      var cloudDetail=ch.connected===true?(recentErr?"Connected · last error: "+ch.lastError:"Connected"):(ch.connected===false?"Offline — changes will not sync":"Connecting…");
+      if(recentErr&&ch.connected===false&&ch.lastError)cloudDetail+=" · last error: "+ch.lastError;
+      rows.push(["Cloud",row(recentErr&&st==="ok"?"warn":st,"Cloud database",cloudDetail,ago(ch.lastOkAt))]);
       var off=Math.round((ch.offset||0)/1000),big=Math.abs(off)>60;
       var t=window.__badocTime?window.__badocTime.manilaDate():new Date();
       rows.push(["Cloud",row(big?"warn":"ok","Clock (Manila time)",(big?"This device's clock is "+Math.abs(off)+" s "+(off>0?"behind":"ahead")+" — using the server clock. ":"In step with the server. ")+"Now "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0")+" Manila","")]);
