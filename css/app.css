@@ -3811,15 +3811,3 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
 @media(max-height:600px){.badoc-op-backdrop.is-batch-search .badoc-op-dialog{max-height:86vh;overflow:auto}.badoc-op-backdrop.is-batch-search .badoc-op-actions{position:sticky;bottom:0}}
 
 
-/* BADOC HUB: restore the repository logo in the expanded sidebar brand. */
-.side > .brand{gap:12px!important}
-.side > .brand:before{content:none!important;display:none!important}
-.side > .brand .brand-logo{
-  display:block!important;
-  flex:0 0 36px!important;
-  width:36px!important;
-  height:36px!important;
-  object-fit:contain!important;
-  border-radius:8px!important;
-}
-.side > .brand .brand-name{display:inline-block!important;min-width:0!important}
