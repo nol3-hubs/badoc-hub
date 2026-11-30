@@ -215,7 +215,7 @@ const BRIDGE_VERSION="1";
         el.insertBefore(spinner,el.firstChild);
       }
     }else if(spinner){spinner.remove();}
-    const fullMessage=String(message||"").startsWith("Extension")?String(message):"Extension "+String(message||"");
+    const fullMessage=state==="cloud"?String(message||""):String(message||"").startsWith("Extension")?String(message):"Extension "+String(message||"");
     let track=el.querySelector(".badoc-extension-status-track");
     if(!track){
       track=document.createElement("span");
