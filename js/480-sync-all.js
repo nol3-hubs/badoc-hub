@@ -1,4 +1,5 @@
 /* SYNC ALL — runs existing app sync actions in sequence, including Pickup / First Mile. */
+/* Cache-stamp trigger: keep all Sync All dependency URLs regenerated after the shared fix. */
 (function(){
   "use strict";
   if(window.__badocSyncAll)return;
