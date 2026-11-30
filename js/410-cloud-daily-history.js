@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v233";;;;
+  const SNAPSHOT_VERSION="v234";;;;;
   let historyClient=null;
 
   function cfg(){
@@ -485,12 +485,12 @@
     // Town names always display alphabetically, with area as the tie-breaker.
     t=t.slice().sort((a,b)=>String(a.town).localeCompare(String(b.town),undefined,{sensitivity:"base"})||String(a.area).localeCompare(String(b.area),undefined,{sensitivity:"base"}));
     // Town-only color thresholds: <90 red, 90–94.9 orange, >=95 green.
-    const townRateClass=value=>n(value)>=95?"good":n(value)>=90?"warn":"low";
+    const townRateColor=value=>n(value)>=95?"#16a34a":n(value)>=90?"#f59e0b":"#ef4444";
     const rows=t.map(x=>'<tr>'+
       '<td style="text-align:left!important"><div class="dh2-town-cell"><strong>'+escH(x.town)+'</strong><small class="dh2-area-label">'+escH(x.area)+'</small></div></td>'+
       '<td style="text-align:right!important">'+fmt(x.delivered)+'</td>'+
       '<td style="text-align:right!important">'+fmt(x.onHold)+'</td>'+
-      '<td style="text-align:right!important"><b class="sr-'+townRateClass(x.successRate)+'">'+fmt1(x.successRate)+'%</b></td>'+
+      '<td style="text-align:right!important"><b style="color:'+townRateColor(x.successRate)+'!important">'+fmt1(x.successRate)+'%</b></td>'+
       '</tr>').join("");
     return toolbar(false)+(rows?'<div class="dh2-tablewrap"><table class="dh2-table" style="width:100%!important;min-width:620px!important;table-layout:fixed!important"><thead><tr>'+
       '<th scope="col" style="width:48%!important;text-align:left!important">Town</th>'+
