@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v235";;;;;;
+  const SNAPSHOT_VERSION="v236";;;;;;;
   let historyClient=null;
 
   function cfg(){
@@ -399,7 +399,7 @@
   window.__badocLoadDailyHistorySnapshot=loadSnapshot;
 
     // ───────── Daily History UI (v7) ─────────
-  const ui={tab:"riders",area:"all",q:"",below:false,sort:"name",cfr:"unscanned",open:new Set()};
+  const ui={tab:"board",area:"all",q:"",below:false,sort:"name",cfr:"unscanned",open:new Set()};
   const snapCache=new Map();
   let curDate=null,lastHtml="",loadSeq=0;
   const srClass=p=>{p=n(p);return p<=0?"":p>=95?"good":p>=90?"warn":"low"};
