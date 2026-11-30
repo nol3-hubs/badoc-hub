@@ -272,22 +272,22 @@
     var key = table + "/" + id, live = liveRows[key];
     if (live && live.ready) return live.val;
     var db = await getDb();
-    var snap = await firebaseOnce(ref(db, "rows/" + enc(table) + "/" + enc(id)), "Firebase shared-row read");
+    var snap = await ref(db, "rows/" + enc(table) + "/" + enc(id)).once("value");
     return parseRow(snap.val());
   }
   async function mutateRow(table, id, fn, createIfMissing) {
     var db = await getDb();
     var r = ref(db, "rows/" + enc(table) + "/" + enc(id));
-    var snap = await firebaseOnce(r, "Firebase shared-row update pre-read");
+    var snap = await r.once("value");
     var seed = parseRow(snap.val());
     if (!seed && !createIfMissing) return null;
     var result = null;
-    var tx = await withTimeout(r.transaction(function (cur) {
+    var tx = await r.transaction(function (cur) {
       var base = cur !== null && cur !== undefined ? parseRow(cur) : seed;
       if (!base && !createIfMissing) return undefined;
       result = fn(base || {});
       return { j: JSON.stringify(result) };
-    }, undefined, false), FIREBASE_WRITE_TIMEOUT_MS, "Firebase shared-row transaction");
+    }, undefined, false);
     return tx.committed ? result : null;
   }
 
@@ -297,10 +297,10 @@
     if (!payload || payload.id == null) throw new Error("Row id required");
     var db = await getDb();
     var r = ref(db, "rows/" + enc(table) + "/" + enc(payload.id));
-    var tx = await withTimeout(r.transaction(function (cur) {
+    var tx = await r.transaction(function (cur) {
       if (cur !== null && cur !== undefined) return;
       return { j: JSON.stringify(Object.assign({}, payload)) };
-    }, undefined, false), FIREBASE_WRITE_TIMEOUT_MS, "Firebase shared-row insert");
+    }, undefined, false);
     var saved = tx.snapshot && tx.snapshot.val();
     return { duplicate: !tx.committed, row: parseRow(saved) };
   }
@@ -325,7 +325,7 @@
       var id = this.filters.id != null ? this.filters.id : (this.payload && this.payload.id);
       if (id == null && this.op === "select") {
         // No id filter: return every row of the table (used for small index tables).
-        var dbt = await getDb(), ts = await firebaseOnce(ref(dbt, "rows/" + enc(this.t)), "Firebase table read"), all = [];
+        var dbt = await getDb(), ts = await ref(dbt, "rows/" + enc(this.t)).once("value"), all = [];
         ts.forEach(function (c) { var r0 = parseRow(c.val()); if (r0) all.push(r0); });
         return { data: all, error: null };
       }
@@ -359,7 +359,7 @@
     try {
       var db = await getDb(), k = enc(path), ct = (opts && opts.contentType) || (data && data.type) || "application/octet-stream";
       if (!(opts && opts.upsert)) {
-        var ex = await firebaseOnce(ref(db, "meta/" + enc(this.b) + "/" + k), "Firebase file metadata check");
+        var ex = await ref(db, "meta/" + enc(this.b) + "/" + k).once("value");
         if (ex.exists()) return { data: null, error: err("The resource already exists", "409") };
       }
       var p = await pack(data), at = Date.now(), up = {};
@@ -373,11 +373,11 @@
   Bucket.prototype.download = async function (path) {
     try {
       var db = await getDb(), k = enc(path), ck = this.b + "/" + path;
-      var m = await firebaseOnce(ref(db, "meta/" + enc(this.b) + "/" + k), "Firebase file metadata read");
+      var m = await ref(db, "meta/" + enc(this.b) + "/" + k).once("value");
       if (!m.exists()) { await cacheDel(ck); return { data: null, error: err("Object not found", "404") }; }
       var meta = m.val(), cached = await cacheGet(ck);
       if (cached && cached.at === meta.at && cached.blob) return { data: cached.blob, error: null };
-      var s = await firebaseOnce(ref(db, "blobs/" + enc(this.b) + "/" + k), "Firebase file content read", FIREBASE_BLOB_READ_TIMEOUT_MS);
+      var s = await ref(db, "blobs/" + enc(this.b) + "/" + k).once("value");
       if (!s.exists()) return { data: null, error: err("Object not found", "404") };
       var blob = await unpack(s.val(), meta.ct);
       cacheSet(ck, { at: meta.at, blob: blob });
@@ -402,7 +402,7 @@
       var q = ref(db, "meta/" + enc(this.b)).orderByKey();
       if (pre) q = q.startAt(enc(pre)).endAt(enc(pre) + "\uf8ff");
       if (opts && opts.limit) q = q.limitToFirst(opts.limit);
-      var snap = await firebaseOnce(q, "Firebase file list read"), out = [];
+      var snap = await q.once("value"), out = [];
       snap.forEach(function (c) {
         var full = dec(c.key), v = c.val() || {};
         out.push({ name: full.slice(pre.length), id: c.key, updated_at: v.at ? new Date(v.at).toISOString() : null, metadata: { size: v.size, mimetype: v.ct } });
@@ -568,7 +568,7 @@
     });
   }
   function readCfr1LedgerState() {
-    return getDb().then(function (db) { return firebaseOnce(ref(db, "cfr1LedgerState"), "Firebase CFR1 ledger read"); })
+    return getDb().then(function (db) { return ref(db, "cfr1LedgerState").once("value"); })
       .then(function (snap) { return snap.val() || {}; });
   }
   function writeCfr1Ledger(owner, fence, ledger) {
