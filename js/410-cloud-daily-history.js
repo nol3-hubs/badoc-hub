@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v234";;;;;
+  const SNAPSHOT_VERSION="v235";;;;;;
   let historyClient=null;
 
   function cfg(){
@@ -208,8 +208,15 @@
     let three=0,two=0,flex=0;
     uniqueActualRiders.forEach(r=>{const v=clean(r.vehicle).toUpperCase().replace(/[\s_-]+/g,"");
       if(v==="3WH"||v==="3WC"||v==="3W")three++;else if(v==="2WH"||v==="2W")two++;else if(v==="FLEXI"||v==="FLEX")flex++;});
-    const eodLeaderboard=[...leaderboardGroups.values()].sort((a,b)=>b.scanned-a.scanned||a.name.localeCompare(b.name))
-      .map((r,index)=>({rank:index+1,service:r.vehicle,name:r.name,scanned:r.scanned,delivered:r.delivered,delivering:r.delivering,
+    const leaderboardTotals=[...leaderboardGroups.values()].reduce((totals,r)=>{
+      totals.scanned+=n(r.scanned);totals.delivered+=n(r.delivered);return totals;
+    },{scanned:0,delivered:0});
+    const deliveryPerformance=pct(leaderboardTotals.delivered,leaderboardTotals.scanned);
+    const eodLeaderboard=[...leaderboardGroups.values()].sort((a,b)=>
+      (n(b.delivered)*n(a.scanned))-(n(a.delivered)*n(b.scanned))||
+      n(b.delivered)-n(a.delivered)||
+      clean(a.name).localeCompare(clean(b.name),undefined,{sensitivity:"base"})
+    ).map((r,index)=>({rank:index+1,service:r.vehicle,name:r.name,scanned:r.scanned,delivered:r.delivered,delivering:r.delivering,
         onHold:r.onHold,successRate:pct(r.delivered,r.scanned)}));
     const historyDispatched=dashboardDispatched;
     const historyDelivered=allStatus.delivered;
@@ -288,6 +295,7 @@
         redelivery:historyRedelivery,
         rts:historyRts,
         successRate:dashboardSuccessRate,
+        deliveryPerformance,
         threeWcRiders:three,
         twoWhRiders:two,
         flexiRiders:flex,
@@ -339,7 +347,7 @@
     const m=s.metrics||{};
     return {id:s.date,date:s.date,capturedAt:s.capturedAt||"",reason:s.captureReason||"",
       totalVolume:n(m.totalVolume),delivered:n(m.delivered),onHold:n(m.onHold),redelivery:n(m.redelivery),rts:n(m.rts),
-      successRate:n(m.successRate),totalRiders:n(m.totalRiders),cfr1Total:n(m.cfr1Total),cfr1Scanned:n(m.cfr1Scanned),
+      successRate:n(m.successRate),deliveryPerformance:n(m.deliveryPerformance),totalRiders:n(m.totalRiders),cfr1Total:n(m.cfr1Total),cfr1Scanned:n(m.cfr1Scanned),
       misrouted:n(m.misrouted),exemptions:n(m.exemptions)};
   }
   async function listIndex(){
@@ -514,10 +522,30 @@
   function tabBoard(s){
     const l=Array.isArray(s.eodLeaderboard)?s.eodLeaderboard:[];
     if(!l.length)return '<div class="dh2-empty">No riders with recognized actual scans for this date.</div>';
-    return '<div class="dh2-tablewrap"><table class="dh2-table"><thead><tr><th>#</th><th>Rider</th><th>Vehicle</th><th>Scanned</th><th>Delivered</th><th>On hold</th><th>Success</th></tr></thead><tbody>'+l.map(r=>
-      '<tr><td>'+escH(r.rank)+'</td><td><strong>'+escH(r.name)+'</strong></td><td>'+escH(r.service||"—")+'</td>'+
-      '<td>'+fmt(r.scanned)+'</td><td>'+fmt(r.delivered)+'</td><td>'+fmt(r.onHold)+'</td><td>'+fmt1(r.successRate)+'%</td></tr>').join("")+
-      '</tbody></table></div>';
+    const ranked=l.slice().sort((a,b)=>
+      (n(b.delivered)*n(a.scanned))-(n(a.delivered)*n(b.scanned))||
+      n(b.delivered)-n(a.delivered)||
+      clean(a.name).localeCompare(clean(b.name),undefined,{sensitivity:"base"})
+    );
+    const rateColor=value=>n(value)>=95?"#16a34a":n(value)>=90?"#f59e0b":"#ef4444";
+    const rows=ranked.map((r,index)=>'<tr>'+
+      '<td style="text-align:center!important">'+(index+1)+'</td>'+
+      '<td style="text-align:left!important"><strong>'+escH(r.name)+'</strong></td>'+
+      '<td style="text-align:left!important">'+escH(r.service||"—")+'</td>'+
+      '<td style="text-align:right!important">'+fmt(r.scanned)+'</td>'+
+      '<td style="text-align:right!important">'+fmt(r.delivered)+'</td>'+
+      '<td style="text-align:right!important">'+fmt(r.onHold)+'</td>'+
+      '<td style="text-align:right!important"><b style="color:'+rateColor(r.successRate)+'!important">'+fmt1(r.successRate)+'%</b></td>'+
+      '</tr>').join("");
+    return '<div class="dh2-tablewrap"><table class="dh2-table" style="width:100%!important;min-width:860px!important;table-layout:fixed!important"><thead><tr>'+
+      '<th scope="col" style="width:6%!important;text-align:center!important">Rank</th>'+
+      '<th scope="col" style="width:28%!important;text-align:left!important">Rider</th>'+
+      '<th scope="col" style="width:12%!important;text-align:left!important">Vehicle</th>'+
+      '<th scope="col" style="width:12%!important;text-align:right!important">Scanned</th>'+
+      '<th scope="col" style="width:14%!important;text-align:right!important">Delivered</th>'+
+      '<th scope="col" style="width:12%!important;text-align:right!important">On Hold</th>'+
+      '<th scope="col" style="width:16%!important;text-align:right!important">Success Rate</th>'+
+      '</tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   function tabExceptions(s){
     const mis=Array.isArray(s.misroutedDetails)?s.misroutedDetails:[];
@@ -536,11 +564,17 @@
     const riderBelow=groups.filter(g=>clean(g.rider)&&n(g.successRate)<90).length,townBelow=towns.filter(t=>clean(t.town)&&n(t.successRate)<90).length;
     const sr=n(m.successRate);
     const cfr=n(m.cfr1Total);
+    const leaderboardRows=Array.isArray(s.eodLeaderboard)?s.eodLeaderboard:[];
+    const leaderboardScanned=leaderboardRows.reduce((sum,r)=>sum+n(r.scanned),0);
+    const leaderboardDelivered=leaderboardRows.reduce((sum,r)=>sum+n(r.delivered),0);
+    const deliveryPerformance=m.deliveryPerformance!=null?n(m.deliveryPerformance):(leaderboardScanned?leaderboardDelivered/leaderboardScanned*100:0);
+    const deliveryClass=deliveryPerformance>=95?"sr-good":deliveryPerformance>=90?"sr-warn":"sr-low";
     const cards=[
       card("Total volume",fmt(m.totalVolume),delta(m.totalVolume,prev&&prev.totalVolume)),
       card("Delivered",fmt(m.delivered),delta(m.delivered,prev&&prev.delivered),"is-good"),
       card("On hold",fmt(m.onHold),delta(m.onHold,prev&&prev.onHold,true),"is-warn"),
       card("Success rate",fmt1(sr)+"%",delta(sr,prev&&prev.successRate),"sr-"+(srClass(sr)||"none")),
+      card("Delivery performance",fmt1(deliveryPerformance)+"%",delta(deliveryPerformance,prev&&prev.deliveryPerformance),deliveryClass),
       card("Redeliver",fmt(m.redelivery),delta(m.redelivery,prev&&prev.redelivery,true)),
       card("RTS",fmt(m.rts),delta(m.rts,prev&&prev.rts,true))
     ].join("");
@@ -549,7 +583,7 @@
       <button type="button" class="dh2-alert${townBelow?"":" is-disabled"}" data-action="daily-history-below90-towns">${fmt(townBelow)} towns below 90%</button></div>`;
     const pts=trendPoints(s);
     const charts=`<div class="dh2-charts">${chart(pts,"totalVolume","Volume · last "+pts.length+" days","bars",date)}${chart(pts,"successRate","Success rate","line",date,"%")}</div>`;
-    const tabs=[["riders","Riders",n(m.totalRiders)],["towns","Towns",towns.length],["cfr1","CFR1",null],["board","Leaderboard",Array.isArray(s.eodLeaderboard)?s.eodLeaderboard.length:0],["exceptions","Exemptions",n(m.misrouted)+n(m.exemptions)]];
+    const tabs=[["board","Leaderboard",null],["riders","Riders",null],["towns","Towns",null],["cfr1","CFR1",null],["exceptions","Exemptions",n(m.misrouted)+n(m.exemptions)]];
     const bar=`<nav class="dh2-tabs" role="tablist">${tabs.map(t=>`<button type="button" role="tab" data-dh-tab="${t[0]}" class="${ui.tab===t[0]?"is-on":""}" aria-selected="${ui.tab===t[0]}">${t[1]}${t[2]?`<em>${fmt(t[2])}</em>`:""}</button>`).join("")}</nav>`;
     const body={riders:tabRiders,towns:tabTowns,cfr1:tabCfr1,board:tabBoard,exceptions:tabExceptions}[ui.tab](s);
     const meta=live?`<div class="dh2-meta is-live"><i></i>Live view of today — not saved until you tap Capture Now.</div>`:`<div class="dh2-meta">Saved snapshot${s.capturedAt?" · captured "+escH(prettyDate(String(s.capturedAt).slice(0,10)))+" "+escH(timeOf(s.capturedAt)):""}${s.captureReason?" · "+escH(s.captureReason):""}</div>`;
