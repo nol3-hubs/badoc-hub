@@ -929,16 +929,19 @@ window.updateOperationProgress=function(){
   // Dispatched, or Unscanned for the current operating cycle.
   const onholdRows=badocGetOnholdRows(todayRows,!!activeVolumeSnapshot);
   // Backlogs = unique current parcels without a Pick Up Time timestamp
-  // dated today in Manila. This intentionally uses the live Parcel Count +
-  // Assigned Today population, not the 3 PM Today's Volume snapshot: older
-  // parcels and records added after cutoff must still be eligible for Backlogs.
-  // Blank and prior-day pickup timestamps both remain in Backlogs.
+  // dated today in Manila, except parcels received at this hub today at or
+  // after the fixed 3:00 PM Manila cutoff. This intentionally uses the live
+  // Parcel Count + Assigned Today population, not the Today's Volume snapshot.
+  // Blank and prior-day pickup timestamps remain eligible unless the current
+  // station received timestamp is today at or after 3:00 PM.
   // Exemptions do not remove parcels from the Backlogs population.
   const backlogTnKeys=new Set();
   backlogSourceRows.forEach(row=>{
     if(!row)return;
     const key=tnKey(spxTN(row));
     if(!key)return;
+    const receivedAt=manilaStamp(rowTimestamp(row,"received"));
+    if(receivedAt?.dateKey===todayManilaKey&&receivedAt.minutes>=900)return;
     const pickupAt=manilaStamp(rowTimestamp(row,"pickup"));
     if(pickupAt?.dateKey!==todayManilaKey)backlogTnKeys.add(key);
   });
