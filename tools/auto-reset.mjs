@@ -103,6 +103,16 @@ try {
     console.log('Already reset for ' + resetDate + '; leaving data untouched.');
     process.exit(0);
   }
+  // A scheduled capture is valid only when the cloud marker proves the
+  // immediately preceding operational day was closed. If it is missing or
+  // stale, current uploads may contain more than one day; do not relabel them.
+  if (IS_SCHEDULED && markerDate !== operationalDate) {
+    throw new Error(
+      'SAFE SKIP: expected the shared reset marker to be ' + operationalDate +
+      ' before capturing ' + operationalDate + ', but found ' + (markerDate || 'no marker') +
+      '. Current shared uploads were preserved; an operator must investigate the missed reset.'
+    );
+  }
 
   // An empty but successfully loaded Parcel Count dataset is valid. Wait for
   // the import state itself, not for at least one parcel row; otherwise a
