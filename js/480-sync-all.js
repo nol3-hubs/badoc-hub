@@ -6,6 +6,32 @@
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const LAST_KEY="badoc_sync_all_last_v1";
   let running=false,cancelled=false;
+  const operationEvents=Object.create(null);
+  function operationStepId(title){
+    const value=String(title||"").toLowerCase();
+    if(/linehaul/.test(value))return "linehaul";
+    if(/first mile|pickup/.test(value))return "firstMile";
+    if(/assigned/.test(value))return "assignedToday";
+    if(/received|transport|parcel count/.test(value))return "inbound";
+    if(/cloud|shared/.test(value))return "cloud";
+    return "";
+  }
+  function captureOperationFinish(title,message,details,type){
+    const stepId=operationStepId(title);
+    if(!stepId)return;
+    const detailText=Array.isArray(details)?details.map(item=>Array.isArray(item)?item.map(value=>String(value??"")).join(": "):String(item??"")).filter(Boolean).join(" · "):"";
+    const note=[String(message||"").trim(),detailText].filter(Boolean).join(" · ");
+    (operationEvents[stepId]||(operationEvents[stepId]=[])).push({title:String(title||""),message:note,type:String(type||""),at:Date.now()});
+    if(operationEvents[stepId].length>8)operationEvents[stepId].shift();
+  }
+  function latestOperationError(stepId){
+    const events=operationEvents[stepId]||[];
+    for(let i=events.length-1;i>=0;i--){
+      const event=events[i];
+      if(/error|fail/i.test(event.type+" "+event.title))return event.message||event.title;
+    }
+    return "";
+  }
 
   async function waitFor(fn,timeout,step){
     const t0=Date.now();
@@ -82,7 +108,7 @@
       if(cancelled)return skip("Stopped");
       if(!done)return fail("Timed out waiting for First Mile Orders and Tasks.");
       const message=((status&&status.textContent)||"").trim();
-      if(/sync stopped|failed|import failed|error/i.test(message))return fail(message);
+      if(/sync stopped|failed|import failed|error|cloud upload pending/i.test(message))return fail(message);
       if(/sync completed/i.test(message))return ok(message);
       return fail(message||"First Mile sequence ended without a completion confirmation.");
     };
@@ -116,7 +142,7 @@
   const STEPS=[
     {id:"cloud",label:"Shared cloud data",run:async()=>{
       if(typeof window.__badocSharedPullNow!=="function")return skip("Cloud sync not ready");
-      await Promise.race([window.__badocSharedPullNow(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Shared cloud pull timed out after 20 seconds.")),20000))]);
+      await Promise.race([window.__badocSharedPullNow(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Shared cloud pull timed out after 90 seconds. Check the Firebase connection and retry.")),90000))]);
       return ok("Shared settings and lists loaded; final shared-data refresh will run after all uploads finish.");
     }},
     {id:"inbound",label:"Received / Transported / Transporting",run:spxButtonStep("syncParcelInboundFromSPX","parcelInboundSpxSyncStatus")},
@@ -175,6 +201,12 @@
     updateRunningText();
     try{states[index]=await STEPS[index].run()}
     catch(error){console.warn("Sync All step failed:",STEPS[index].id,error);states[index]=fail(error&&error.message||"Failed")}
+    if(states[index]?.state==="fail"){
+      const diagnostic=latestOperationError(STEPS[index].id);
+      if(diagnostic&&!String(states[index].note||"").includes(diagnostic)){
+        states[index]=fail([states[index].note,diagnostic].filter(Boolean).join(" · "));
+      }
+    }
     renderSteps(states);
     updateRunningText();
     return states[index];
@@ -191,8 +223,14 @@
     running=true;cancelled=false;bridgePreflightPromise=null;
     const states=STEPS.map(()=>({state:"wait"}));
     const last=$("syncAllLast"),startedAt=Date.now();
+    Object.keys(operationEvents).forEach(key=>delete operationEvents[key]);
     const modalKeys=["__badocOperationModalStart","__badocOperationModalUpdate","__badocOperationModalFinish"],saved={};
-    modalKeys.forEach(key=>{saved[key]=window[key];window[key]=()=>{}});
+    modalKeys.forEach(key=>{saved[key]=window[key];});
+    // Keep the large modal from racing between parallel SPX tasks, but capture
+    // each task's actual failure title/message/details for the Sync All report.
+    window.__badocOperationModalStart=(title,message)=>{const stepId=operationStepId(title);if(stepId)(operationEvents[stepId]||(operationEvents[stepId]=[])).push({title:String(title||""),message:String(message||""),type:"start",at:Date.now()});};
+    window.__badocOperationModalUpdate=()=>{};
+    window.__badocOperationModalFinish=(title,message,details,type)=>captureOperationFinish(title,message,details,type);
     setBtn("■ Stop",false,"run");
     let parcelCloudBufferStarted=false;
     // Avoid cloud pulls overwriting the datasets being refreshed by the parallel SPX steps.
@@ -274,7 +312,7 @@
       try{
         await Promise.race([
           window.__badocSharedPullNow(),
-          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 30 seconds.")),30000))
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 90 seconds. Check the Firebase connection and retry.")),90000))
         ]);
         window.updateOperationProgress?.();
         states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
