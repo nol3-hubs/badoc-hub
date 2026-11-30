@@ -34,11 +34,29 @@
   const BADOC_SOURCE = "BADOC_PAGE";
   const VERSION = "1";
   const PACKAGE_VERSION = chrome.runtime.getManifest().version;
+  const HEARTBEAT_INTERVAL_MS = 12000;
+  const DISCONNECT_NOTICE_GRACE_MS = 10000;
+  const CONNECT_READY_TIMEOUT_MS = 8000;
   let port = null;
+  let portReady = false;
   let reconnectTimer = null;
+  let disconnectNoticeTimer = null;
+  let connectReadyTimer = null;
   let shuttingDown = false;
 
   const emit = (type, data = {}) => window.postMessage({ source: PAGE_SOURCE, type, ...data }, "*");
+  const clearDisconnectNotice = () => {
+    if (disconnectNoticeTimer) clearTimeout(disconnectNoticeTimer);
+    disconnectNoticeTimer = null;
+  };
+  const scheduleDisconnectNotice = reason => {
+    clearDisconnectNotice();
+    disconnectNoticeTimer = setTimeout(() => {
+      disconnectNoticeTimer = null;
+      if (portReady) return;
+      emit("BADOC_BRIDGE_DISCONNECTED", { message: reason || "Bridge connection closed." });
+    }, DISCONNECT_NOTICE_GRACE_MS);
+  };
   const scheduleReconnect = () => {
     if (shuttingDown || reconnectTimer) return;
     reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, 750);
@@ -47,23 +65,53 @@
   function connect() {
     if (shuttingDown || port) return;
     try {
-      port = chrome.runtime.connect({ name: "BADOC_PAGE" });
-      port.onMessage.addListener(msg => {
-        if (msg?.type === "BADOC_BRIDGE_READY") emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION });
-        else emit(msg.type, msg);
+      const currentPort = chrome.runtime.connect({ name: "BADOC_PAGE" });
+      port = currentPort;
+      portReady = false;
+      if (connectReadyTimer) clearTimeout(connectReadyTimer);
+      connectReadyTimer = setTimeout(() => {
+        if (port === currentPort && !portReady) {
+          try { currentPort.disconnect(); } catch (_) {}
+        }
+      }, CONNECT_READY_TIMEOUT_MS);
+      currentPort.onMessage.addListener(msg => {
+        if (port !== currentPort) return;
+        if (msg?.type === "BADOC_BRIDGE_READY") {
+          portReady = true;
+          if (connectReadyTimer) clearTimeout(connectReadyTimer);
+          connectReadyTimer = null;
+          clearDisconnectNotice();
+          emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION, connected: true });
+        } else {
+          emit(msg.type, msg);
+        }
       });
-      port.onDisconnect.addListener(() => {
+      currentPort.onDisconnect.addListener(() => {
+        if (port !== currentPort) return;
         const reason = chrome.runtime.lastError?.message || "Bridge connection closed.";
         port = null;
-        emit("BADOC_BRIDGE_DISCONNECTED", { message: reason });
+        portReady = false;
+        if (connectReadyTimer) clearTimeout(connectReadyTimer);
+        connectReadyTimer = null;
+        scheduleDisconnectNotice(reason);
         scheduleReconnect();
       });
     } catch (error) {
       port = null;
-      emit("BADOC_BRIDGE_DISCONNECTED", { message: error?.message || String(error) });
+      portReady = false;
+      scheduleDisconnectNotice(error?.message || String(error));
       scheduleReconnect();
     }
   }
+
+  // Manifest V3 service workers can be suspended after an idle period. A small
+  // port message keeps the worker active while BADOC is open and exports run.
+  const heartbeatTimer = setInterval(() => {
+    if (!port || !portReady) return;
+    try { port.postMessage({ type: "BADOC_BRIDGE_PING", at: Date.now() }); }
+    catch (_) {}
+  }, HEARTBEAT_INTERVAL_MS);
+  void heartbeatTimer;
 
   window.addEventListener("message", event => {
     if (event.source !== window) return;
@@ -71,11 +119,10 @@
     if (data.source !== BADOC_SOURCE) return;
 
     if (data.type === "BADOC_BRIDGE_HELLO") {
-      if (port) emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION, connected: true });
+      if (portReady) emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION, connected: true });
       else {
         emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION, connected: false });
-        emit("BADOC_BRIDGE_DISCONNECTED", { message: "Extension version detected; background service is reconnecting…" });
-        scheduleReconnect();
+        if (!port) scheduleReconnect();
       }
       return;
     }

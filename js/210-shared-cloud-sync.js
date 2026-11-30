@@ -1512,7 +1512,29 @@
     }catch(e){console.warn(e);status("Cloud sync unavailable")}
   }
 
-  window.__badocSharedPullNow=async function(){await window.__badocSyncParcelIncomingPreference?.();await retryPendingUploadState();await retryPendingLinehaulState();await applyRiderSelections().catch(()=>{});await pull();};
+  async function waitForSharedPreferenceSync(){
+    if(typeof window.__badocSyncParcelIncomingPreference!=="function")return;
+    let timer;
+    try{
+      await Promise.race([
+        Promise.resolve().then(()=>window.__badocSyncParcelIncomingPreference()),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Incoming linehaul preference refresh exceeded 10 seconds.")),10000);})
+      ]);
+    }catch(error){
+      // This setting is independent of parcel snapshots. Keep the main cloud
+      // pull moving and let its own realtime/poll retry refresh the preference.
+      console.warn("Shared cloud preference preflight skipped:",error);
+    }finally{clearTimeout(timer)}
+  }
+  window.__badocSharedPullNow=async function(){
+    await waitForSharedPreferenceSync();
+    await Promise.all([
+      retryPendingUploadState().catch(error=>{console.warn("Pending Parcel Count state retry:",error);return false;}),
+      retryPendingLinehaulState().catch(error=>{console.warn("Pending Linehaul state retry:",error);return false;})
+    ]);
+    await applyRiderSelections().catch(error=>console.warn("Shared rider selections refresh:",error));
+    await pull();
+  };
   if(document.readyState==="loading")
     document.addEventListener("DOMContentLoaded",()=>setTimeout(start,50),{once:true});
   else setTimeout(start,50);

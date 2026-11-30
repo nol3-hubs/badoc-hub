@@ -95,6 +95,13 @@ const LINEHAUL_CAPTURED_HEADERS = {
 
 
 const badocPorts = new Set();
+const BADOC_PORT_RECONNECT_GRACE_MS = 15000;
+function badocPageSenderKey(sender) {
+  const tabId = Number(sender?.tab?.id) || 0;
+  const frameId = Number.isInteger(sender?.frameId) ? sender.frameId : 0;
+  const documentId = String(sender?.documentId || "");
+  return tabId + ":" + frameId + ":" + documentId;
+}
 // Allow only the compatible Sync All exports to overlap: Received, Assigned Today,
 // and First Mile start together; Linehaul may join after Received finishes.
 // Other SPX jobs remain mutually exclusive to avoid tab/API collisions.
@@ -131,13 +138,20 @@ function canStartActiveJob(kind, ownerPort) {
 
 function reserveActiveJob(kind, ownerPort, extra = {}) {
   if (!canStartActiveJob(kind, ownerPort)) return null;
-  const job = { kind, ownerPort, startedAt: 0, spxTabId: null, cancelled: false, ...extra };
+  const job = {
+    kind, ownerPort, ownerPageKey: badocPageSenderKey(ownerPort?.sender),
+    ownerPortDisconnectedAt: 0, ownerReconnectTimer: null,
+    startedAt: 0, spxTabId: null, cancelled: false, ...extra
+  };
   activeJobs.set(kind, job);
   return job;
 }
 
 function releaseActiveJob(job) {
-  if (job && activeJobs.get(job.kind) === job) activeJobs.delete(job.kind);
+  if (!job) return;
+  if (job.ownerReconnectTimer) clearTimeout(job.ownerReconnectTimer);
+  job.ownerReconnectTimer = null;
+  if (activeJobs.get(job.kind) === job) activeJobs.delete(job.kind);
 }
 
 function sendToBadoc(type, data = {}) {
@@ -4279,10 +4293,24 @@ chrome.runtime.onConnect.addListener(port => {
   }
 
   badocPorts.add(port);
+  const pageKey = badocPageSenderKey(port.sender);
+  // A short Chrome Port reset should not cancel an export owned by the same
+  // live document. Reattach its running jobs to the replacement Port.
+  for (const job of activeJobs.values()) {
+    if (job.ownerPageKey !== pageKey || !job.ownerPortDisconnectedAt || job.cancelled) continue;
+    if (job.ownerReconnectTimer) clearTimeout(job.ownerReconnectTimer);
+    job.ownerReconnectTimer = null;
+    job.ownerPort = port;
+    job.ownerPortDisconnectedAt = 0;
+  }
   sendToPort(port, "BADOC_BRIDGE_READY", { version: VERSION });
 
   port.onMessage.addListener(message => {
     const type = message?.type;
+    if (type === "BADOC_BRIDGE_PING") {
+      sendToPort(port, "BADOC_BRIDGE_PONG", { at: Number(message?.at) || Date.now() });
+      return;
+    }
     if(type==="BADOC_LOOKUP_PICKUP_INFO"){void runBadocPickupInfoLookup(port,message);return;}
     const failBusy = (kind, text = "A BADOC SPX sync is already running.") =>
       sendToPort(port, "BADOC_SPX_ERROR", { message: text, ...(kind ? { kind } : {}) });
@@ -4559,7 +4587,17 @@ chrome.runtime.onConnect.addListener(port => {
   });
   port.onDisconnect.addListener(() => {
     badocPorts.delete(port);
-    for (const job of activeJobs.values()) if (job.ownerPort === port) job.cancelled = true;
+    for (const job of activeJobs.values()) {
+      if (job.ownerPort !== port) continue;
+      job.ownerPortDisconnectedAt = Date.now();
+      if (job.ownerReconnectTimer) clearTimeout(job.ownerReconnectTimer);
+      job.ownerReconnectTimer = setTimeout(() => {
+        if (job.ownerPort === port && job.ownerPortDisconnectedAt) {
+          job.cancelled = true;
+          job.ownerReconnectTimer = null;
+        }
+      }, BADOC_PORT_RECONNECT_GRACE_MS);
+    }
   });
 });
 

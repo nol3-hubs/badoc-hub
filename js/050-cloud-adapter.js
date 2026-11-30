@@ -34,6 +34,40 @@
     return dbp;
   }
   function err(message, code) { return { message: String(message || "Cloud error"), code: code || "" }; }
+  var FIREBASE_READ_TIMEOUT_MS = 20000;
+  var FIREBASE_BLOB_READ_TIMEOUT_MS = 45000;
+  var FIREBASE_WRITE_TIMEOUT_MS = 30000;
+  function withTimeout(promise, ms, label) {
+    var timer;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+          reject(new Error((label || "Firebase operation") + " timed out after " + Math.round(ms / 1000) + " seconds. Check Firebase connectivity."));
+        }, ms);
+      })
+    ]).finally(function () { clearTimeout(timer); });
+  }
+  function firebaseOnce(query, label, ms) {
+    return new Promise(function (resolve, reject) {
+      var settled = false, timer = null;
+      var done = function (fn, value) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        try { query.off("value", onValue); } catch (_) {}
+        fn(value);
+      };
+      var onValue = function (snap) { done(resolve, snap); };
+      var onError = function (error) { done(reject, error instanceof Error ? error : new Error(String(error || "Firebase read failed"))); };
+      var timeoutMs = ms || FIREBASE_READ_TIMEOUT_MS;
+      timer = setTimeout(function () {
+        done(reject, new Error((label || "Firebase read") + " timed out after " + Math.round(timeoutMs / 1000) + " seconds. Check Firebase connectivity."));
+      }, timeoutMs);
+      try { query.on("value", onValue, onError); }
+      catch (error) { done(reject, error); }
+    });
+  }
   function enc(s) { return encodeURIComponent(String(s)).replace(/\./g, "%2E") || "_"; }
   function dec(s) { try { return decodeURIComponent(s); } catch (_) { return s; } }
   function ref(db, p) { return db.ref(ROOT + "/" + p); }
@@ -114,22 +148,22 @@
     var key = table + "/" + id, live = liveRows[key];
     if (live && live.ready) return live.val;
     var db = await getDb();
-    var snap = await ref(db, "rows/" + enc(table) + "/" + enc(id)).once("value");
+    var snap = await firebaseOnce(ref(db, "rows/" + enc(table) + "/" + enc(id)), "Firebase shared-row read");
     return parseRow(snap.val());
   }
   async function mutateRow(table, id, fn, createIfMissing) {
     var db = await getDb();
     var r = ref(db, "rows/" + enc(table) + "/" + enc(id));
-    var snap = await r.once("value");
+    var snap = await firebaseOnce(r, "Firebase shared-row update pre-read");
     var seed = parseRow(snap.val());
     if (!seed && !createIfMissing) return null;
     var result = null;
-    var tx = await r.transaction(function (cur) {
+    var tx = await withTimeout(r.transaction(function (cur) {
       var base = cur !== null && cur !== undefined ? parseRow(cur) : seed;
       if (!base && !createIfMissing) return undefined;
       result = fn(base || {});
       return { j: JSON.stringify(result) };
-    }, undefined, false);
+    }, undefined, false), FIREBASE_WRITE_TIMEOUT_MS, "Firebase shared-row transaction");
     return tx.committed ? result : null;
   }
 
@@ -139,10 +173,10 @@
     if (!payload || payload.id == null) throw new Error("Row id required");
     var db = await getDb();
     var r = ref(db, "rows/" + enc(table) + "/" + enc(payload.id));
-    var tx = await r.transaction(function (cur) {
+    var tx = await withTimeout(r.transaction(function (cur) {
       if (cur !== null && cur !== undefined) return;
       return { j: JSON.stringify(Object.assign({}, payload)) };
-    }, undefined, false);
+    }, undefined, false), FIREBASE_WRITE_TIMEOUT_MS, "Firebase shared-row insert");
     var saved = tx.snapshot && tx.snapshot.val();
     return { duplicate: !tx.committed, row: parseRow(saved) };
   }
@@ -167,7 +201,7 @@
       var id = this.filters.id != null ? this.filters.id : (this.payload && this.payload.id);
       if (id == null && this.op === "select") {
         // No id filter: return every row of the table (used for small index tables).
-        var dbt = await getDb(), ts = await ref(dbt, "rows/" + enc(this.t)).once("value"), all = [];
+        var dbt = await getDb(), ts = await firebaseOnce(ref(dbt, "rows/" + enc(this.t)), "Firebase table read"), all = [];
         ts.forEach(function (c) { var r0 = parseRow(c.val()); if (r0) all.push(r0); });
         return { data: all, error: null };
       }
@@ -176,7 +210,7 @@
       var row = null, self = this;
       if (this.op === "select") row = await readRow(this.t, id);
       else if (this.op === "delete") {
-        var db = await getDb(); await ref(db, "rows/" + enc(this.t) + "/" + enc(id)).remove();
+        var db = await getDb(); await withTimeout(ref(db, "rows/" + enc(this.t) + "/" + enc(id)).remove(), FIREBASE_WRITE_TIMEOUT_MS, "Firebase row delete");
         delete liveRows[this.t + "/" + id];
         return { data: null, error: null };
       } else if (this.op === "update") {
@@ -201,13 +235,13 @@
     try {
       var db = await getDb(), k = enc(path), ct = (opts && opts.contentType) || (data && data.type) || "application/octet-stream";
       if (!(opts && opts.upsert)) {
-        var ex = await ref(db, "meta/" + enc(this.b) + "/" + k).once("value");
+        var ex = await firebaseOnce(ref(db, "meta/" + enc(this.b) + "/" + k), "Firebase file metadata check");
         if (ex.exists()) return { data: null, error: err("The resource already exists", "409") };
       }
       var p = await pack(data), at = Date.now(), up = {};
       up["blobs/" + enc(this.b) + "/" + k] = { d: p.d, z: p.z, ct: ct, size: p.size };
       up["meta/" + enc(this.b) + "/" + k] = { size: p.size, at: at, ct: ct };
-      await ref(db, "").update(up);
+      await withTimeout(ref(db, "").update(up), 60000, "Firebase file upload");
       await cacheDel(this.b + "/" + path);
       return { data: { path: path }, error: null };
     } catch (e) { return { data: null, error: err(e && e.message) }; }
@@ -215,11 +249,11 @@
   Bucket.prototype.download = async function (path) {
     try {
       var db = await getDb(), k = enc(path), ck = this.b + "/" + path;
-      var m = await ref(db, "meta/" + enc(this.b) + "/" + k).once("value");
+      var m = await firebaseOnce(ref(db, "meta/" + enc(this.b) + "/" + k), "Firebase file metadata read");
       if (!m.exists()) { await cacheDel(ck); return { data: null, error: err("Object not found", "404") }; }
       var meta = m.val(), cached = await cacheGet(ck);
       if (cached && cached.at === meta.at && cached.blob) return { data: cached.blob, error: null };
-      var s = await ref(db, "blobs/" + enc(this.b) + "/" + k).once("value");
+      var s = await firebaseOnce(ref(db, "blobs/" + enc(this.b) + "/" + k), "Firebase file content read", FIREBASE_BLOB_READ_TIMEOUT_MS);
       if (!s.exists()) return { data: null, error: err("Object not found", "404") };
       var blob = await unpack(s.val(), meta.ct);
       cacheSet(ck, { at: meta.at, blob: blob });
@@ -233,7 +267,7 @@
         up["blobs/" + enc(b) + "/" + enc(p)] = null;
         up["meta/" + enc(b) + "/" + enc(p)] = null;
       });
-      await ref(db, "").update(up);
+      await withTimeout(ref(db, "").update(up), FIREBASE_WRITE_TIMEOUT_MS, "Firebase file delete");
       await Promise.all((paths || []).map(function (p) { return cacheDel(b + "/" + p); }));
       return { data: (paths || []).map(function (p) { return { name: p }; }), error: null };
     } catch (e) { return { data: null, error: err(e && e.message) }; }
@@ -244,7 +278,7 @@
       var q = ref(db, "meta/" + enc(this.b)).orderByKey();
       if (pre) q = q.startAt(enc(pre)).endAt(enc(pre) + "\uf8ff");
       if (opts && opts.limit) q = q.limitToFirst(opts.limit);
-      var snap = await q.once("value"), out = [];
+      var snap = await firebaseOnce(q, "Firebase file list read"), out = [];
       snap.forEach(function (c) {
         var full = dec(c.key), v = c.val() || {};
         out.push({ name: full.slice(pre.length), id: c.key, updated_at: v.at ? new Date(v.at).toISOString() : null, metadata: { size: v.size, mimetype: v.ct } });
@@ -410,7 +444,7 @@
     });
   }
   function readCfr1LedgerState() {
-    return getDb().then(function (db) { return ref(db, "cfr1LedgerState").once("value"); })
+    return getDb().then(function (db) { return firebaseOnce(ref(db, "cfr1LedgerState"), "Firebase CFR1 ledger read"); })
       .then(function (snap) { return snap.val() || {}; });
   }
   function writeCfr1Ledger(owner, fence, ledger) {
