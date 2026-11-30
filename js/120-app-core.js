@@ -2691,10 +2691,12 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   window.__badocUpdateFirstMileLastUpdated=updateFirstMileLastUpdated;
   let firstMileSequenceBusy=false;
   let firstMileNextStep="";
+  let firstMileCloudIssues=[];
   async function startFirstMileSync(){
     const btn=$("syncFirstMileAll");if(firstMileSequenceBusy)return;
     if(!(await window.__badocEnsureSpxBridge?.()))return;
     firstMileSequenceBusy=true;firstMileNextStep="orders";
+    firstMileCloudIssues=[];
     if(btn){btn.disabled=true;btn.dataset.busy="1";}
     $("firstMileOverallStatus").textContent="Step 1 of 2 · Exporting Pickup Orders…";
     $("firstMileOrdersStatus").textContent="Connecting to SPX…";
@@ -2703,6 +2705,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   }
   window.__badocFirstMileSequenceResult=function(kind,success,message){
     const btn=$("syncFirstMileAll");
+    if(message&&/cloud upload pending|cloud sync pending|saved locally.*cloud/i.test(String(message))){
+      firstMileCloudIssues.push((kind==="orders"?"Orders":"Tasks")+": "+String(message).replace(/^cloud upload pending:\s*/i,""));
+    }
     if(kind==="orders"&&success){
       firstMileNextStep="tasks";
       $("firstMileOverallStatus").textContent="Step 2 of 2 · Orders saved. Exporting Pickup Tasks for rider names…";
@@ -2712,9 +2717,11 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     }
     firstMileSequenceBusy=false;firstMileNextStep="";
     if(btn){btn.disabled=false;btn.dataset.busy="0";}
-    $("firstMileOverallStatus").textContent=success
-      ?(kind==="orders"?"Pickup Orders sync completed.":"Pickup Tasks sync completed · rider lookup refreshed.")
-      :`Pickup ${kind==="orders"?"Orders":"Tasks"} sync stopped: ${message||"export failed"}`;
+    $("firstMileOverallStatus").textContent=!success
+      ?`Pickup ${kind==="orders"?"Orders":"Tasks"} sync stopped: ${message||"export failed"}`
+      :firstMileCloudIssues.length
+        ?"Pickup exports completed locally; cloud upload pending — "+firstMileCloudIssues.join(" · ")
+        :(kind==="orders"?"Pickup Orders sync completed.":"Pickup Tasks sync completed · rider lookup refreshed.");
     window.__badocRenderFirstMileCombined?.();
     // Only evaluate new unassigned groups after Tasks have been exported and
     // matched to Orders; checking after the Orders stage can raise false alarms.
@@ -6028,13 +6035,13 @@ window.addEventListener("message",async event=>{
       const download=$(downloadId);if(download)download.disabled=false;
       window.__badocRenderFirstMileCombined?.();
       if(orders){
-        window.__badocFirstMileSequenceResult?.("orders",true);
+        window.__badocFirstMileSequenceResult?.("orders",true,cloudResult?.ok?"":"Cloud upload pending: "+String(cloudResult?.message||"shared Orders upload is pending"));
       }else{
         const cloudMessage=cloudResult?.ok
           ?"Orders and Tasks are saved locally and synced to shared cloud storage."
           :"Orders and Tasks are saved locally. Cloud upload is pending and will retry automatically.";
-        window.__badocOperationModalFinish?.("First Mile Sync Complete",cloudMessage,[["Task rows",record.rowCount.toLocaleString()],["Local storage","Saved"],["Shared cloud",cloudResult?.ok?"Synced":"Pending retry"]],"success");
-        window.__badocFirstMileSequenceResult?.("tasks",true);
+        window.__badocOperationModalFinish?.("First Mile Sync Complete",cloudMessage,[["Task rows",record.rowCount.toLocaleString()],["Local storage","Saved"],["Shared cloud",cloudResult?.ok?"Synced":"Pending retry"]],cloudResult?.ok?"success":"error");
+        window.__badocFirstMileSequenceResult?.("tasks",true,cloudResult?.ok?"":"Cloud upload pending: "+String(cloudResult?.message||"shared Tasks upload is pending"));
       }
     }catch(error){
       const status=$(statusId);if(status)status.textContent=`Import failed: ${error.message}`;
@@ -6075,13 +6082,15 @@ window.addEventListener("message",async event=>{
     }else if(data.kind==="parcel-inbound"){
       clearBadocBridgeCommandWatchdog("parcel-inbound");
       setBadocInboundSyncButtonsBusy(false);
-      setParcelInboundSpxSyncStatus("Sync failed — existing Parcel Count data kept.","error");
-      window.__badocOperationModalFinish?.(badocInboundSyncContext==="forecast"?"Sync Volume Forecast Failed":"Sync Received Failed","Your existing Parcel Count data was not cleared.",[["Error",data.message||"Unknown error"]],"error");
+      const reason=String(data.message||"Unknown SPX export error");
+      setParcelInboundSpxSyncStatus("Sync failed: "+reason+" · existing Parcel Count data kept.","error");
+      window.__badocOperationModalFinish?.(badocInboundSyncContext==="forecast"?"Sync Volume Forecast Failed":"Sync Received Failed","Your existing Parcel Count data was not cleared.",[["Error",reason]],"error");
     }else{
       const btn=$("syncLinehaulFromSPX");
       if(btn){btn.disabled=false;btn.dataset.busy="0";}
-      setLinehaulSpxSyncStatus("Sync failed — existing Linehaul data kept.","error");
-      window.__badocOperationModalFinish?.("Linehaul Sync Failed","Your existing Linehaul data was not cleared.",[["Error",data.message||"Unknown error"]],"error");
+      const reason=String(data.message||"Unknown SPX export error");
+      setLinehaulSpxSyncStatus("Sync failed: "+reason+" · existing Linehaul data kept.","error");
+      window.__badocOperationModalFinish?.("Linehaul Sync Failed","Your existing Linehaul data was not cleared.",[["Error",reason]],"error");
     }
     return;
   }
@@ -6106,7 +6115,7 @@ window.addEventListener("message",async event=>{
       ],"success");
     }catch(err){
       console.error("SPX Linehaul CSV import failed:",err);
-      setLinehaulSpxSyncStatus("Sync failed — existing Linehaul data kept.","error");
+      setLinehaulSpxSyncStatus("Sync failed: "+String(err.message||"Unknown CSV/import error")+" · existing Linehaul data kept.","error");
       window.__badocOperationModalFinish?.("Linehaul Sync Failed","Your existing Linehaul data was not cleared.",[["Error",err.message||"Unknown error"]],"error");
     }finally{
       if(btn){btn.disabled=false;btn.dataset.busy="0";}
