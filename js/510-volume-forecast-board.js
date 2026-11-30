@@ -1,8 +1,7 @@
 (function(){
   if(window.__badocForecastBoardV29)return;
   window.__badocForecastBoardV29=true;
-  var page=1,pageSize=50,filteredRows=[];
-  var ids={total:"forecastBoardTotal",badoc:"forecastBoardBadoc",pinili:"forecastBoardPinili",stations:"forecastBoardStations",state:"forecastBoardState",stats:"forecastBoardStatusStats",badocGrid:"forecastBoardBadocGrid",piniliGrid:"forecastBoardPiniliGrid",meta:"forecastBoardRecordMeta",table:"forecastBoardTable",pagination:"forecastBoardPagination",search:"forecastBoardSearch",town:"forecastBoardTown",station:"forecastBoardStation",status:"forecastBoardStatus"};
+  var ids={total:"forecastBoardTotal",badoc:"forecastBoardBadoc",pinili:"forecastBoardPinili",stations:"forecastBoardStations",state:"forecastBoardState",stats:"forecastBoardStatusStats",badocGrid:"forecastBoardBadocGrid",piniliGrid:"forecastBoardPiniliGrid"};
   var el=function(id){return document.getElementById(id)};
   var text=function(v){return String(v==null?"":v)};
   var esc=function(v){return text(v).replace(/[&<>"']/g,function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]})};
@@ -83,27 +82,6 @@
     if(!counts.total)note="Select riders in the town-group selectors to populate this summary.";
     if(!riders.length&&counts.total)note="Upload Riders Data to classify assigned riders by vehicle type. Assigned riders are still included in the total.";
     if(noteNode)noteNode.textContent=note;
-  }
-  function selectedRows(source){
-    var sourceRowsList=Array.isArray(source)?source:sourceRows().rows;
-    var q=normText(el(ids.search)?.value||"");
-    var town=normText(el(ids.town)?.value||"");
-    var station=normText(el(ids.station)?.value||"");
-    var status=normText(el(ids.status)?.value||"");
-    return sourceRowsList.filter(function(x){
-      if(town&&normText(x.town)!==town)return false;
-      if(station&&normText(x.station)!==station)return false;
-      if(status&&normText(statusLabel(x.status))!==status)return false;
-      if(q){var hay=[x.tn,orderOf(x.row),x.town,x.station,x.statusLabel,statusLabel(x.status),x.row["Destination Station"]||""].join(" ").toUpperCase();if(hay.indexOf(q)<0)return false;}
-      return true;
-    });
-  }
-    function updateSelects(rows){
-    [[ids.town,"All towns",function(x){return x.town;}],[ids.station,"All stations",function(x){return x.station;}],[ids.status,"All statuses",function(x){return statusLabel(x.status);}]].forEach(function(spec){
-      var node=el(spec[0]);if(!node)return;var old=node.value;var vals=Array.from(new Set(rows.map(spec[2]).filter(Boolean))).sort(function(a,b){return a.localeCompare(b)});
-      node.innerHTML='<option value="">'+spec[1]+'</option>'+vals.map(function(v){return '<option value="'+esc(v)+'">'+esc(v)+'</option>'}).join("");
-      if(vals.indexOf(old)>=0)node.value=old;
-    });
   }
   function statCounts(rows){var map={};rows.forEach(function(x){var k=statusKey(x.status);map[k]=(map[k]||0)+1});return map;}
   function renderStats(rows){
@@ -197,27 +175,13 @@
       });node.appendChild(col);
     });
   }
-    function csvCell(v){var s=text(v);return '"'+s.replace(/"/g,'""')+'"';}
-  function renderTable(rows){
-    var node=el(ids.table),meta=el(ids.meta),pager=el(ids.pagination);if(!node)return;
-    filteredRows=rows;var count=rows.length,totalPages=Math.max(1,Math.ceil(count/pageSize));page=Math.max(1,Math.min(page,totalPages));
-    if(meta)meta.textContent='· '+count.toLocaleString()+' matching records';
-    if(!count){node.innerHTML='<div class="forecast-board-empty">No matching all-day parcel records.</div>';if(pager)pager.innerHTML='';return;}
-    var shown=rows.slice((page-1)*pageSize,page*pageSize);
-    var cols=["SPX Tracking Number","Order ID","Town","Current Station","Status","Destination Station","Zone ID"];
-    var html='<table class="table"><thead><tr>'+cols.map(function(c){return '<th>'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>';
-    shown.forEach(function(x){var r=x.row;var vals=[x.tn,orderOf(r),x.town,x.station,statusLabel(x.status),r["Destination Station"]??r["Destination station"]??"",r["Zone ID"]??r["ZoneId"]??r["zone id"]??""];html+='<tr>'+vals.map(function(v){return '<td>'+esc(v||"—")+'</td>'}).join('')+'</tr>'});
-    html+='</tbody></table>';node.innerHTML=html;
-    if(pager){var first=(page-1)*pageSize+1,last=Math.min(page*pageSize,count);pager.innerHTML='<span>Showing '+first.toLocaleString()+'–'+last.toLocaleString()+' of '+count.toLocaleString()+'</span><span><button type="button" id="forecastBoardPrev" '+(page<=1?'disabled':'')+'>← Previous</button> <b>Page '+page+' / '+totalPages+'</b> <button type="button" id="forecastBoardNext" '+(page>=totalPages?'disabled':'')+'>Next →</button></span>';el('forecastBoardPrev')?.addEventListener('click',function(){page--;renderTable(filteredRows)});el('forecastBoardNext')?.addEventListener('click',function(){page++;renderTable(filteredRows)});}
-  }
   function render(){
     var data=sourceRows(),details=data.details,rows=data.rows,sets=areaSets();
     renderRiderSummary();
     if(!details){el(ids.state).textContent="All-day parcel data is not ready yet. Sync or refresh the Dashboard first.";}
     else{el(ids.state).textContent=rows.length.toLocaleString()+" selected unique parcels · all-day view · same station/status selections";}
     renderStatusControls(details);
-    updateSelects(rows);
-    var shown=selectedRows(rows),townStats=buildTownStats(shown,sets);
+    var shown=rows,townStats=buildTownStats(shown,sets);
     var badocCount=0,piniliCount=0,bulky=0,highValue=0,stations=new Set();
     shown.forEach(function(x){
       var townKey=normText(x.town);
@@ -239,18 +203,11 @@
     var pGroups=typeof getTownLayout==="function"?getTownLayout("pinili"):sets.piniliList.map(function(n){return [n]});
     renderTownGroups(ids.badocGrid,"badoc",bGroups,townStats.badoc);
     renderTownGroups(ids.piniliGrid,"pinili",pGroups,townStats.pinili);
-    page=1;renderTable(shown);
+
   }
-    function exportCsv(){var rows=selectedRows();if(!rows.length){alert("No all-day parcel records to export.");return;}var fields=["SPX Tracking Number","Order ID","Town","Current Station","Status","Destination Station","Zone ID"];var lines=[fields.map(csvCell).join(",")];rows.forEach(function(x){var r=x.row;lines.push([x.tn,orderOf(r),x.town,x.station,statusLabel(x.status),r["Destination Station"]??""].map(csvCell).join(","))});var blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download="badoc-all-day-volume-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1000);}
-  function copyTns(){var rows=selectedRows(),value=rows.map(function(x){return x.tn}).filter(Boolean).join("\n");if(!value){alert("No tracking numbers to copy.");return;}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(function(){alert(rows.length.toLocaleString()+" tracking numbers copied.")}).catch(function(){fallbackCopy(value,rows.length)})}else fallbackCopy(value,rows.length);}
-  function fallbackCopy(value,count){var t=document.createElement("textarea");t.value=value;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();alert(ok?count.toLocaleString()+" tracking numbers copied.":"Copy failed. Please select the tracking numbers from the table.");}
   function bind(){
-    [ids.search,ids.town,ids.station,ids.status].forEach(function(id){var n=el(id);if(n&&!n.dataset.forecastBound){n.dataset.forecastBound="1";n.addEventListener(id===ids.search?"input":"change",function(){page=1;render();});}});
-    var clear=el("forecastBoardClearFilters");if(clear&&!clear.dataset.bound){clear.dataset.bound="1";clear.addEventListener("click",function(){[ids.search,ids.town,ids.station,ids.status].forEach(function(id){if(el(id))el(id).value=""});page=1;render();});}
     var allStatus=el("forecastBoardStatusAll");if(allStatus&&!allStatus.dataset.bound){allStatus.dataset.bound="1";allStatus.addEventListener("click",function(){setAllStatusGroups(true);});}
     var noStatus=el("forecastBoardStatusNone");if(noStatus&&!noStatus.dataset.bound){noStatus.dataset.bound="1";noStatus.addEventListener("click",function(){setAllStatusGroups(false);});}
-    var exp=el("forecastBoardExport");if(exp&&!exp.dataset.bound){exp.dataset.bound="1";exp.addEventListener("click",exportCsv);}
-    var copy=el("forecastBoardCopy");if(copy&&!copy.dataset.bound){copy.dataset.bound="1";copy.addEventListener("click",copyTns);}
     var nav=document.getElementById("planningBoardNav"),toggle=document.getElementById("planningBoardToggle");
     if(nav&&toggle&&!toggle.dataset.bound){toggle.dataset.bound="1";toggle.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();var open=!nav.classList.contains("open");nav.classList.toggle("open",open);toggle.setAttribute("aria-expanded",String(open));});}
     document.querySelectorAll('#planningBoardSubmenu button[data-page]').forEach(function(btn){if(btn.dataset.bound)return;btn.dataset.bound="1";btn.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();if(typeof window.showPage==="function")window.showPage(btn.dataset.page);if(nav){nav.classList.add("open");toggle?.setAttribute("aria-expanded","true");}});});

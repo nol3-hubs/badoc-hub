@@ -306,21 +306,9 @@ html[data-theme="light"] .sync-guide-featured .sync-guide-icon{border-color:#fff
 #volumeForecastBoard .forecast-town-statuses{display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 #volumeForecastBoard .forecast-town-status{font-size:8px;font-weight:800;border-radius:4px;padding:2px 4px;background:var(--panel);color:var(--muted);white-space:nowrap}
 #volumeForecastBoard .forecast-town-empty{color:var(--muted);font-size:10px;padding:12px}
-#volumeForecastBoard .forecast-board-records-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
-#volumeForecastBoard .forecast-board-records-head h2{margin:0}
-#volumeForecastBoard .forecast-board-records-head h2 span{font-size:10px;font-weight:500;color:var(--muted)}
-#volumeForecastBoard .forecast-board-record-actions{display:flex;gap:7px;flex-wrap:wrap}
-#volumeForecastBoard .forecast-board-filters{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(120px,1fr)) auto;gap:8px;align-items:end;margin-bottom:10px}
-#volumeForecastBoard .forecast-board-filters>div{display:flex;flex-direction:column;gap:4px;min-width:0}
-#volumeForecastBoard .forecast-board-filters label{font-size:9px;font-weight:800;color:var(--muted)}
-#volumeForecastBoard .forecast-board-filters input,#volumeForecastBoard .forecast-board-filters select{width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font-size:11px}
-#volumeForecastBoard .forecast-board-table-wrap{min-height:70px}
-#volumeForecastBoard .forecast-board-table-wrap .table{width:100%;min-width:780px}
-#volumeForecastBoard .forecast-board-pagination{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;color:var(--muted);font-size:10px}
-#volumeForecastBoard .forecast-board-pagination button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:6px;padding:6px 10px;cursor:pointer}
 #volumeForecastBoard .forecast-board-empty{padding:18px;text-align:center;color:var(--muted);font-size:11px}
-@media(max-width:1050px){#volumeForecastBoard .forecast-board-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#volumeForecastBoard .forecast-board-status-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#volumeForecastBoard .forecast-board-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){#volumeForecastBoard .forecast-board-status-manager-head{flex-direction:column}#volumeForecastBoard .forecast-board-status-manager-actions{align-self:flex-end}#volumeForecastBoard .forecast-board-intro{align-items:flex-start;flex-direction:column}#volumeForecastBoard .forecast-board-intro-actions{align-items:flex-start;min-width:0;width:100%}#volumeForecastBoard #forecastBoardSyncStatus{text-align:left}#volumeForecastBoard .forecast-board-intro-meta{text-align:left}#volumeForecastBoard .forecast-board-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-rider-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-town-grid{grid-template-columns:1fr}#volumeForecastBoard .forecast-board-records-head{align-items:flex-start;flex-direction:column}#volumeForecastBoard .forecast-board-filters{grid-template-columns:1fr 1fr}}
+@media(max-width:1050px){#volumeForecastBoard .forecast-board-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#volumeForecastBoard .forecast-board-status-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){#volumeForecastBoard .forecast-board-status-manager-head{flex-direction:column}#volumeForecastBoard .forecast-board-status-manager-actions{align-self:flex-end}#volumeForecastBoard .forecast-board-intro{align-items:flex-start;flex-direction:column}#volumeForecastBoard .forecast-board-intro-actions{align-items:flex-start;min-width:0;width:100%}#volumeForecastBoard #forecastBoardSyncStatus{text-align:left}#volumeForecastBoard .forecast-board-intro-meta{text-align:left}#volumeForecastBoard .forecast-board-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-rider-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#volumeForecastBoard .forecast-board-town-grid{grid-template-columns:1fr}}
 
 /* ===== forecast-board-cleanup-v34 (index.html line 892) ===== */
 /* Volume Forecast submenu: remove explanatory KPI subtext and generated status-count cards only.
@@ -2998,7 +2986,7 @@ input,select,textarea{border-radius:9px!important;min-height:36px}
 html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#0d1828!important;border-color:#2b3d54!important;color:#e8f0fa!important}
 html[data-theme="light"] input,html[data-theme="light"] select,html[data-theme="light"] textarea{background:#fff!important;border-color:#d9e1ec!important;color:#172437!important}
 input::placeholder,textarea::placeholder{color:var(--bh-muted)!important;opacity:.8}
-.table-wrap, .table-scroll, .dh2-tablewrap, .forecast-board-table-wrap, .actual-scan-table-wrap{border-radius:12px!important;border:1px solid var(--bh-line)!important;overflow:auto!important}
+.table-wrap, .table-scroll, .dh2-tablewrap, .actual-scan-table-wrap{border-radius:12px!important;border:1px solid var(--bh-line)!important;overflow:auto!important}
 table{border-collapse:separate!important;border-spacing:0!important}
 thead th,table thead th{font-size:10px!important;letter-spacing:.07em!important;text-transform:uppercase!important;font-weight:850!important}
 html[data-theme="dark"] table thead th{background:#17263a!important;color:#b9cbe0!important}
@@ -3024,7 +3012,7 @@ html[data-theme="light"] tbody tr:hover{background:#f3f7fc!important}
   #homeDashboard .syncall{padding:13px!important}
   #homeDashboard .dashboard-summary-card{min-height:94px!important;padding:13px!important}
   #homeDashboard .dashboard-card-group{padding:13px!important}
-  .table-wrap,.table-scroll,.dh2-tablewrap,.forecast-board-table-wrap,.actual-scan-table-wrap{-webkit-overflow-scrolling:touch}
+  .table-wrap,.table-scroll,.dh2-tablewrap,.actual-scan-table-wrap{-webkit-overflow-scrolling:touch}
 }
 @media(max-width:380px){.page{padding:10px!important}.top{padding:9px 11px!important}}
 
