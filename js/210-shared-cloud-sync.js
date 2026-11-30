@@ -186,18 +186,49 @@
     return client;
   }
   function storage(){return supa().storage.from(bucket)}
+  // Shared writer lock. Several writers on THIS device (parallel Sync All steps) share
+  // one count, so the remote lock is taken by the first and released by the last.
+  // The lock lives 45 s and is renewed while held, so a closed or crashed tab frees it
+  // quickly instead of blocking everyone for minutes. It is also released on page hide.
+  const WRITER_LOCK="badoc-shared-file-writer-v1",WRITER_TTL_MS=45000,WRITER_RENEW_MS=15000,WRITER_WAIT_MS=60000;
+  let writerHolds=0,writerRenewTimer=null,writerAcquiring=null;
+  function startWriterRenewal(){
+    if(writerRenewTimer)return;
+    writerRenewTimer=setInterval(async()=>{
+      if(writerHolds<=0){clearInterval(writerRenewTimer);writerRenewTimer=null;return;}
+      try{const ok=await window.BadocCloud.claim(WRITER_LOCK,deviceId,WRITER_TTL_MS);if(!ok)console.warn("Parcel writer lock renewal was refused; another device may hold it.");}
+      catch(error){console.warn("Parcel writer lock renewal:",error)}
+    },WRITER_RENEW_MS);
+  }
   async function acquireSharedFileWriterLease(){
     const claim=window.BadocCloud?.claim;
     if(typeof claim!=="function")throw Error("Shared parcel writer lock is unavailable; cloud write was stopped to prevent lost uploads.");
-    for(let attempt=0;attempt<60;attempt++){
-      if(await claim("badoc-shared-file-writer-v1",deviceId,120000))return true;
-      await new Promise(resolve=>setTimeout(resolve,250));
+    if(writerHolds>0){writerHolds++;return true;}
+    // Writers that start together wait for one shared claim attempt.
+    if(!writerAcquiring){
+      writerAcquiring=(async()=>{
+        const deadline=Date.now()+WRITER_WAIT_MS;
+        while(true){
+          if(await claim(WRITER_LOCK,deviceId,WRITER_TTL_MS))return true;
+          if(Date.now()>=deadline)throw Error("Another device is updating shared Parcel Count. Retry after its write finishes.");
+          await new Promise(resolve=>setTimeout(resolve,500));
+        }
+      })().finally(()=>{writerAcquiring=null;});
     }
-    throw Error("Another device is updating shared Parcel Count. Retry after its write finishes.");
+    await writerAcquiring;
+    writerHolds++;
+    startWriterRenewal();
+    return true;
   }
   async function releaseSharedFileWriterLease(){
-    try{await window.BadocCloud?.release?.("badoc-shared-file-writer-v1",deviceId)}catch(error){console.warn("Parcel writer lock release:",error)}
+    if(writerHolds>0)writerHolds--;
+    if(writerHolds>0)return;
+    if(writerRenewTimer){clearInterval(writerRenewTimer);writerRenewTimer=null;}
+    try{await window.BadocCloud?.release?.(WRITER_LOCK,deviceId)}catch(error){console.warn("Parcel writer lock release:",error)}
   }
+  window.addEventListener("pagehide",()=>{
+    if(writerHolds>0){writerHolds=0;try{window.BadocCloud?.release?.(WRITER_LOCK,deviceId)}catch(_){}}
+  });
 
   async function put(path,data,type){
     const r=await storage().upload(path,data,{contentType:type||"application/octet-stream",upsert:true,cacheControl:"0"});
@@ -639,6 +670,22 @@
         if(Number(s.notes_version||0)>seen.notes)await applyRiderSelections();
         seen.notes=Math.max(seen.notes,Number(s.notes_version||0));
       }else{
+        // Warm the download cache for every file this pull is about to apply, in
+        // parallel. The apply steps below are unchanged and still run in the same
+        // order; their get() calls are then served by the validated IndexedDB cache
+        // instead of waiting on one network round trip after another.
+        try{
+          const idle=!window.__badocSyncAllInProgress;
+          const warm=[];
+          if(idle&&!pendingCloudWrites.has("upload")&&!uploadLocalDirty&&s.upload_exists&&Number(s.upload_version||0)>seen.upload)warm.push(P.upload);
+          if(idle&&!pendingCloudWrites.has("linehaul")&&!linehaulLocalDirty&&s.linehaul_exists&&Number(s.linehaul_version||0)>seen.linehaul)warm.push(P.linehaul,P.linehaulArrivalFlags);
+          if(Number(s.upload_version||0)>seen.volumeSnapshot)warm.push(P.volumeSnapshot);
+          if(idle&&Number(s.onhold_version||0)>0&&Number(s.onhold_version||0)>seen.onholdExports)warm.push(P.onholdExports);
+          if(!pendingCloudWrites.has("settings")&&(Number(s.settings_version||0)>seen.settings||window.__badocRidersDataCloudLoaded!==true))warm.push(P.settings);
+          if(Number(s.layout_version||0)>seen.layout)warm.push(P.layout);
+          if(Number(s.notes_version||0)>seen.notes)warm.push(P.notes,P.riderSelections);
+          if(warm.length>1)await Promise.all(warm.map(path=>get(path).catch(()=>null)));
+        }catch(_){}
         if(!window.__badocSyncAllInProgress&&!pendingCloudWrites.has("upload")&&!uploadLocalDirty){
           if(!s.upload_exists)await clearLocalUpload();else if(Number(s.upload_version||0)>seen.upload)await applyUpload();
         }
