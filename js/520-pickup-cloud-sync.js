@@ -123,6 +123,7 @@
   let pollTimer=null;
   const pending=new Set();
   const seen={orders:0,tasks:0,names:0};
+  const uploadErrors=Object.create(null);
   let retryQueue=Promise.resolve();
 
   function cloudClient(){
@@ -291,14 +292,16 @@
         window.__badocUpdateFirstMileLastUpdated?.();
       }
       seen[kind]=version;
+      delete uploadErrors[kind];
       try{localStorage.removeItem(DIRTY_KEYS[kind])}catch(e){}
       await announce("upload-"+kind);
       if(kind!=="names")updateLocalRecord(kind,local);
       status("Pickup Orders and Tasks synced to shared cloud","ok");
       return true;
     }catch(e){
+      uploadErrors[kind]=String(e?.message||e||"Unknown cloud upload error");
       try{localStorage.setItem(DIRTY_KEYS[kind],"1")}catch(_){}
-      status("Pickup cloud upload pending · local data kept; retrying","pending");
+      status("Pickup cloud upload pending · "+uploadErrors[kind]+" · local data kept; retrying","pending");
       console.warn("Pickup "+kind+" cloud upload failed:",e);
       return false;
     }finally{pending.delete(kind)}
@@ -463,7 +466,7 @@
       }
       if(!started)throw Error("Pickup cloud did not finish connecting.");
       const ok=await upload(kind,record);
-      return {ok,message:ok?"Synced to shared cloud":"Saved locally; cloud retry is pending."};
+      return {ok,message:ok?"Synced to shared cloud":"Saved locally; cloud upload pending"+(uploadErrors[kind]?": "+uploadErrors[kind]:"; automatic retry is queued.")};
     }catch(e){
       try{localStorage.setItem(DIRTY_KEYS[kind],"1")}catch(_){}
       status("Pickup saved locally · cloud upload will retry","pending");
