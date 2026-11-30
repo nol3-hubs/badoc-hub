@@ -2,7 +2,7 @@
   async function probeFirebaseHttps(databaseUrl){
     const base=String(databaseUrl||"").replace(/\/+$/g,"");
     if(!/^https:\/\//i.test(base))throw Error("Firebase databaseURL must use HTTPS.");
-    const endpoint=base+"/badoc/.badoc-connection-probe.json?shallow=true&_="+Date.now();
+    const endpoint=base+"/badoc/__connection_probe__.json?shallow=true&_="+Date.now();
     let response;
     try{
       response=await fetch(endpoint,{method:"GET",cache:"no-store",headers:{Accept:"application/json"}});
