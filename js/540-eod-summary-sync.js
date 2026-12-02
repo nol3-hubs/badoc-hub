@@ -13,7 +13,7 @@
   };
   function sync(){
     const d=window.__badocEodDashboard||{};
-    const set=(id,v)=>{const e=$id(id);if(e)e.textContent=(v===undefined||v===null||String(v).trim()==="")?"—":v};
+    const set=(id,v)=>{const e=$id(id),next=(v===undefined||v===null||String(v).trim()==="")?"—":String(v);if(e&&e.textContent!==next)e.textContent=next};
     set("dashEodHub",d.hub||"Hub");
     set("dashEodDate",d.date||"—");
     set("dashEodDispatched",get("total dispatched"));
