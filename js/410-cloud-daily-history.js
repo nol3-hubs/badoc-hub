@@ -1166,7 +1166,7 @@
   function showCaptureDialog(config={}){
     return new Promise(resolve=>{
       const overlay=document.createElement("div");
-      overlay.style.cssText="position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(10,18,32,.62);backdrop-filter:blur(5px)";
+      overlay.style.cssText="position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(10,18,32,.72)";
       const panel=document.createElement("div");
       panel.style.cssText="width:min(560px,100%);max-height:82vh;overflow:auto;background:#fff!important;color:#172033!important;color-scheme:light;border:1px solid #dbe2ea;border-radius:20px;box-shadow:0 24px 80px rgba(0,0,0,.28);padding:22px;font:inherit";
       const head=document.createElement("div");head.style.cssText="display:flex;gap:12px;align-items:center;margin-bottom:16px";
