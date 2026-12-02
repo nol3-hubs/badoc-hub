@@ -72,7 +72,7 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll([...APP_SHELL, './manifest.webmanifest', './icons/badoc-hub-spx-round-v3-192.png', './icons/badoc-hub-spx-round-v3-512.png', './icons/favicon-badoc-hub-20261130.png', './favicon.ico']);
+    await cache.addAll([...APP_SHELL, './manifest.webmanifest', './icons/badoc-hub-spx-round-v3-192.png', './icons/badoc-hub-spx-round-v3-512.png', './favicon.ico']);
     await self.skipWaiting();
   })());
 });
