@@ -28,5 +28,6 @@
     set("dashEodTotalRiders",d.totalRidersUsed||"—");
   }
   sync();
-  __badocEvery(sync,5000);
+  // EOD summary values are display-only. Poll slowly and avoid repeated DOM writes.
+  __badocEvery(sync,30000);
 })();

@@ -44,6 +44,6 @@
   window.__badocSyncDashboardKpiTone=updateDashboardKpiSummary;
   window.addEventListener("badoc-kpi-data-ready",updateDashboardKpiSummary);
   updateDashboardKpiSummary();
-  if(typeof __badocEvery==="function")__badocEvery(updateDashboardKpiSummary,5000);
-  else setInterval(updateDashboardKpiSummary,5000);
+  // KPI values are refreshed by badoc-kpi-data-ready after each sheet render.
+  // Avoid a permanent 5-second DOM polling loop.
 })();

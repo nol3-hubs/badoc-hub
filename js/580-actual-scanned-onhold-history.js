@@ -847,6 +847,10 @@
   }
 
   function patchedRender() {
+    // This table can contain thousands of parcel rows. Keep data capture in its
+    // dedicated event handler, but render the table only while its page is open.
+    const actualPage=document.getElementById("actualScannedByRiders");
+    if(!actualPage||!actualPage.classList.contains("active"))return;
     // Move to the new Manila operating date after midnight. Explicit All dates
     // remains a user choice until the next Manila date rollover.
     const today = todayManilaKey();

@@ -300,7 +300,10 @@ if(townDistributionDetails)townDistributionDetails.addEventListener("toggle",()=
   if(townDistributionDetails.open)window.__renderActualScannedTownDistribution?.();
 });
 function render(){
-  const root=byId("actualScannedByRiders");if(!root)return;
+  const root=byId("actualScannedByRiders");
+  // This page is expensive to build for large parcel datasets. Skip hidden-page
+  // work; showPage() invokes this renderer when the user opens the page.
+  if(!root||!root.classList.contains("active"))return;
   const data=build(),all=data.records,today=manilaTodayKey();
   const rows=all.filter(r=>r.date===today);
   const scanned=rows.filter(r=>r.hasScanner),groups=new Map();
