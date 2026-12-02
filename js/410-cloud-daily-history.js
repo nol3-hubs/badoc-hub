@@ -855,7 +855,7 @@
       if(!key){if(clearedStatuses.has(status))clearedParcels++;return;}
       if(statusSeen.has(key))return;
       statusSeen.add(key);
-      const isHold=liveHold.has(key)||liveHold.has(tn)||liveHold.has(clean(tn));
+      const isHold=onholdTnKeys.has(key);
       if(clearedStatuses.has(status)||isHold)clearedParcels++;
     });
     const unclearedParcels=Math.max(0,todayVolume-clearedParcels);
