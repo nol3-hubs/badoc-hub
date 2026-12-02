@@ -276,3 +276,11 @@ UPDATE — 2026-11-23 · Assignment Task direct API export (Chrome v1.5.22)
 - Retains task polling, direct Assignment Task CSV file_name download, and media_id signed-download fallback.
 - Updated Chrome extension to v1.5.22, dashboard app shell to v140, embedded installer package, required-version check, and PWA cache marker.
 - Static source/package checks completed; authenticated live export still needs user-browser confirmation.
+
+
+UPDATE — 2026-12-02 · Pickup task display correction
+- Map SPX Pickup Task status Accepted to Assigned in standalone task rows, consistent with the shared pickup status mapper.
+- Rename the pickup summary count from Accepted Tasks to Assigned Tasks and include source statuses Accepted and Assigned.
+- Show “No matching order” for standalone task rows that have no corresponding Pickup Order export record, instead of an ambiguous dash. Preserve the task, Pickup Point ID, task number, and assigned rider.
+- Add regression checks for the Accepted → Assigned mapping and unmatched-order label.
+- Created rollback branch backup/pre-pickup-fix-2026-12-02 before editing. Changes are isolated on fix/pickup-accepted-status-2026-12-02.
