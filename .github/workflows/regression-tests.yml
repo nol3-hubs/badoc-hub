@@ -1,0 +1,46 @@
+name: App Regression Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "actual-scanned.js"
+      - "css/**"
+      - "js/**"
+      - "extension/**"
+      - "extension-firefox/**"
+      - "tools/**"
+      - ".github/workflows/regression-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "actual-scanned.js"
+      - "css/**"
+      - "js/**"
+      - "extension/**"
+      - "extension-firefox/**"
+      - "tools/**"
+      - ".github/workflows/regression-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          find js extension extension-firefox -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+          node --check actual-scanned.js
+      - name: Run application regression tests
+        run: node tools/regression-tests.mjs

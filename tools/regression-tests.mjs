@@ -311,3 +311,25 @@ test('Light mode recolors the entire sidebar footer and theme switch row',()=>{
   assert.match(css,/html\[data-theme="light"\] \.side > \.sidebar-footer > \.theme-switch-row\{[\s\S]*?background:#edf4fa!important;/);
   assert.match(css,/html\[data-theme="light"\] \.side > \.sidebar-footer \.theme-switch-label,[\s\S]*?color:#40566b!important;/);
 });
+
+
+test('Actual Scanned builds its large table only while its page is active',()=>{
+  const actual=readFileSync(resolve(root,'actual-scanned.js'),'utf8');
+  const history=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+  const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
+  assert.match(actual,/if\(!root\|\|!root\.classList\.contains\("active"\)\)return;/);
+  assert.match(history,/if\(!actualPage\|\|!actualPage\.classList\.contains\("active"\)\)return;/);
+  const start=core.indexOf('function showPage(p){');
+  const end=core.indexOf('\\n$("parcelIncomingVolumeBtn")',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  assert.match(core.slice(start,end),/p==="actualScannedByRiders"\)window\.__badocRenderActualScannedByRiders\?\./);
+});
+
+test('Dashboard KPI and EOD display do not run unnecessary rapid polling loops',()=>{
+  const kpi=readFileSync(resolve(root,'js/270-kpi-tone-sync.js'),'utf8');
+  const eod=readFileSync(resolve(root,'js/540-eod-summary-sync.js'),'utf8');
+  assert.match(kpi,/addEventListener\("badoc-kpi-data-ready",updateDashboardKpiSummary\)/);
+  assert.doesNotMatch(kpi,/__badocEvery\(updateDashboardKpiSummary,5000\)|setInterval\(updateDashboardKpiSummary,5000\)/);
+  assert.match(eod,/__badocEvery\(sync,30000\)/);
+  assert.match(eod,/if\(e&&e\.textContent!==next\)e\.textContent=next/);
+});
