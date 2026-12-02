@@ -3127,7 +3127,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const raw=fmTaskStatusRaw(task);
       const key=fmNorm(raw);
       if(["disabled","cancelled","canceled"].includes(key))return "Cancelled";
-      if(key==="accepted")return "Accepted";
+      // SPX task status Accepted is the active assignment state in Badoc Hub.
       return fmTaskStatusLabel(raw)||"Unknown";
     }
     if(group?.pickupOrderOnly){
@@ -3181,7 +3181,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   }
   function fmOrderLinksHtml(group){
     const ids=(group?.eligibleOrders||[]).map(fmOrderId).filter(Boolean);
-    if(!ids.length)return "—";
+    if(!ids.length)return group?.taskOnly?'<span class="fm-no-matching-order">No matching order</span>':"—";
     return ids.map(id=>{
       const href="https://spx.shopee.ph/#/orderDetail/"+encodeURIComponent(id)+"/pickup_info";
       return '<div class="fm-order-id-item">'+
@@ -3484,13 +3484,13 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       statusCounts.set(key,(statusCounts.get(key)||0)+1);
     });
     const statusCount=(...keys)=>keys.reduce((sum,key)=>sum+(statusCounts.get(key)||0),0);
-    const acceptedTaskCount=todayTaskRows.filter(task=>fmNorm(fmTaskStatusRaw(task))==="accepted").length;
+    const assignedTaskCount=todayTaskRows.filter(task=>["accepted","assigned"].includes(fmNorm(fmTaskStatusRaw(task)))).length;
     if(stats)stats.innerHTML=[
       [allOrderRows.length,"Pickup Orders export"],
       [eligibleOrderGroups.length,"Orders ETA today"],
       [todayTaskRows.length,"Tasks created today"],
       [taskOnlyRows.length,"Standalone Tasks"],
-      [acceptedTaskCount,"Accepted Tasks"],
+      [assignedTaskCount,"Assigned Tasks"],
       [statusCount("inbounded"),"Inbounded"],
       [statusCount("onhold"),"OnHold"],
       [statusCount("cancelled","canceled","disabled","hiddendisabled"),"Cancelled"]

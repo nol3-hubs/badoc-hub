@@ -333,3 +333,19 @@ test('Dashboard KPI and EOD display do not run unnecessary rapid polling loops',
   assert.match(eod,/__badocEvery\(sync,30000\)/);
   assert.match(eod,/if\(e&&e\.textContent!==next\)e\.textContent=next/);
 });
+
+
+test('Pickup task Accepted status is displayed as Assigned, including standalone tasks',()=>{
+  const statusStart=core.indexOf('function fmCombinedPickupStatus(group)');
+  const statusEnd=core.indexOf('function fmOrderLinksHtml(group)',statusStart);
+  assert.notEqual(statusStart,-1);assert.notEqual(statusEnd,-1);
+  const status=core.slice(statusStart,statusEnd);
+  assert.doesNotMatch(status,/if\(key===\"accepted\"\)return \"Accepted\"/);
+  assert.match(status,/return fmTaskStatusLabel\(raw\)\|\|\"Unknown\"/);
+  assert.match(core,/accepted\",\"assigned\"/);
+  assert.match(core,/\[assignedTaskCount,\"Assigned Tasks\"\]/);
+});
+
+test('Standalone pickup tasks explicitly show when no matching order exists',()=>{
+  assert.match(core,/group\?\.taskOnly\?\'<span class=\"fm-no-matching-order\">No matching order<\/span>\':\"—\"/);
+});
