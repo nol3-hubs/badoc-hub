@@ -320,7 +320,7 @@ test('Actual Scanned builds its large table only while its page is active',()=>{
   assert.match(actual,/if\(!root\|\|!root\.classList\.contains\("active"\)\)return;/);
   assert.match(history,/if\(!actualPage\|\|!actualPage\.classList\.contains\("active"\)\)return;/);
   const start=core.indexOf('function showPage(p){');
-  const end=core.indexOf('\\n$("parcelIncomingVolumeBtn")',start);
+  const end=core.indexOf('\n$("parcelIncomingVolumeBtn")',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   assert.match(core.slice(start,end),/p==="actualScannedByRiders"\)window\.__badocRenderActualScannedByRiders\?\./);
 });
