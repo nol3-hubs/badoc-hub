@@ -84,11 +84,11 @@
     });
     return out;
   }
-  function buildSnapshot(date){
+  function buildSnapshot(date,refreshOperational=false){
     // Refresh Dashboard's live operational metrics first. Data must use the
     // same SPX TN deduplication, date, status and exception rules as Dashboard.
     try{
-      if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
+      if(refreshOperational&&typeof window.updateOperationProgress==="function")window.updateOperationProgress();
     }catch(error){
       console.warn("Daily History could not refresh Dashboard operational metrics:",error);
     }
@@ -704,7 +704,7 @@
 
   // v40: preflight preview for manual Capture Now. Existing date records are updated in place (upsert), not stacked.
   window.__badocPreviewDailyCapture=async function(date=dayKey()){
-    const snapshot=buildSnapshot(date);
+    const snapshot=buildSnapshot(date,true);
     const existing=await loadSnapshot(date);
     const m=snapshot.metrics||{};
     return {
@@ -722,7 +722,7 @@
 
   window.__badocCaptureDailyHistory=async function(reason="pre-reset",date=dayKey()){
     try{
-      const snapshot=buildSnapshot(date);
+      const snapshot=buildSnapshot(date,reason!=="manual");
       snapshot.captureReason=reason;
       await saveSnapshot(snapshot,reason==="pre-reset");
       await refreshDates();
@@ -1262,7 +1262,7 @@
           await showCaptureDialog({title:"Capture Confirmed",subtitle:"Both cloud save steps completed.",tone:"success",message:detail});
         }else{
           captureBtn.textContent=(ok(snap)||ok(cfr))?"⚠ PARTIAL — CHECK DETAILS":"✕ CAPTURE FAILED";captureBtn.title="Capture was not fully verified. "+detail;
-          await showCaptureDialog({title:"Capture Needs Attention",subtitle:"At least one cloud save step failed.",tone:"error",message:detail+"\n\nCheck cloud connectivity before retrying."});
+          await showCaptureDialog({title:"Capture Needs Attention",subtitle:"At least one cloud save step failed.",tone:"error",message:detail+"\n\nDo not treat the capture as complete unless both the EOD snapshot and CFR summary show SAVED. Review the failure detail before retrying."});
         }
         snapCache.delete(d);
       }catch(e){
@@ -1281,7 +1281,7 @@
       }else page.__wasActive=false;
     });
     obs.observe(page,{attributes:true,attributeFilter:["class"]});
-    __badocEvery(()=>{if(page.classList.contains("active")&&(curDate||todayDate())===todayDate())show(todayDate())},20000);
+    __badocEvery(()=>{if(page.classList.contains("active")&&(curDate||todayDate())===todayDate())show(todayDate())},60000);
     // Only load snapshots at startup if Data is already the visible page.
     if(page.classList.contains("active"))window.__badocRefreshDailyHistory();
   }
