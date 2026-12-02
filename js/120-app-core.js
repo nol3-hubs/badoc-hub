@@ -1439,7 +1439,7 @@ function fillStatusFilter(){
 }
 
 const BADOC_ONHOLD_EXPORT_KEY="badoc_onhold_spx_exports_v1";
-function badocOnholdKey(value){return String(value??"").trim().toUpperCase().replace(/[\\s\\-_.]/g,"")}
+function badocOnholdKey(value){return String(value??"").trim().toUpperCase().replace(/[\s\-_.]/g,"")}
 const BADOC_ONHOLD_MANILA_DATETIME_FORMATTER=new Intl.DateTimeFormat("en-CA",{
   timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit",
   hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
