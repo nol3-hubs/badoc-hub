@@ -2,7 +2,10 @@ name: Badoc Hub cloud save + 12 AM reset (Manila)
 
 on:
   schedule:
-    - cron: '30 15 * * *'  # 23:30 Manila — primary preflight
+    - cron: '30 15 * * *'  # 23:30 Manila — primary save/reset run
+    - cron: '0 16 * * *'   # 12:00 AM Manila — recovery if the primary run did not complete
+    - cron: '30 16 * * *'  # 12:30 AM Manila — second recovery attempt
+    - cron: '0 17 * * *'   # 1:00 AM Manila — final recovery attempt before the safety deadline
   workflow_dispatch:       # Manual runs are preflight-only; they never save or reset.
 
 permissions:
