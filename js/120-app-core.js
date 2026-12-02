@@ -2388,7 +2388,7 @@ function renderRecords(skipFilterOptionRefresh=false,incomingOverride=null){
   window.__parcelRecordAllCount=allRows.length;
   window.__parcelRecordFiltered=filtered;
   window.__parcelRecordPage=1;
-  $("recordMeta").textContent=\`· \${filtered.length.toLocaleString()} matching of \${allRows.length.toLocaleString()} records\`;
+  $("recordMeta").textContent="· "+filtered.length.toLocaleString()+" matching of "+allRows.length.toLocaleString()+" records";
   updateDashboardFromParcelFilters(incomingOverride);
   updateRecordExportButton();
   // Defer building the large table DOM while Records is hidden.
