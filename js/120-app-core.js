@@ -2030,13 +2030,11 @@ function render(){
  if($("misMetricDesc"))$("misMetricDesc").textContent=`Bulky ${misMetric.bulky.toLocaleString()} • High Value ${misMetric.highValue.toLocaleString()}`;
  $("misTotal").textContent=m.length;
  const ms=$("misroutedSideCount"); if(ms)ms.textContent=m.length;
- renderTownGrid("badocGrid",towns.badoc,badoc,incoming.townCounts);
- renderTownGrid("piniliGrid",towns.pinili,pinili,incoming.townCounts);
  window.__badocRenderDashboardRiderSummary?.();
  if(document.getElementById("actualScannedByRiders")?.classList.contains("active"))window.__badocRenderActualScannedByRiders?.();
  updateParcelIncomingButton();
  $("batchLabel").textContent="";
- renderRecords();renderMis();renderHistory();renderTownEdits();renderParcelUploadStatus();window.updateOperationProgress?.()
+ renderRecords(false,incoming);renderMis();renderHistory();renderTownEdits();renderParcelUploadStatus();window.updateOperationProgress?.()
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 
@@ -2105,24 +2103,46 @@ function refreshRecordFilterCounts(){
   const rows=typeof getParcelRecordRows==="function"?getParcelRecordRows():((current&&Array.isArray(current.valid))?current.valid:[]);
   const q=norm($("recordSearch")?.value||"");
   const filters={town:selectedValues("recordTown"),station:selectedValues("recordStation"),status:selectedValues("recordStatus")};
-  const build=(id,key,ignore)=>{
-    const el=$(id); if(!el)return;
+  // Calculate all three option lists in one pass across the parcel population.
+  const townFilter=new Set(filters.town.map(norm));
+  const stationFilter=new Set(filters.station.map(norm));
+  const statusFilter=new Set(filters.status.map(norm));
+  const townCounts=new Map(),stationCounts=new Map(),statusCounts=new Map();
+  const add=(map,value)=>{
+    const v=String(value??"").trim();
+    if(v)map.set(v,(map.get(v)||0)+1);
+  };
+  for(const r of rows){
+    const meta=badocRowMeta(r);
+    if(q){
+      const searchable=[r["SLS Tracking Number"],r["Order ID"],r["Town Name"],r["SPX TN"],
+        r["SPX TN/Tracking Number"],r["Tracking Number"],r["Current Station"],
+        r["Destination Station"],r["Status"],r["Zone"],meta.tn].map(norm);
+      if(!searchable.some(x=>x.includes(q)))continue;
+    }
+    const townPass=!townFilter.size||townFilter.has(meta.town);
+    const stationPass=!stationFilter.size||stationFilter.has(meta.station);
+    const statusPass=!statusFilter.size||statusFilter.has(meta.status);
+    if(stationPass&&statusPass)add(townCounts,r?.["Town Name"]);
+    if(townPass&&statusPass)add(stationCounts,r?.["Current Station"]);
+    if(townPass&&stationPass)add(statusCounts,recordStatusValue(r));
+  }
+  const writeOptions=(id,counts)=>{
+    const el=$(id);if(!el)return;
     const selected=new Set(selectedValues(id));
-    const base=recordMatches(rows,q,filters,ignore);
-    const counts=new Map();
-    base.forEach(r=>{const v=id==="recordStatus"?recordStatusValue(r):String(r?.[key]??"").trim();if(v)counts.set(v,(counts.get(v)||0)+1)});
     el.innerHTML="";
     [...counts.keys()].sort((a,b)=>a.localeCompare(b)).forEach(v=>{
-      const o=document.createElement("option");
-      o.value=v;o.textContent=v+" ("+counts.get(v).toLocaleString()+")";o.selected=selected.has(v);el.appendChild(o);
+      const option=document.createElement("option");
+      option.value=v;option.textContent=v+" ("+counts.get(v).toLocaleString()+")";
+      option.selected=selected.has(v);el.appendChild(option);
     });
   };
-  build("recordTown","Town Name","town");
-  build("recordStation","Current Station","station");
-  build("recordStatus","Status","status");
+  writeOptions("recordTown",townCounts);
+  writeOptions("recordStation",stationCounts);
+  writeOptions("recordStatus",statusCounts);
   const n=filters.town.length+filters.station.length+filters.status.length;
   const hint=$("recordFilterHint");
-  if(hint)hint.textContent=n?`${n} filter value${n===1?"":"s"} selected · counts reflect the other active filters`:"";
+  if(hint)hint.textContent=n?(n+" filter value"+(n===1?"":"s")+" selected · counts reflect the other active filters"):"";
 }
 
 let sharedFilterSyncChannel=null;
@@ -2274,7 +2294,7 @@ function recordFiltersActive(){
     const e=$(id); return e&&[...e.selectedOptions].some(o=>String(o.value||"").trim());
   });
 }
-function updateDashboardFromParcelFilters(){
+function updateDashboardFromParcelFilters(incomingOverride=null){
   const all=typeof getParcelCountRows==="function"?getParcelCountRows():(Array.isArray(current?.valid)?current.valid:[]);
   const filtered=Array.isArray(window.__parcelRecordFiltered)?window.__parcelRecordFiltered:all;
   const active=recordFiltersActive();
@@ -2283,7 +2303,9 @@ function updateDashboardFromParcelFilters(){
   const total=$("total"), badoc=$("badocTotal"), pinili=$("piniliTotal"), mis=$("misTotal");
   const bc=rows.filter(r=>norm(r?._area)==="BADOC").length;
   const pc=rows.filter(r=>norm(r?._area)==="PINILI").length;
-  const incoming=parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]};
+  const incoming=incomingOverride&&typeof incomingOverride==="object"
+    ?incomingOverride
+    :(parcelIncomingEnabled()?getParcelIncomingLinehaul():{total:0,townCounts:{},rows:[]});
   window.__badocParcelIncomingMetricRows=Array.isArray(incoming.rows)?incoming.rows:[];
   const badocIncoming=Object.entries(incoming.townCounts).reduce((n,[town,c])=>n+((towns.badoc||[]).some(x=>norm(x)===town)?c:0),0);
   const piniliIncoming=Object.entries(incoming.townCounts).reduce((n,[town,c])=>n+((towns.pinili||[]).some(x=>norm(x)===town)?c:0),0);
@@ -2353,7 +2375,7 @@ function updateDashboardFromParcelFilters(){
   });
 }
 
-function renderRecords(skipFilterOptionRefresh=false){
+function renderRecords(skipFilterOptionRefresh=false,incomingOverride=null){
   if(!skipFilterOptionRefresh) refreshRecordFilterCounts();
   const allRows=typeof getParcelRecordRows==="function"?getParcelRecordRows():(Array.isArray(current?.valid)?current.valid:[]);
   const q=norm($("recordSearch")?.value||"");
@@ -2366,13 +2388,22 @@ function renderRecords(skipFilterOptionRefresh=false){
   window.__parcelRecordAllCount=allRows.length;
   window.__parcelRecordFiltered=filtered;
   window.__parcelRecordPage=1;
-  $("recordMeta").textContent=`· ${filtered.length.toLocaleString()} matching of ${allRows.length.toLocaleString()} records`;
-  updateDashboardFromParcelFilters();
+  $("recordMeta").textContent=\`· \${filtered.length.toLocaleString()} matching of \${allRows.length.toLocaleString()} records\`;
+  updateDashboardFromParcelFilters(incomingOverride);
   updateRecordExportButton();
-  renderRecordPage();
+  // Defer building the large table DOM while Records is hidden.
+  const recordsPage=document.getElementById("records");
+  if(recordsPage&&!recordsPage.classList.contains("active"))window.__badocRecordTableRenderDirty=true;
+  else renderRecordPage();
 }
 
 function renderRecordPage(){
+  const recordsPage=document.getElementById("records");
+  if(recordsPage&&!recordsPage.classList.contains("active")){
+    window.__badocRecordTableRenderDirty=true;
+    return;
+  }
+  window.__badocRecordTableRenderDirty=false;
   const rows=Array.isArray(window.__parcelRecordFiltered)
     ?window.__parcelRecordFiltered:[];
   const pageSizeOptions=[20,50,100];
@@ -2453,8 +2484,16 @@ function renderRecordPage(){
   });
 }
 function renderMis(){
- let v=current?.mis||[],q=norm($("misSearch").value);v=v.filter(r=>!q||norm(r["Town Name"]).includes(q)||norm(r["SLS Tracking Number"]).includes(q));
- $("misTable").innerHTML=table(v,true)
+ const page=document.getElementById("misrouted");
+ if(page&&!page.classList.contains("active")){
+   window.__badocMisTableRenderDirty=true;
+   return;
+ }
+ let v=current?.mis||[],q=norm($("misSearch").value);
+ v=v.filter(r=>!q||norm(r["Town Name"]).includes(q)||norm(r["SLS Tracking Number"]).includes(q));
+ const target=$("misTable");if(!target)return;
+ target.innerHTML=table(v,true);
+ window.__badocMisTableRenderDirty=false;
 }
 function table(rows,isMis){
  if(!rows.length)return `<div class="empty">No records to show.</div>`;
@@ -4002,7 +4041,9 @@ function showPage(p){
      if(p==="volumeForecastBoard")window.__badocRenderForecastBoard?.();
    }catch(error){console.warn("Menu render failed for "+p+":",error);}
  };
- if(page&&["firstMile","linehaul","dailyRiderPerformance","actualScannedByRiders","volumeForecastBoard"].includes(p)){
+ if(p==="records"&&window.__badocRecordTableRenderDirty)renderRecordPage();
+  if(p==="misrouted"&&window.__badocMisTableRenderDirty)renderMis();
+  if(page&&["firstMile","linehaul","dailyRiderPerformance","actualScannedByRiders","volumeForecastBoard"].includes(p)){
    const schedule=()=>window.setTimeout(renderMenuContent,0);
    if(typeof window.requestAnimationFrame==="function")window.requestAnimationFrame(schedule);
    else schedule();

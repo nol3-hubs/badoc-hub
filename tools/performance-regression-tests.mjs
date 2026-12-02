@@ -30,3 +30,27 @@ test('Dashboard KPI and EOD displays avoid high-frequency redundant polling and 
   assert.match(eod,/__badocEvery\(sync,30000\)/);
   assert.match(eod,/if\(e&&e\.textContent!==next\)e\.textContent=next/);
 });
+
+
+test('Parcel Count avoids duplicate calculations and defers hidden large tables',()=>{
+  const core=read('js/120-app-core.js');
+  const filterCounts=core.match(/function refreshRecordFilterCounts\(\)\{[\s\S]*?\n\}/)?.[0]||'';
+  const renderRecords=core.match(/function renderRecords\([\s\S]*?\n\}/)?.[0]||'';
+  const renderRecordPage=core.match(/function renderRecordPage\(\)\{[\s\S]*?\n\}/)?.[0]||'';
+  const renderMis=core.match(/function renderMis\(\)\{[\s\S]*?\n\}/)?.[0]||'';
+  const dashboardFilters=core.match(/function updateDashboardFromParcelFilters\([\s\S]*?\n\}/)?.[0]||'';
+  const mainRender=core.match(/function render\(\)\{[\s\S]*?\n\}/)?.[0]||'';
+  const showPage=core.match(/function showPage\(p\)\{[\s\S]*?\n\}/)?.[0]||'';
+  assert.match(filterCounts,/for\(const r of rows\)/);
+  assert.doesNotMatch(filterCounts,/recordMatches\(rows,q,filters/);
+  assert.match(dashboardFilters,/incomingOverride/);
+  assert.match(renderRecords,/updateDashboardFromParcelFilters\(incomingOverride\)/);
+  assert.match(mainRender,/renderRecords\(false,incoming\)/);
+  assert.doesNotMatch(mainRender,/renderTownGrid\("badocGrid"/);
+  assert.doesNotMatch(mainRender,/renderTownGrid\("piniliGrid"/);
+  assert.match(renderRecords,/recordsPage&&!recordsPage\.classList\.contains\("active"\)/);
+  assert.match(renderRecordPage,/recordsPage&&!recordsPage\.classList\.contains\("active"\)/);
+  assert.match(renderMis,/page&&!page\.classList\.contains\("active"\)/);
+  assert.match(showPage,/p==="records"&&window\.__badocRecordTableRenderDirty/);
+  assert.match(showPage,/p==="misrouted"&&window\.__badocMisTableRenderDirty/);
+});
