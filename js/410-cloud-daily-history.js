@@ -370,6 +370,21 @@
       indexError=ix.error;await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
     }
     if(indexError)throw new Error("Daily History snapshot file saved, but its index could not be verified: "+String(indexError.message||indexError));
+    // Verify the exact date row as well as the snapshot blob. A successful
+    // upload alone is not enough: without this index row Refresh cannot find
+    // the saved day on other devices.
+    const indexCheck=await client().from(INDEX_TABLE).select("*").eq("id",snapshot.date).maybeSingle();
+    if(indexCheck.error)throw new Error("Daily History snapshot file saved, but index read-back failed: "+String(indexCheck.error.message||indexCheck.error));
+    const savedIndex=indexCheck.data;
+    const expectedIndex=indexRow(snapshot);
+    if(!savedIndex||clean(savedIndex.id)!==snapshot.date||clean(savedIndex.date)!==snapshot.date){
+      throw new Error("Daily History snapshot file saved, but the "+snapshot.date+" index row is missing after upload.");
+    }
+    ["totalVolume","delivered","onHold","successRate","deliveryPerformance","cfr1Total","cfr1Scanned"].forEach(key=>{
+      if(Number(savedIndex[key]||0)!==Number(expectedIndex[key]||0)){
+        throw new Error("Daily History index verification mismatch for "+snapshot.date+" ("+key+").");
+      }
+    });
     const verified=await loadSnapshot(snapshot.date);
     if(!verified||verified.date!==snapshot.date||!verified.metrics)throw new Error("Daily History read-back verification failed for "+snapshot.date);
     if(markFinal){try{localStorage.setItem("badoc_daily_history_last_saved_v210",snapshot.date)}catch(e){}}
@@ -377,11 +392,16 @@
   }
   async function listSnapshots(){
     let dates=[];
-    try{dates=(await listIndex()).map(r=>r.date)}catch(e){console.warn("Daily History index:",e)}
+    const errors=[];
+    try{dates=(await listIndex()).map(r=>r.date)}catch(e){errors.push("index: "+String(e&&e.message||e));}
     try{
       const r=await storage().list(PREFIX,{limit:1000});
-      (r.data||[]).map(x=>clean(x.name)).filter(x=>/^\d{4}-\d{2}-\d{2}\.json$/.test(x)).forEach(x=>dates.push(x.slice(0,-5)));
-    }catch(e){}
+      if(r&&r.error)throw new Error(r.error.message||"Cloud snapshot list failed");
+      (r.data||[]).map(x=>clean(x.name)).filter(x=>x.endsWith(".json")&&isDate(x.slice(0,-5))).forEach(x=>dates.push(x.slice(0,-5)));
+    }catch(e){errors.push("snapshot files: "+String(e&&e.message||e));}
+    window.__badocDailyHistoryListWarning=errors.join(" | ");
+    if(errors.length===2)throw new Error("Could not load saved EOD dates. "+errors.join("; "));
+    if(errors.length)console.warn("Daily History partial list:",errors.join("; "));
     return [...new Set(dates.filter(isDate))].sort().reverse();
   }
   async function loadSnapshot(date){
@@ -636,13 +656,8 @@
     if(badge){const live=date===todayDate();badge.textContent=live?"LIVE":"SAVED";badge.className="dh2-badge "+(live?"is-live":"is-saved")}
   }
   async function refreshDates(){
-    try{
-      const dates=await listSnapshots();
-      window.__badocDailyHistoryDates=[...new Set([todayDate(),...dates])].sort().reverse();
-    }catch(e){
-      console.warn("Daily History cloud list:",e);
-      window.__badocDailyHistoryDates=[todayDate()];
-    }
+    const dates=await listSnapshots();
+    window.__badocDailyHistoryDates=[...new Set([todayDate(),...dates])].sort().reverse();
     setInput(curDate||todayDate());
     return window.__badocDailyHistoryDates;
   }
@@ -713,8 +728,13 @@
       await refreshDates();
       const input=document.getElementById("dailyHistoryDate");
       if(input)input.value=date;
-      renderSnapshot(snapshot);
-      console.log("BADOC Daily History captured in cloud:",date);
+      // Mark this in-memory view as saved only after the blob and index are verified.
+      snapshot.__saved=true;
+      snapCache.set(date,snapshot);
+      curDate=date;
+      lastHtml="";
+      renderSnapshot(snapshot,date);
+      console.log("BADOC Daily History captured and verified in cloud:",date);
       return snapshot;
     }catch(e){
       console.warn("BADOC Daily History capture failed:",e);
@@ -1173,8 +1193,31 @@
     const refreshBtn=document.getElementById("dailyHistoryRefreshBtn");
     refreshBtn&&refreshBtn.addEventListener("click",async()=>{
       if(refreshBtn.disabled)return;
-      const old=refreshBtn.textContent;refreshBtn.disabled=true;refreshBtn.textContent="↻ Refreshing…";
-      try{await window.__badocRefreshDailyHistory()}finally{refreshBtn.disabled=false;refreshBtn.textContent=old}
+      const old=refreshBtn.textContent;
+      refreshBtn.disabled=true;
+      refreshBtn.textContent="↻ Refreshing…";
+      refreshBtn.title="Loading saved EOD dates from shared cloud storage.";
+      try{
+        await window.__badocRefreshDailyHistory();
+        const warning=String(window.__badocDailyHistoryListWarning||"");
+        const savedCount=Math.max(0,(window.__badocDailyHistoryDates||[]).filter(d=>d!==todayDate()).length);
+        refreshBtn.textContent=warning?"⚠ Partial Refresh":"✓ Refreshed";
+        refreshBtn.title=warning
+          ?"Some EOD date sources could not be read: "+warning
+          :"Cloud refresh completed. "+savedCount+" saved past-day snapshot(s) found.";
+        if(warning)await showCaptureDialog({title:"Refresh Partially Completed",subtitle:"Some cloud sources could not be read.",tone:"error",message:warning});
+        setTimeout(()=>{if(refreshBtn.isConnected){refreshBtn.textContent=old;refreshBtn.title="Reload saved days";}},6000);
+      }catch(e){
+        const message=String(e&&e.message||e||"Unknown cloud refresh error");
+        console.error("Daily History refresh failed:",e);
+        refreshBtn.textContent="✕ Refresh Failed";
+        refreshBtn.title=message;
+        showDailyHistoryError(new Error("Refresh failed: "+message));
+        await showCaptureDialog({title:"Refresh Failed",subtitle:"Saved EOD dates could not be loaded.",tone:"error",message});
+        setTimeout(()=>{if(refreshBtn.isConnected){refreshBtn.textContent=old;refreshBtn.title="Reload saved days";}},6000);
+      }finally{
+        refreshBtn.disabled=false;
+      }
     });
     const captureBtn=document.getElementById("dailyHistoryCaptureBtn");
     captureBtn&&captureBtn.addEventListener("click",async()=>{
@@ -1215,10 +1258,10 @@
           line("CFR daily summary cloud file",cfr,v=>"SAVED · "+(v.capturedAt||"timestamp recorded"))
         ].join("\n");
         if(ok(snap)&&ok(cfr)){
-          captureBtn.textContent="✓ EOD Captured";captureBtn.title=detail;
+          captureBtn.textContent="✓ EOD Captured";captureBtn.title="Cloud snapshot, date index, read-back, and CFR summary were verified. "+detail;
           await showCaptureDialog({title:"Capture Confirmed",subtitle:"Both cloud save steps completed.",tone:"success",message:detail});
         }else{
-          captureBtn.textContent=(ok(snap)||ok(cfr))?"⚠ PARTIAL — CHECK DETAILS":"✕ CAPTURE FAILED";captureBtn.title=detail;
+          captureBtn.textContent=(ok(snap)||ok(cfr))?"⚠ PARTIAL — CHECK DETAILS":"✕ CAPTURE FAILED";captureBtn.title="Capture was not fully verified. "+detail;
           await showCaptureDialog({title:"Capture Needs Attention",subtitle:"At least one cloud save step failed.",tone:"error",message:detail+"\n\nCheck cloud connectivity before retrying."});
         }
         snapCache.delete(d);
