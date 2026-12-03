@@ -142,12 +142,18 @@ try {
   console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
   console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
 
-  const previousDate = addDays(startedAt.date, -1);
-  const previousEod = await page.evaluate(async date => ({
-    dailyHistory: !!(await window.__badocLoadDailyHistorySnapshot(date)),
-    cfrSummary: !!(await window.__badocLoadCfrSummary(date))
-  }), previousDate);
-  console.log('Previous-day EOD verification for ' + previousDate + ': ' + JSON.stringify(previousEod));
+  const verificationDate = IS_SCHEDULED ? operationalDate : addDays(startedAt.date, -1);
+  const previousEod = await page.evaluate(async date => {
+    const [history, cfr] = await Promise.all([
+      window.__badocLoadDailyHistorySnapshot(date),
+      window.__badocLoadCfrSummary(date)
+    ]);
+    return {
+      dailyHistory: !!(history && history.date === date && history.metrics),
+      cfrSummary: !!(cfr && cfr.date === date)
+    };
+  }, verificationDate);
+  console.log('EOD verification for ' + verificationDate + ': ' + JSON.stringify(previousEod));
 
   if (!IS_SCHEDULED) {
     console.log('PREFLIGHT ONLY: cloud refresh and previews completed. No snapshot, export, or reset was performed.');
@@ -156,12 +162,24 @@ try {
 
   // A stale marker means current uploads may span multiple operational days.
   // Preserve the uploads and require review instead of saving them under the wrong date.
-  if (markerDate !== operationalDate) {
+  const existingEod = await page.evaluate(async date => {
+    const [history, cfr] = await Promise.all([
+      window.__badocLoadDailyHistorySnapshot(date),
+      window.__badocLoadCfrSummary(date)
+    ]);
+    return !!(history && history.date === date && history.metrics && cfr && cfr.date === date);
+  }, operationalDate);
+  const markerIsStale = markerDate !== operationalDate;
+  if (markerIsStale && !existingEod) {
     throw new Error(
-      'SAFE SKIP: expected the shared reset marker to be ' + operationalDate +
-      ' before capturing ' + operationalDate + ', but found ' + (markerDate || 'no marker') +
-      '. Current shared uploads were preserved; an operator must investigate the missed reset.'
+      'SAFE SKIP: reset marker is ' + (markerDate || 'missing') + ' instead of ' + operationalDate +
+      ', and there is no verified Daily History + CFR snapshot for that date. ' +
+      'Current shared uploads were preserved; do not overwrite or reset until the historical data is reviewed.'
     );
+  }
+  if (markerIsStale && existingEod) {
+    console.log('RECOVERY: date-specific Daily History and CFR snapshots are already verified for ' + operationalDate +
+      '; preserve those snapshots and continue to the guarded reset without recapturing mixed working data.');
   }
 
   if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
@@ -208,22 +226,27 @@ try {
   console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
   if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: final refresh completed outside the midnight reset window.');
 
-  console.log('Saving Daily History for ' + operationalDate + '.');
-  const snapshot = await page.evaluate(async date => {
-    const saved = await window.__badocCaptureDailyHistory('github-cloud-automation', date);
-    const verify = await window.__badocLoadDailyHistorySnapshot(date);
-    if (!verify || verify.date !== date) throw new Error('Daily History verification failed.');
-    return { date: saved.date, verified: true };
-  }, operationalDate);
-  console.log('Daily History verified: ' + JSON.stringify(snapshot));
+  if (!existingEod) {
+    console.log('Saving Daily History for ' + operationalDate + '.');
+    const snapshot = await page.evaluate(async date => {
+      const saved = await window.__badocCaptureDailyHistory('github-cloud-automation', date);
+      const verify = await window.__badocLoadDailyHistorySnapshot(date);
+      if (!verify || verify.date !== date || !verify.metrics) throw new Error('Daily History verification failed.');
+      return { date: saved.date, verified: true };
+    }, operationalDate);
+    console.log('Daily History verified: ' + JSON.stringify(snapshot));
 
-  const cfr = await page.evaluate(async date => {
-    if (typeof window.__badocCaptureCfrSummary !== 'function') throw new Error('CFR summary function is unavailable.');
-    const saved = await window.__badocCaptureCfrSummary(date);
-    if (!saved || saved.date !== date) throw new Error('CFR summary verification failed.');
-    return { date: saved.date, saved: true };
-  }, operationalDate);
-  console.log('CFR summary saved: ' + JSON.stringify(cfr));
+    const cfr = await page.evaluate(async date => {
+      if (typeof window.__badocCaptureCfrSummary !== 'function') throw new Error('CFR summary function is unavailable.');
+      const saved = await window.__badocCaptureCfrSummary(date);
+      const verify = await window.__badocLoadCfrSummary(date);
+      if (!saved || saved.date !== date || !verify || verify.date !== date) throw new Error('CFR summary verification failed.');
+      return { date: saved.date, saved: true };
+    }, operationalDate);
+    console.log('CFR summary saved: ' + JSON.stringify(cfr));
+  } else {
+    console.log('EOD recovery: existing Daily History and CFR snapshots verified for ' + operationalDate + '; not overwriting them with potentially mixed live data.');
+  }
 
   // CFR1 is included in the verified cloud Daily History and CFR summary.
   // The current workflow does not require a separate Google Sheets export.
