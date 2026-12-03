@@ -99,6 +99,7 @@ try {
     const saved = JSON.parse(await result.data.text());
     return String(saved && saved.date || '') || null;
   });
+  console.log('Shared reset marker: ' + (markerDate || 'missing') + '; expected operational date: ' + operationalDate);
 
   if (IS_SCHEDULED && markerDate === resetDate) {
     console.log('Already reset for ' + resetDate + '; leaving data untouched.');
