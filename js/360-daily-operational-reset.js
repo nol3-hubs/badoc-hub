@@ -243,8 +243,8 @@
       // The marker must prove that yesterday was already closed. A missing or
       // older marker means one or more days may be mixed in the uploads; fail
       // closed instead of saving them under the wrong date or deleting them.
-      if(!force&&cloudMarker!==operationalDate){
-        setResetStatus("recovery-required",{reason:"Shared reset marker is "+(cloudMarker||"missing")+"; expected "+operationalDate+". Shared uploads were preserved because the previous operational day could not be verified."});
+      if(!force&&cloudMarker!==operationalDate&&!verifiedExistingEod){
+        setResetStatus("recovery-required",{reason:"Shared reset marker is "+(cloudMarker||"missing")+"; expected "+operationalDate+". No verified Daily History + CFR snapshot exists for "+operationalDate+". Shared uploads were preserved."});
         return;
       }
 
