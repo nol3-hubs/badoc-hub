@@ -219,6 +219,7 @@
 
       await ensureCloudReady();
       const client=cloudClient();
+      const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
       let cloudMarker=await getCloudResetDate(client);
       let verifiedExistingEod=false;
       if(!force&&cloudMarker!==operationalDate&&cloudMarker!==today){
@@ -235,7 +236,6 @@
 
       // Never run a delayed startup reset during the operating day. The normal
       // cloud reset is allowed only from 12:00 AM until before 4:00 AM Manila.
-      const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
       if(!force&&now.getHours()>=4){
         setResetStatus("outside-window",{reason:"Automatic reset is allowed only from 12:00 AM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
         return;
