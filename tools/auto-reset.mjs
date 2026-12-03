@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 const APP_URL = process.env.APP_URL;
 const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
 const SCHEDULE_CRON = process.env.GITHUB_SCHEDULE_CRON || '';
-const PREFLIGHT_ONLY = EVENT !== 'schedule' || SCHEDULE_CRON === '0 14 * * *';
+const PREFLIGHT_ONLY = EVENT !== 'schedule' || SCHEDULE_CRON === '45 14 * * *';
 const IS_SCHEDULED = EVENT === 'schedule' && !PREFLIGHT_ONLY;
 const POLL_MS = Number(process.env.POLL_MS || 5000);
 const WAIT_TIMEOUT_MS = Number(process.env.WAIT_TIMEOUT_MS || 45 * 60 * 1000);
