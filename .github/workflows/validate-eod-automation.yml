@@ -8,6 +8,7 @@ on:
       - 'js/360-daily-operational-reset.js'
       - 'js/410-cloud-daily-history.js'
       - '.github/workflows/auto-reset.yml'
+      - '.github/workflows/validate-eod-automation.yml'
 
 permissions:
   contents: read
