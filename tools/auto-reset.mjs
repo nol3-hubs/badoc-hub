@@ -5,7 +5,9 @@ import { chromium } from 'playwright';
 
 const APP_URL = process.env.APP_URL;
 const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
-const IS_SCHEDULED = EVENT === 'schedule';
+const SCHEDULE_CRON = process.env.GITHUB_SCHEDULE_CRON || '';
+const PREFLIGHT_ONLY = EVENT !== 'schedule' || SCHEDULE_CRON === '0 14 * * *';
+const IS_SCHEDULED = EVENT === 'schedule' && !PREFLIGHT_ONLY;
 const POLL_MS = Number(process.env.POLL_MS || 5000);
 const WAIT_TIMEOUT_MS = Number(process.env.WAIT_TIMEOUT_MS || 45 * 60 * 1000);
 
@@ -32,20 +34,19 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 const startedAt = manilaNow();
 // Manual preflight checks today's data; scheduled recovery after midnight captures yesterday's operations.
-const operationalDate = (!IS_SCHEDULED || startedAt.hour === 23) ? startedAt.date : addDays(startedAt.date, -1);
+const operationalDate = IS_SCHEDULED ? (startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1)) : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
-  // One daily reset only. A scheduled job may start at 11 PM on the
-  // operational date or recover after midnight, but the reset must finish
-  // before 2:00 AM Manila. No later-morning catch-up is permitted.
+  // One daily reset only. The main run starts at 11:30 PM; delayed recovery
+  // runs may continue until 4:00 AM Manila, but never during the operating day.
   return (t.date === operationalDate && t.hour === 23) ||
-    (t.date === resetDate && t.hour < 2);
+    (t.date === resetDate && t.hour < 4);
 }
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
   throw new Error(
     'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
-    'Allowed: 11:00 PM on the operational date through 1:59 AM on the reset date; reset must complete before 2:00 AM Manila. ' +
+    'Allowed: 11:00 PM on the operational date through 3:59 AM on the reset date; reset must complete before 4:00 AM Manila. ' +
     'Nothing was changed; this run must be investigated rather than reported as success.'
   );
 }
@@ -103,17 +104,6 @@ try {
     console.log('Already reset for ' + resetDate + '; leaving data untouched.');
     process.exit(0);
   }
-  // A scheduled capture is valid only when the cloud marker proves the
-  // immediately preceding operational day was closed. If it is missing or
-  // stale, current uploads may contain more than one day; do not relabel them.
-  if (IS_SCHEDULED && markerDate !== operationalDate) {
-    throw new Error(
-      'SAFE SKIP: expected the shared reset marker to be ' + operationalDate +
-      ' before capturing ' + operationalDate + ', but found ' + (markerDate || 'no marker') +
-      '. Current shared uploads were preserved; an operator must investigate the missed reset.'
-    );
-  }
-
   // An empty but successfully loaded Parcel Count dataset is valid. Wait for
   // the import state itself, not for at least one parcel row; otherwise a
   // legitimate empty day prevents the guarded reset forever.
@@ -151,9 +141,26 @@ try {
   console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
   console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
 
+  const previousDate = addDays(startedAt.date, -1);
+  const previousEod = await page.evaluate(async date => ({
+    dailyHistory: !!(await window.__badocLoadDailyHistorySnapshot(date)),
+    cfrSummary: !!(await window.__badocLoadCfrSummary(date))
+  }), previousDate);
+  console.log('Previous-day EOD verification for ' + previousDate + ': ' + JSON.stringify(previousEod));
+
   if (!IS_SCHEDULED) {
-    console.log('MANUAL PREFLIGHT ONLY: shared-cloud data and Daily History preview are available. No snapshot, export, or reset was performed.');
+    console.log('PREFLIGHT ONLY: cloud refresh and previews completed. No snapshot, export, or reset was performed.');
     process.exit(0);
+  }
+
+  // A stale marker means current uploads may span multiple operational days.
+  // Preserve the uploads and require review instead of saving them under the wrong date.
+  if (markerDate !== operationalDate) {
+    throw new Error(
+      'SAFE SKIP: expected the shared reset marker to be ' + operationalDate +
+      ' before capturing ' + operationalDate + ', but found ' + (markerDate || 'no marker') +
+      '. Current shared uploads were preserved; an operator must investigate the missed reset.'
+    );
   }
 
   if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
@@ -229,11 +236,11 @@ try {
   if (manilaNow().date !== resetDate) throw new Error('SAFE STOP: current Manila date does not match the expected reset date ' + resetDate + '.');
 
   const beforeReset = manilaNow();
-  if (beforeReset.date !== resetDate || beforeReset.hour >= 2) {
-    throw new Error('SAFE STOP: reset cannot start because the 2:00 AM Manila completion deadline has passed.');
+  if (beforeReset.date !== resetDate || beforeReset.hour >= 4) {
+    throw new Error('SAFE STOP: reset cannot start because the 4:00 AM Manila completion deadline has passed.');
   }
-  const secondsUntilTwoAM = (2 - beforeReset.hour) * 3600 - beforeReset.minute * 60 - beforeReset.second;
-  const resetDeadlineMs = Math.max(1000, secondsUntilTwoAM * 1000);
+  const secondsUntilFourAM = (4 - beforeReset.hour) * 3600 - beforeReset.minute * 60 - beforeReset.second;
+  const resetDeadlineMs = Math.max(1000, secondsUntilFourAM * 1000);
   await page.evaluate(() => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
     if (typeof window.__badocRunDailyReset !== 'function') throw new Error('Guarded reset entry point is unavailable.');
@@ -245,7 +252,7 @@ try {
       const status = JSON.parse(localStorage.getItem('badoc_reset_status') || 'null');
       return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
     } catch (_) { return false; }
-  }, resetDeadlineMs, 'daily reset completion before 2:00 AM Manila', resetDate);
+  }, resetDeadlineMs, 'daily reset completion before 4:00 AM Manila', resetDate);
   console.log('Daily History, CFR summary, and guarded 12:00 AM reset completed for ' + resetDate + '.');
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
