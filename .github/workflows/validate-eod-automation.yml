@@ -1,0 +1,27 @@
+name: Validate Badoc Hub EOD automation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/auto-reset.mjs'
+      - 'js/360-daily-operational-reset.js'
+      - 'js/410-cloud-daily-history.js'
+      - '.github/workflows/auto-reset.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check EOD automation syntax
+        run: |
+          node --check tools/auto-reset.mjs
+          node --check js/360-daily-operational-reset.js
+          node --check js/410-cloud-daily-history.js
