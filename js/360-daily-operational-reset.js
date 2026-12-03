@@ -66,6 +66,20 @@
     if(verified!==today)throw Error("Shared daily reset marker verification failed");
   }
 
+  async function hasVerifiedEod(date){
+    try{
+      if(typeof window.__badocLoadDailyHistorySnapshot!=="function"||typeof window.__badocLoadCfrSummary!=="function")return false;
+      const [history,cfr]=await Promise.all([
+        window.__badocLoadDailyHistorySnapshot(date),
+        window.__badocLoadCfrSummary(date)
+      ]);
+      return !!(history&&history.date===date&&history.metrics&&cfr&&cfr.date===date);
+    }catch(e){
+      console.warn("Existing EOD verification failed for "+date+":",e);
+      return false;
+    }
+  }
+
   // First Mile Pickup exports are separate from the main parcel database.
   function clearLocalPickupData(){
     const keys=[
@@ -206,6 +220,14 @@
       await ensureCloudReady();
       const client=cloudClient();
       let cloudMarker=await getCloudResetDate(client);
+      let verifiedExistingEod=false;
+      if(!force&&cloudMarker!==operationalDate&&cloudMarker!==today){
+        verifiedExistingEod=await hasVerifiedEod(operationalDate);
+        if(!verifiedExistingEod){
+          setResetStatus("recovery-required",{reason:"Shared reset marker is "+(cloudMarker||"missing")+"; expected "+operationalDate+". No verified Daily History + CFR snapshot exists for "+operationalDate+". Shared uploads were preserved."});
+          return;
+        }
+      }
       if(!force&&cloudMarker===today){
         await finishLocalDeviceReset(today,now);
         return;
@@ -257,23 +279,30 @@
         return;
       }
       if(!force&&cloudMarker!==operationalDate){
-        setResetStatus("recovery-required",{reason:"Shared reset marker changed or is not the expected previous operational date "+operationalDate+". Shared uploads were preserved."});
-        return;
+        verifiedExistingEod=await hasVerifiedEod(operationalDate);
+        if(!verifiedExistingEod){
+          setResetStatus("recovery-required",{reason:"Shared reset marker changed or is not the expected previous operational date "+operationalDate+", and no verified Daily History + CFR snapshot exists. Shared uploads were preserved."});
+          return;
+        }
       }
 
       assertLease();
       setResetStatus("running");
-      if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
-      const beforeCapture=__badocTime.manilaDate();
-      if(!force&&(dayKey(beforeCapture)!==today||beforeCapture.getHours()>=4)){
-        setResetStatus("outside-window",{reason:"The reset window closed before capture began. Shared uploads were preserved."});
-        return;
+      if(!verifiedExistingEod){
+        if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
+        const beforeCapture=__badocTime.manilaDate();
+        if(!force&&(dayKey(beforeCapture)!==today||beforeCapture.getHours()>=4)){
+          setResetStatus("outside-window",{reason:"The reset window closed before capture began. Shared uploads were preserved."});
+          return;
+        }
+        try{await window.__badocCaptureDailyHistory("pre-reset",operationalDate)}
+        catch(e){throw Error("Daily History pre-reset capture failed: "+String(e?.message||e))}
+        if(typeof window.__badocCaptureCfrSummary!=="function")throw Error("CFR summary capture is unavailable; reset was stopped before clearing data");
+        try{await window.__badocCaptureCfrSummary(operationalDate)}
+        catch(e){throw Error("CFR summary pre-reset capture failed: "+String(e?.message||e))}
+      }else{
+        console.warn("Daily reset recovery: existing Daily History and CFR snapshots verified for",operationalDate,"; preserving them and continuing guarded reset.");
       }
-      try{await window.__badocCaptureDailyHistory("pre-reset",operationalDate)}
-      catch(e){throw Error("Daily History pre-reset capture failed: "+String(e?.message||e))}
-      if(typeof window.__badocCaptureCfrSummary!=="function")throw Error("CFR summary capture is unavailable; reset was stopped before clearing data");
-      try{await window.__badocCaptureCfrSummary(operationalDate)}
-      catch(e){throw Error("CFR summary pre-reset capture failed: "+String(e?.message||e))}
       assertLease();
 
       // Final safety check immediately before the first destructive cloud action.
