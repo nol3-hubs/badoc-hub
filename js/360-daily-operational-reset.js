@@ -212,10 +212,10 @@
       }
 
       // Never run a delayed startup reset during the operating day. The normal
-      // cloud reset is allowed only from 12:00 AM until before 2:00 AM Manila.
+      // cloud reset is allowed only from 12:00 AM until before 4:00 AM Manila.
       const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
-      if(!force&&now.getHours()>=2){
-        setResetStatus("outside-window",{reason:"Automatic reset is allowed only from 12:00 AM to before 2:00 AM Asia/Manila. Shared uploads were preserved."});
+      if(!force&&now.getHours()>=4){
+        setResetStatus("outside-window",{reason:"Automatic reset is allowed only from 12:00 AM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
         return;
       }
       // The marker must prove that yesterday was already closed. A missing or
@@ -252,8 +252,8 @@
         return;
       }
       const lockNow=__badocTime.manilaDate();
-      if(!force&&(dayKey(lockNow)!==today||lockNow.getHours()>=2)){
-        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 12:00 AM–2:00 AM Manila window. Shared uploads were preserved."});
+      if(!force&&(dayKey(lockNow)!==today||lockNow.getHours()>=4)){
+        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 12:00 AM–4:00 AM Manila window. Shared uploads were preserved."});
         return;
       }
       if(!force&&cloudMarker!==operationalDate){
@@ -265,7 +265,7 @@
       setResetStatus("running");
       if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
       const beforeCapture=__badocTime.manilaDate();
-      if(!force&&(dayKey(beforeCapture)!==today||beforeCapture.getHours()>=2)){
+      if(!force&&(dayKey(beforeCapture)!==today||beforeCapture.getHours()>=4)){
         setResetStatus("outside-window",{reason:"The reset window closed before capture began. Shared uploads were preserved."});
         return;
       }
@@ -279,8 +279,8 @@
       // Final safety check immediately before the first destructive cloud action.
       // If capture or cloud locking crossed the deadline, keep all current uploads.
       const beforeClearNow=__badocTime.manilaDate();
-      if(!force&&(dayKey(beforeClearNow)!==today||beforeClearNow.getHours()>=2)){
-        setResetStatus("outside-window",{reason:"Daily History was captured, but the 2:00 AM Manila reset deadline passed before cloud clearing. Shared uploads were preserved."});
+      if(!force&&(dayKey(beforeClearNow)!==today||beforeClearNow.getHours()>=4)){
+        setResetStatus("outside-window",{reason:"Daily History was captured, but the 4:00 AM Manila reset deadline passed before cloud clearing. Shared uploads were preserved."});
         return;
       }
       // Clear authoritative shared uploads and linehaul first.
