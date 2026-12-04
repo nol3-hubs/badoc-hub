@@ -6,8 +6,20 @@ import { chromium } from 'playwright';
 const APP_URL = process.env.APP_URL;
 const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
 const SCHEDULE_CRON = process.env.GITHUB_SCHEDULE_CRON || '';
-const PREFLIGHT_ONLY = EVENT !== 'schedule' || SCHEDULE_CRON === '45 14 * * *';
-const IS_SCHEDULED = EVENT === 'schedule' && !PREFLIGHT_ONLY;
+// Modes: scheduled cron runs, or workflow_dispatch with MODE =
+//   preflight     (default) refresh + preview only; never saves or resets
+//   eod-reset     the normal save + reset, same window rules as a scheduled run
+//                 (lets an external, punctual timer replace GitHub's late cron)
+//   recover-reset manual recovery after a missed night: ignores the 4 AM window,
+//                 needs CONFIRM=RESET, keeps any existing EOD snapshot, then resets
+const MODE = String(process.env.MODE || '').trim();
+const CONFIRM = String(process.env.CONFIRM || '').trim();
+const PREFLIGHT_CRON = '52 14 * * *';
+const IS_RECOVER = EVENT !== 'schedule' && MODE === 'recover-reset';
+const PREFLIGHT_ONLY = EVENT === 'schedule'
+  ? SCHEDULE_CRON === PREFLIGHT_CRON
+  : (MODE !== 'eod-reset' && !IS_RECOVER);
+const IS_SCHEDULED = !PREFLIGHT_ONLY && !IS_RECOVER; // scheduled cron OR dispatch eod-reset
 const POLL_MS = Number(process.env.POLL_MS || 5000);
 const WAIT_TIMEOUT_MS = Number(process.env.WAIT_TIMEOUT_MS || 45 * 60 * 1000);
 
@@ -34,7 +46,7 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 const startedAt = manilaNow();
 // Manual preflight checks today's data; scheduled recovery after midnight captures yesterday's operations.
-const operationalDate = IS_SCHEDULED ? (startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1)) : startedAt.date;
+const operationalDate = (IS_SCHEDULED || IS_RECOVER) ? (startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1)) : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
   // One daily reset only. The main run starts at 11:30 PM; delayed recovery
@@ -42,12 +54,19 @@ function inResetWindow(t) {
   return (t.date === operationalDate && t.hour === 23) ||
     (t.date === resetDate && t.hour < 4);
 }
+if (IS_RECOVER && CONFIRM !== 'RESET') {
+  throw new Error('recover-reset needs the confirm input set to RESET. Run mode=preflight first and check the numbers.');
+}
+// recover-reset ignores the reset window, so the in-window helper must always allow it.
+const windowOk = t => IS_RECOVER || inResetWindow(t);
+console.log('Mode: ' + (IS_RECOVER ? 'recover-reset' : IS_SCHEDULED ? (EVENT === 'schedule' ? 'scheduled eod-reset' : 'manual eod-reset') : 'preflight'));
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 if (IS_SCHEDULED && !inResetWindow(startedAt)) {
   throw new Error(
     'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
     'Allowed: 11:00 PM on the operational date through 3:59 AM on the reset date; reset must complete before 4:00 AM Manila. ' +
-    'Nothing was changed; this run must be investigated rather than reported as success.'
+    'Nothing was changed; this run must be investigated rather than reported as success. ' +
+    'To recover a missed night, run this workflow manually with mode=recover-reset and confirm=RESET.'
   );
 }
 
@@ -101,7 +120,7 @@ try {
   });
   console.log('Shared reset marker: ' + (markerDate || 'missing') + '; expected operational date: ' + operationalDate);
 
-  if (IS_SCHEDULED && markerDate === resetDate) {
+  if ((IS_SCHEDULED || IS_RECOVER) && markerDate === resetDate) {
     console.log('Already reset for ' + resetDate + '; leaving data untouched.');
     process.exit(0);
   }
@@ -142,7 +161,7 @@ try {
   console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
   console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
 
-  const verificationDate = IS_SCHEDULED ? operationalDate : addDays(startedAt.date, -1);
+  const verificationDate = (IS_SCHEDULED || IS_RECOVER) ? operationalDate : addDays(startedAt.date, -1);
   const previousEod = await page.evaluate(async date => {
     const [history, cfr] = await Promise.all([
       window.__badocLoadDailyHistorySnapshot(date),
@@ -155,26 +174,37 @@ try {
   }, verificationDate);
   console.log('EOD verification for ' + verificationDate + ': ' + JSON.stringify(previousEod));
 
-  if (!IS_SCHEDULED) {
+  if (!IS_SCHEDULED && !IS_RECOVER) {
     console.log('PREFLIGHT ONLY: cloud refresh and previews completed. No snapshot, export, or reset was performed.');
     process.exit(0);
   }
 
   // A stale marker means current uploads may span multiple operational days.
   // Preserve the uploads and require review instead of saving them under the wrong date.
-  const existingEod = await page.evaluate(async date => {
+  // final = written by a reset attempt; provisional = in-app autosave / manual Capture Now.
+  const eodState = await page.evaluate(async date => {
+    if (typeof window.__badocEodStatus === 'function') return await window.__badocEodStatus(date);
     const [history, cfr] = await Promise.all([
       window.__badocLoadDailyHistorySnapshot(date),
       window.__badocLoadCfrSummary(date)
     ]);
-    return !!(history && history.date === date && history.metrics && cfr && cfr.date === date);
+    const exists = !!(history && history.date === date && history.metrics && cfr && cfr.date === date);
+    return { exists, final: exists }; // older deployed site: treat any snapshot as final, as before
   }, operationalDate);
+  const existingEod = !!eodState.exists;
+  const existingFinal = !!eodState.final;
+  console.log('EOD state for ' + operationalDate + ': ' + JSON.stringify(eodState));
   const markerIsStale = markerDate !== operationalDate;
-  if (markerIsStale && !existingEod) {
+  // Normal run: capture a fresh FINAL snapshot unless one already exists (retry after a partial
+  // failure) or the marker is stale (live data may mix days). Recovery: keep any existing
+  // snapshot, and only capture from live data when none exists.
+  const shouldCapture = IS_RECOVER ? !existingEod : (!markerIsStale && !existingFinal);
+  if (markerIsStale && !existingEod && !IS_RECOVER) {
     throw new Error(
       'SAFE SKIP: reset marker is ' + (markerDate || 'missing') + ' instead of ' + operationalDate +
       ', and there is no verified Daily History + CFR snapshot for that date. ' +
-      'Current shared uploads were preserved; do not overwrite or reset until the historical data is reviewed.'
+      'Current shared uploads were preserved; do not overwrite or reset until the historical data is reviewed. ' +
+      'If you have checked the numbers, run this workflow manually with mode=recover-reset and confirm=RESET.'
     );
   }
   if (markerIsStale && existingEod) {
@@ -182,7 +212,7 @@ try {
       '; preserve those snapshots and continue to the guarded reset without recapturing mixed working data.');
   }
 
-  if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
 
   // Refresh and capture close to midnight. When a scheduled run starts before
   // midnight, wait until 11:58 PM; if GitHub starts it just after midnight,
@@ -192,11 +222,11 @@ try {
   while (true) {
     const t = manilaNow();
     if (t.date !== operationalDate || (t.hour === 23 && t.minute >= 58)) break;
-    if (!inResetWindow(t)) throw new Error('SAFE STOP: outside the midnight refresh window.');
+    if (!windowOk(t)) throw new Error('SAFE STOP: outside the midnight refresh window.');
     if (Date.now() - waitStarted > WAIT_TIMEOUT_MS) throw new Error('Timed out before final refresh. Reset was not released.');
     await sleep(POLL_MS);
   }
-  if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: missed the midnight refresh window.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: missed the midnight refresh window.');
 
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(60000);
@@ -224,16 +254,16 @@ try {
   }));
   console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
   console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
-  if (!inResetWindow(manilaNow())) throw new Error('SAFE STOP: final refresh completed outside the midnight reset window.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final refresh completed outside the midnight reset window.');
 
-  if (!existingEod) {
+  if (shouldCapture) {
     console.log('Saving Daily History for ' + operationalDate + '.');
-    const snapshot = await page.evaluate(async date => {
-      const saved = await window.__badocCaptureDailyHistory('github-cloud-automation', date);
+    const snapshot = await page.evaluate(async ({ date, reason }) => {
+      const saved = await window.__badocCaptureDailyHistory(reason, date);
       const verify = await window.__badocLoadDailyHistorySnapshot(date);
       if (!verify || verify.date !== date || !verify.metrics) throw new Error('Daily History verification failed.');
       return { date: saved.date, verified: true };
-    }, operationalDate);
+    }, { date: operationalDate, reason: IS_RECOVER ? 'pre-reset-recovery' : 'github-cloud-automation' });
     console.log('Daily History verified: ' + JSON.stringify(snapshot));
 
     const cfr = await page.evaluate(async date => {
@@ -245,7 +275,7 @@ try {
     }, operationalDate);
     console.log('CFR summary saved: ' + JSON.stringify(cfr));
   } else {
-    console.log('EOD recovery: existing Daily History and CFR snapshots verified for ' + operationalDate + '; not overwriting them with potentially mixed live data.');
+    console.log('EOD kept: existing Daily History and CFR snapshots for ' + operationalDate + ' (' + JSON.stringify(eodState) + ') are not overwritten with live data that may be mixed or already partly cleared.');
   }
 
   // CFR1 is included in the verified cloud Daily History and CFR summary.
@@ -260,16 +290,17 @@ try {
   if (manilaNow().date !== resetDate) throw new Error('SAFE STOP: current Manila date does not match the expected reset date ' + resetDate + '.');
 
   const beforeReset = manilaNow();
-  if (beforeReset.date !== resetDate || beforeReset.hour >= 4) {
+  if (beforeReset.date !== resetDate || (!IS_RECOVER && beforeReset.hour >= 4)) {
     throw new Error('SAFE STOP: reset cannot start because the 4:00 AM Manila completion deadline has passed.');
   }
   const secondsUntilFourAM = (4 - beforeReset.hour) * 3600 - beforeReset.minute * 60 - beforeReset.second;
-  const resetDeadlineMs = Math.max(1000, secondsUntilFourAM * 1000);
-  await page.evaluate(() => {
+  const resetDeadlineMs = IS_RECOVER ? 20 * 60 * 1000 : Math.max(1000, secondsUntilFourAM * 1000);
+  await page.evaluate(forced => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
-    if (typeof window.__badocRunDailyReset !== 'function') throw new Error('Guarded reset entry point is unavailable.');
-    window.__badocRunDailyReset();
-  });
+    const entry = forced ? window.__badocRunDailyResetForced : window.__badocRunDailyReset;
+    if (typeof entry !== 'function') throw new Error('Guarded reset entry point is unavailable.');
+    entry();
+  }, IS_RECOVER);
 
   await waitForPageCondition(date => {
     try {
