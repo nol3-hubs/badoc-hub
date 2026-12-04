@@ -80,6 +80,19 @@
     }
   }
 
+  // A FINAL snapshot (written by a reset attempt) must never be overwritten by live data that
+  // may already be partly cleared. Provisional autosave/manual snapshots do not count.
+  async function hasFinalEod(date){
+    try{
+      if(typeof window.__badocEodStatus!=="function")return false;
+      const status=await window.__badocEodStatus(date);
+      return !!(status&&status.final);
+    }catch(e){
+      console.warn("Final EOD verification failed for "+date+":",e);
+      return false;
+    }
+  }
+
   // First Mile Pickup exports are separate from the main parcel database.
   function clearLocalPickupData(){
     const keys=[
@@ -222,6 +235,11 @@
       const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
       let cloudMarker=await getCloudResetDate(client);
       let verifiedExistingEod=false;
+      // Forced recovery keeps any existing snapshot (including a provisional autosave) rather
+      // than re-capturing live uploads that may now mix two days. A normal run keeps only a
+      // FINAL snapshot (retry after a partial failure); a provisional one is replaced below.
+      if(force)verifiedExistingEod=await hasVerifiedEod(operationalDate);
+      else if(cloudMarker===operationalDate)verifiedExistingEod=await hasFinalEod(operationalDate);
       if(!force&&cloudMarker!==operationalDate&&cloudMarker!==today){
         verifiedExistingEod=await hasVerifiedEod(operationalDate);
         if(!verifiedExistingEod){
@@ -375,6 +393,9 @@
   }
 
   window.__badocRunDailyReset=function(){return resetAtMidnight(false)};
+  // Manual recovery only (GitHub "recover-reset" mode): skips the marker/4 AM gates, keeps the
+  // lock, snapshot and marker verification. Never called by the timer.
+  window.__badocRunDailyResetForced=function(){return resetAtMidnight(true)};
   function tick(){
     if(window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true)return;
     resetAtMidnight(false);

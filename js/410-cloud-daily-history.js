@@ -928,9 +928,10 @@
     }
     return JSON.parse(await r.data.text());
   };
-  window.__badocCaptureCfrSummary=async function(date=dayKey()){
+  window.__badocCaptureCfrSummary=async function(date=dayKey(),reason="final"){
     const summary=buildCfrDailySummary(date);
     if(!summary||!isDate(summary.date))throw new Error("CFR summary has an invalid operational date.");
+    summary.captureReason=reason;
     const blob=new Blob([JSON.stringify(summary)],{type:"application/json"});
     const r=await storage().upload(CFR_PREFIX+summary.date+".json",blob,{contentType:"application/json",upsert:true});
     if(r.error)throw new Error(r.error.message||"CFR summary cloud save failed");
@@ -939,6 +940,69 @@
     console.log("BADOC CFR Daily Summary saved:",summary.date);
     return summary;
   };
+
+  // ───────── EOD finality + provisional autosave ─────────
+  // Before this block the EOD snapshot was written ONLY by the 12 AM reset or by
+  // Capture Now. If the reset ran late or not at all, no EOD was saved.
+  // Now: an "autosave" snapshot is refreshed every ~10 minutes while the day's data
+  // is live. It is PROVISIONAL: the reset still writes a fresh FINAL snapshot over it,
+  // but if the reset is missed, the provisional one is the EOD record (and it lets the
+  // guarded reset recover instead of deadlocking on "no verified snapshot").
+  const FINAL_HISTORY_REASONS=new Set(["pre-reset","pre-reset-recovery","github-cloud-automation"]);
+  const PROVISIONAL_CFR_REASONS=new Set(["autosave","manual"]);
+  window.__badocEodStatus=async function(date){
+    const [h,c]=await Promise.all([loadSnapshot(date),window.__badocLoadCfrSummary(date)]);
+    const hasHistory=!!(h&&h.date===date&&h.metrics),hasCfr=!!(c&&c.date===date);
+    const historyFinal=hasHistory&&FINAL_HISTORY_REASONS.has(clean(h.captureReason));
+    const cfrFinal=hasCfr&&!PROVISIONAL_CFR_REASONS.has(clean(c.captureReason));
+    return {date,exists:hasHistory&&hasCfr,final:historyFinal&&cfrFinal,
+      historyReason:hasHistory?clean(h.captureReason):"",cfrReason:hasCfr?clean(c.captureReason):""};
+  };
+  const AUTOSAVE_EVERY_MS=10*60*1000,AUTOSAVE_LOCK_TTL_MS=9*60*1000;
+  async function readSharedResetMarkerDate(){
+    const r=await storage().download("current/.badoc-daily-reset.json");
+    if(r.error)return "";
+    try{return String(JSON.parse(await r.data.text())?.date||"")}catch(e){return ""}
+  }
+  function autosaveOwner(){
+    try{return window.__badocDeviceId||(window.__badocDeviceId="d"+Math.random().toString(36).slice(2,10))}catch(e){return "d0"}
+  }
+  async function autosaveEod(){
+    if(window.__badocEodAutosaveBusy||window.__badocCaptureInFlight)return false;
+    // The GitHub automation page controls its own capture timing.
+    if(window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true)return false;
+    window.__badocEodAutosaveBusy=true;
+    try{
+      if(!window.BadocCloud||typeof window.BadocCloud.claim!=="function")return false;
+      if(typeof current==="undefined"||!current||!Array.isArray(current.valid)||!current.valid.length)return false;
+      let st=null;try{st=JSON.parse(localStorage.getItem("badoc_reset_status")||"null")}catch(e){}
+      if(st&&st.state==="running"&&Date.now()-Number(st.at||0)<20*60*1000)return false;
+      const date=dayKey();
+      // Only save while the shared data provably belongs to TODAY (the 12 AM reset
+      // already ran for today). A stale marker means uploads may still hold the
+      // previous day; saving them under today's date would corrupt Daily History.
+      if(await readSharedResetMarkerDate()!==date){
+        window.__badocEodAutosaveLast={at:Date.now(),ok:false,skipped:"reset marker is not "+date};
+        return false;
+      }
+      if(!(await window.BadocCloud.claim("eod-autosave-"+date,autosaveOwner(),AUTOSAVE_LOCK_TTL_MS)))return false;
+      const existing=await loadSnapshot(date);
+      if(existing&&FINAL_HISTORY_REASONS.has(clean(existing.captureReason)))return false;
+      const snapshot=buildSnapshot(date,true);
+      snapshot.captureReason="autosave";
+      await saveSnapshot(snapshot,false);
+      await window.__badocCaptureCfrSummary(date,"autosave");
+      window.__badocEodAutosaveLast={date,at:Date.now(),ok:true};
+      return true;
+    }catch(e){
+      window.__badocEodAutosaveLast={at:Date.now(),ok:false,error:String(e&&e.message||e)};
+      console.warn("EOD autosave failed:",e);
+      return false;
+    }finally{window.__badocEodAutosaveBusy=false}
+  }
+  window.__badocAutosaveEod=autosaveEod;
+  setTimeout(autosaveEod,90*1000);
+  __badocEvery(autosaveEod,AUTOSAVE_EVERY_MS);
 
   
     function closeBadocDetailPopup(){
@@ -1248,7 +1312,7 @@
         captureBtn.textContent="Saving EOD snapshot + CFR summary…";
         const outcomes=await Promise.allSettled([
           window.__badocCaptureDailyHistory("manual",d),
-          window.__badocCaptureCfrSummary(d)
+          window.__badocCaptureCfrSummary(d,"manual")
         ]);
         const [snap,cfr]=outcomes,ok=o=>o.status==="fulfilled";
         const line=(label,o,f)=>label+": "+(ok(o)?(f?f(o.value):"SAVED"):"FAILED — "+String(o.reason&&o.reason.message||o.reason||"Unknown error"));
