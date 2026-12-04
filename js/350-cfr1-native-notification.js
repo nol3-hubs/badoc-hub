@@ -53,7 +53,7 @@
     if(!b){
       b=document.createElement("div"); b.id="cfr1AlertBanner"; b.setAttribute("role","alert");
       b.innerHTML='<div class="cfr1b-text"></div><div class="cfr1b-actions"><button type="button" id="cfr1bEnable">Turn on alerts</button><button type="button" id="cfr1bClose" aria-label="Dismiss">✕</button></div>';
-      document.body.appendChild(b);
+      (document.getElementById("homeDashboard")||document.body).appendChild(b);
       b.querySelector("#cfr1bClose").addEventListener("click",()=>b.remove());
       b.querySelector("#cfr1bEnable").addEventListener("click",async()=>{
         try{
@@ -62,6 +62,10 @@
         }catch(e){}
       });
     }
+    // Keep the in-page CFR1 banner inside Dashboard. The app hides inactive
+    // .page sections, so it cannot appear on Dispatch or other pages.
+    const dashboardHost=document.getElementById("homeDashboard");
+    if(dashboardHost && b.parentElement!==dashboardHost) dashboardHost.appendChild(b);
     b.__text=text;
     const t=b.querySelector(".cfr1b-text"); t.textContent=""; const st=document.createElement("strong"); st.textContent="CFR1 ALERT"; t.appendChild(st); t.appendChild(document.createTextNode(text));
     b.querySelector("#cfr1bEnable").hidden=!(typeof Notification!=="undefined"&&Notification.permission==="default");
