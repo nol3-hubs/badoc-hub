@@ -2,17 +2,37 @@ name: Badoc Hub cloud save + 12 AM reset (Manila)
 
 on:
   schedule:
-    - cron: '45 14 * * *'  # 10:45 PM Manila — cloud refresh + preflight only
-    - cron: '30 15 * * *'  # 11:30 PM Manila — primary EOD save/reset run
-    - cron: '0 16 * * *'   # 12:00 AM Manila — recovery attempt
-    - cron: '30 16 * * *'  # 12:30 AM Manila — recovery attempt
-    - cron: '0 17 * * *'   # 1:00 AM Manila — recovery attempt
-    - cron: '30 17 * * *'  # 1:30 AM Manila — recovery attempt
-    - cron: '0 18 * * *'   # 2:00 AM Manila — delayed-run recovery
-    - cron: '30 18 * * *'  # 2:30 AM Manila — delayed-run recovery
-    - cron: '0 19 * * *'   # 3:00 AM Manila — final recovery window
-    - cron: '30 19 * * *'  # 3:30 AM Manila — last scheduled recovery attempt
-  workflow_dispatch:       # Manual runs are preflight-only; they never save or reset.
+    # GitHub's scheduler is best-effort and is slowest at :00 and :30, so every slot uses an
+    # off-peak minute. A run started before 11:58 PM waits and does the real save + reset;
+    # later runs see the shared reset marker and exit immediately ("Already reset").
+    - cron: '52 14 * * *'  # 10:52 PM Manila — cloud refresh + preflight only
+    - cron: '17 15 * * *'  # 11:17 PM Manila — primary EOD save/reset run (needs <= ~41 min wait)
+    - cron: '37 15 * * *'  # 11:37 PM Manila — backup primary
+    - cron: '53 15 * * *'  # 11:53 PM Manila — last-chance primary
+    - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
+    - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
+    - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
+    - cron: '23 17 * * *'  # 1:23 AM Manila — recovery
+    - cron: '53 17 * * *'  # 1:53 AM Manila — recovery
+    - cron: '23 18 * * *'  # 2:23 AM Manila — delayed-run recovery
+    - cron: '53 18 * * *'  # 2:53 AM Manila — delayed-run recovery
+    - cron: '23 19 * * *'  # 3:23 AM Manila — final recovery window
+    - cron: '47 19 * * *'  # 3:47 AM Manila — last scheduled recovery attempt
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preflight = check only (default). eod-reset = normal save + reset (use from an external timer). recover-reset = fix a missed night, any time of day.'
+        type: choice
+        default: preflight
+        options:
+          - preflight
+          - eod-reset
+          - recover-reset
+      confirm:
+        description: 'Type RESET to allow recover-reset. Ignored by other modes.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -24,7 +44,7 @@ concurrency:
 jobs:
   cloud-save-reset:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,8 +66,10 @@ jobs:
           APP_URL: https://nol3-hubs.github.io/badoc-hub/
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_SCHEDULE_CRON: ${{ github.event.schedule }}
+          MODE: ${{ github.event.inputs.mode }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
       - name: Explain preflight-only manual runs
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'preflight'
         run: |
           {
             echo "## Manual preflight only"
