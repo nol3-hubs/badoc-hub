@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v236";;;;;;;
+  const SNAPSHOT_VERSION="v237";;;;;;;
   let historyClient=null;
 
   function cfg(){
@@ -84,7 +84,7 @@
     });
     return out;
   }
-  function buildSnapshot(date,refreshOperational=false){
+  function buildSnapshot(date,refreshOperational=false,readiness=null){
     // Refresh Dashboard's live operational metrics first. Data must use the
     // same SPX TN deduplication, date, status and exception rules as Dashboard.
     try{
@@ -275,6 +275,7 @@
       date,
       capturedAt:phTimestamp(),
       captureReason:"pre-reset",
+      eodReadiness:readiness?JSON.parse(JSON.stringify(readiness)):null,
       source:{
         topTotals:"Dashboard menu → Dispatched (opDispatched)",
         successRate:"Dashboard menu → Success Rate (opSuccessRate)",
@@ -702,9 +703,105 @@
     }
   });
 
+  // EOD is allowed only when every required source has completed a verified
+  // load. Zero rows are valid when the source file itself was found and parsed.
+  async function checkEodReadiness(date=dayKey()){
+    const sources={},missing=[];
+    const add=(key,label,ready,detail,extra={})=>{
+      sources[key]={label,ready:ready===true,detail:String(detail||""),...extra};
+      if(ready!==true)missing.push(label+": "+String(detail||"not ready"));
+    };
+    const shared=window.__badocEodSharedCloudSources||{};
+    const parcel=shared.parcelCount||{};
+    const currentReady=typeof current!=="undefined"&&!!current&&
+      Array.isArray(current.valid)&&Array.isArray(current.mis)&&Array.isArray(current.rows)&&
+      typeof getParcelCountRows==="function";
+    const parcelReady=currentReady&&parcel.checked===true&&parcel.loaded===true&&parcel.found===true&&parcel.pending!==true;
+    add("parcelCount","Parcel Count",parcelReady,
+      parcelReady?(Number(parcel.rowCount||0).toLocaleString()+" source row(s) loaded"):(parcel.pending?"cloud upload is still pending":!parcel.found?"shared Parcel Count file is missing":"cloud file or parsed dataset has not finished loading"),
+      {rowCount:Number(parcel.rowCount||0),validCount:Array.isArray(current?.valid)?current.valid.length:0});
+
+    const assigned=shared.assignedToday||{};
+    const assignedReady=assigned.checked===true&&assigned.loaded===true&&assigned.found===true&&assigned.pending!==true&&
+      Array.isArray(window.__badocActualScannedAssignedLedgerRows)&&Array.isArray(window.__badocOnholdExportRows);
+    add("assignedToday","Assigned Today rider ledger",assignedReady,
+      assignedReady?(Number(assigned.ledgerCount||0).toLocaleString()+" rider-attributed parcel(s) loaded"):(assigned.pending?"shared Assigned Today write is pending":!assigned.found?"shared Assigned Today export is missing":"Assigned Today cloud record or rider ledger is not verified"),
+      {rowCount:Number(assigned.rowCount||0),ledgerCount:Number(assigned.ledgerCount||0)});
+
+    const rosterReady=window.__badocRidersDataCloudLoaded===true&&window.__badocRidersDataCloudFound===true;
+    add("ridersData","Riders Data roster",rosterReady,
+      rosterReady?(Number(window.__badocRidersDataCloudCount||0).toLocaleString()+" roster row(s) loaded"):"shared Riders Data file has not been found and verified",
+      {rowCount:Number(window.__badocRidersDataCloudCount||0)});
+
+    const history=window.__badocActualScannedOnholdHistoryReadiness||{};
+    const historyReady=history.checked===true&&history.loaded===true&&history.cloudLoaded===true&&history.historyFieldPresent===true;
+    add("onHoldHistory","Actual Scanned OnHold history",historyReady,
+      historyReady?(Number(history.count||0).toLocaleString()+" history event(s) loaded"):(history.error||"shared OnHold history is missing, incomplete, or still loading"),
+      {count:Number(history.count||0)});
+
+    let actualScanData=null,actualScanError="";
+    try{
+      if(typeof window.__badocGetActualScannedByRidersData!=="function")throw Error("Actual Scanned data builder is not loaded");
+      actualScanData=window.__badocGetActualScannedByRidersData();
+      if(!actualScanData||!Array.isArray(actualScanData.records))throw Error("Actual Scanned data builder returned an invalid record set");
+    }catch(error){actualScanError=String(error?.message||error)}
+    const actualScanReady=!!actualScanData&&Array.isArray(actualScanData.records);
+    add("actualScanned","Actual Scanned by Riders data",actualScanReady,
+      actualScanReady?(actualScanData.records.length.toLocaleString()+" record(s) built"):(actualScanError||"Actual Scanned data is unavailable"),
+      {recordCount:actualScanReady?actualScanData.records.length:0});
+
+    let cfrCloudReady=false,cfrCloudError="";
+    try{
+      const cfrCloud=window.__badocCfr1CloudSync;
+      if(!cfrCloud||typeof cfrCloud.ensureLoaded!=="function")throw Error("CFR1 shared-cloud loader is unavailable");
+      cfrCloudReady=(await cfrCloud.ensureLoaded(15000))===true;
+      if(!cfrCloudReady)cfrCloudError="CFR1 shared ledger could not be verified from cloud";
+    }catch(error){cfrCloudError=String(error?.message||error)}
+    if(cfrCloudReady&&typeof window.updateOperationProgress==="function"){
+      try{window.updateOperationProgress()}catch(error){cfrCloudReady=false;cfrCloudError=String(error?.message||error)}
+    }
+    const cfr=window.__badocCfr1Details;
+    const cfrDebug=window.__badocCfr1Debug;
+    const cfrShape=!!cfr&&Array.isArray(cfr.scanned)&&Array.isArray(cfr.unscanned)&&
+      Number(cfr.scannedCount)===cfr.scanned.length&&
+      Number(cfr.totalCount)===cfr.scanned.length+cfr.unscanned.length;
+    const cfrDateReady=!!cfrDebug&&String(cfrDebug.date||"")===String(date);
+    const cfrReady=cfrCloudReady&&cfrShape&&cfrDateReady;
+    add("cfr1","CFR1 ledger and details",cfrReady,
+      cfrReady?(Number(cfr.totalCount||0).toLocaleString()+" parcel(s) · scanned "+cfr.scanned.length+" · unscanned "+cfr.unscanned.length):
+        (cfrCloudError||(!cfrShape?"CFR1 scanned/unscanned details are missing or inconsistent":"CFR1 operational date does not match "+date)),
+      {totalCount:Number(cfr?.totalCount||0),scannedCount:Array.isArray(cfr?.scanned)?cfr.scanned.length:0,
+       unscannedCount:Array.isArray(cfr?.unscanned)?cfr.unscanned.length:0});
+
+    let linehaulRequired=false;
+    try{linehaulRequired=typeof parcelIncomingEnabled==="function"&&parcelIncomingEnabled()}catch(_){}
+    if(linehaulRequired){
+      const linehaul=shared.linehaul||{};
+      const linehaulReady=linehaul.checked===true&&linehaul.loaded===true&&linehaul.found===true&&linehaul.pending!==true&&
+        typeof linehaulTasks!=="undefined"&&Array.isArray(linehaulTasks);
+      add("linehaul","Linehaul Task data",linehaulReady,
+        linehaulReady?(Number(linehaul.rowCount||0).toLocaleString()+" task(s) loaded"):(linehaul.pending?"Linehaul cloud upload is still pending":!linehaul.found?"shared Linehaul file is missing":"Linehaul data has not finished loading"),
+        {required:true,rowCount:Number(linehaul.rowCount||0)});
+    }else{
+      sources.linehaul={label:"Linehaul Task data",ready:true,required:false,detail:"not required while incoming linehaul is disabled"};
+    }
+
+    return {version:1,date,checkedAt:phTimestamp(),complete:missing.length===0,sources,missing};
+  }
+  window.__badocCheckEodReadiness=checkEodReadiness;
+  async function requireEodReadiness(date){
+    const readiness=await checkEodReadiness(date);
+    window.__badocLastEodReadiness=readiness;
+    if(!readiness.complete){
+      throw new Error("EOD save blocked. Required data sources are not ready; no EOD file should be saved and no operational reset may run.\\n"+readiness.missing.map(item=>"• "+item).join("\\n"));
+    }
+    return readiness;
+  }
+
   // v40: preflight preview for manual Capture Now. Existing date records are updated in place (upsert), not stacked.
   window.__badocPreviewDailyCapture=async function(date=dayKey()){
-    const snapshot=buildSnapshot(date,true);
+    const readiness=await requireEodReadiness(date);
+    const snapshot=buildSnapshot(date,true,readiness);
     const existing=await loadSnapshot(date);
     const m=snapshot.metrics||{};
     return {
@@ -716,13 +813,15 @@
       onHold:Number(m.onHold)||0,
       cfr1Total:Number(m.cfr1Total)||0,
       cfr1Scanned:Number(m.cfr1Scanned)||0,
-      cfr1Unscanned:Number(m.cfr1Unscanned)||0
+      cfr1Unscanned:Number(m.cfr1Unscanned)||0,
+      eodReadiness:readiness
     };
   };
 
   window.__badocCaptureDailyHistory=async function(reason="pre-reset",date=dayKey()){
     try{
-      const snapshot=buildSnapshot(date,reason!=="manual");
+      const readiness=await requireEodReadiness(date);
+      const snapshot=buildSnapshot(date,reason!=="manual",readiness);
       snapshot.captureReason=reason;
       await saveSnapshot(snapshot,reason==="pre-reset");
       await refreshDates();
@@ -929,9 +1028,11 @@
     return JSON.parse(await r.data.text());
   };
   window.__badocCaptureCfrSummary=async function(date=dayKey(),reason="final"){
+    const readiness=await requireEodReadiness(date);
     const summary=buildCfrDailySummary(date);
     if(!summary||!isDate(summary.date))throw new Error("CFR summary has an invalid operational date.");
     summary.captureReason=reason;
+    summary.eodReadiness=readiness;
     const blob=new Blob([JSON.stringify(summary)],{type:"application/json"});
     const r=await storage().upload(CFR_PREFIX+summary.date+".json",blob,{contentType:"application/json",upsert:true});
     if(r.error)throw new Error(r.error.message||"CFR summary cloud save failed");
@@ -953,9 +1054,12 @@
   window.__badocEodStatus=async function(date){
     const [h,c]=await Promise.all([loadSnapshot(date),window.__badocLoadCfrSummary(date)]);
     const hasHistory=!!(h&&h.date===date&&h.metrics),hasCfr=!!(c&&c.date===date);
-    const historyFinal=hasHistory&&FINAL_HISTORY_REASONS.has(clean(h.captureReason));
-    const cfrFinal=hasCfr&&!PROVISIONAL_CFR_REASONS.has(clean(c.captureReason));
-    return {date,exists:hasHistory&&hasCfr,final:historyFinal&&cfrFinal,
+    const readinessVerified=hasHistory&&hasCfr&&h.eodReadiness?.complete===true&&c.eodReadiness?.complete===true&&
+      h.eodReadiness?.date===date&&c.eodReadiness?.date===date;
+    const historyFinal=readinessVerified&&FINAL_HISTORY_REASONS.has(clean(h.captureReason));
+    const cfrFinal=readinessVerified&&!PROVISIONAL_CFR_REASONS.has(clean(c.captureReason));
+    return {date,exists:readinessVerified,final:historyFinal&&cfrFinal,readinessVerified,
+      readiness:h?.eodReadiness||null,
       historyReason:hasHistory?clean(h.captureReason):"",cfrReason:hasCfr?clean(c.captureReason):""};
   };
   const AUTOSAVE_EVERY_MS=10*60*1000,AUTOSAVE_LOCK_TTL_MS=9*60*1000;
@@ -974,7 +1078,7 @@
     window.__badocEodAutosaveBusy=true;
     try{
       if(!window.BadocCloud||typeof window.BadocCloud.claim!=="function")return false;
-      if(typeof current==="undefined"||!current||!Array.isArray(current.valid)||!current.valid.length)return false;
+      if(typeof current==="undefined"||!current||!Array.isArray(current.valid)||!Array.isArray(current.mis)||!Array.isArray(current.rows))return false;
       let st=null;try{st=JSON.parse(localStorage.getItem("badoc_reset_status")||"null")}catch(e){}
       if(st&&st.state==="running"&&Date.now()-Number(st.at||0)<20*60*1000)return false;
       const date=dayKey();
@@ -988,7 +1092,8 @@
       if(!(await window.BadocCloud.claim("eod-autosave-"+date,autosaveOwner(),AUTOSAVE_LOCK_TTL_MS)))return false;
       const existing=await loadSnapshot(date);
       if(existing&&FINAL_HISTORY_REASONS.has(clean(existing.captureReason)))return false;
-      const snapshot=buildSnapshot(date,true);
+      const readiness=await requireEodReadiness(date);
+      const snapshot=buildSnapshot(date,true,readiness);
       snapshot.captureReason="autosave";
       await saveSnapshot(snapshot,false);
       await window.__badocCaptureCfrSummary(date,"autosave");
