@@ -9,6 +9,16 @@
   const bucket="exported-files";
   const TABLE="badoc_shared_state";
   const P={upload:"current/uploaded.csv",linehaul:"current/linehaul.csv",linehaulArrivalFlags:"current/linehaul-arrival-flags.json",volumeSnapshot:"current/daily-volume-snapshot.json",onholdExports:"current/onhold-today-exports.json",settings:"current/town-settings.json",riders:"current/riders-data.json",layout:"current/town-layout.json",riderSelections:"current/rider-selections.json",notes:"current/town-group-notes.json"};
+  // Explicit source-state contract for EOD. A successfully loaded empty file is
+  // distinct from a missing file, an in-flight upload, or a failed cloud read.
+  const eodCloudSources=window.__badocEodSharedCloudSources={
+    parcelCount:{checked:false,loaded:false,found:false,pending:false},
+    linehaul:{checked:false,loaded:false,found:false,pending:false},
+    assignedToday:{checked:false,loaded:false,found:false,pending:false}
+  };
+  function setEodCloudSource(name,patch){
+    eodCloudSources[name]={...(eodCloudSources[name]||{}),...(patch||{}),checkedAt:Date.now()};
+  }
   let client=null,channel=null,pollTimer=null,started=false;
   // Serialize cloud pulls. Every caller receives a promise for its own pull,
   // instead of returning early when another device event is already syncing.
@@ -312,6 +322,7 @@
   }
 
   async function clearLocalUpload(){
+    setEodCloudSource("parcelCount",{checked:true,loaded:true,found:false,pending:false,rowCount:0});
     if(typeof batches!=="undefined")batches=[];
     if(typeof current!=="undefined")current=null;
     uploadLocalDirty=false;uploadPendingVersion=0;
@@ -321,6 +332,7 @@
     if(typeof render==="function")render();
   }
   async function clearLocalLinehaul(){
+    setEodCloudSource("linehaul",{checked:true,loaded:true,found:false,pending:false,rowCount:0});
     if(typeof linehaulTasks!=="undefined")linehaulTasks=[];
     linehaulLocalDirty=false;linehaulPendingVersion=0;
     try{localStorage.removeItem("badoc_linehaul_dirty_v1");localStorage.removeItem("badoc_linehaul_pending_version_v1")}catch{}
@@ -340,8 +352,8 @@
 
   async function applyUpload(){
     const b=await get(P.upload);
-    if(!b)return;
-    if(typeof parseCSV!=="function"||typeof classify!=="function"||typeof saveBatches!=="function")return;
+    if(!b)throw Error("Shared Parcel Count state exists, but its cloud file is missing.");
+    if(typeof parseCSV!=="function"||typeof classify!=="function"||typeof saveBatches!=="function")throw Error("Parcel Count parser is not ready.");
     const raw=await b.text();let rows=[],savedAt=0;
     try{const parsed=JSON.parse(raw);if(parsed?.schemaVersion===1&&Array.isArray(parsed.rows)){rows=parsed.rows;savedAt=Number(parsed.savedAt||0)}else rows=parseCSV(raw)}catch(_){rows=parseCSV(raw)}
     if(window.__badocSyncAllInProgress)return;
@@ -351,13 +363,14 @@
     const batch={name:"cloud-processed-parcels",time:fallbackTime,rows,valid:z.valid,mis:z.mis,duplicates:0};
     batches=[batch,...(Array.isArray(batches)?batches:[]).filter(x=>x&&x.name!=="cloud-uploaded.csv"&&x.name!=="cloud-processed-parcels")];
     current=batch;await saveBatches();
+    setEodCloudSource("parcelCount",{checked:true,loaded:true,found:true,pending:false,rowCount:rows.length,validCount:z.valid.length,misroutedCount:z.mis.length});
     if(typeof render==="function")render();
     if(!raw.trim().startsWith("{"))await uploadShared("upload",new Blob([JSON.stringify({schemaVersion:1,recordType:"parcel-records",rows,recordCount:rows.length,savedAt:fallbackTime})],{type:"application/json"}));
   }
   async function applyLinehaul(){
     const b=await get(P.linehaul);
-    if(!b)return;
-    if(typeof parseLinehaulCSV!=="function")return;
+    if(!b)throw Error("Shared Linehaul state exists, but its cloud file is missing.");
+    if(typeof parseLinehaulCSV!=="function")throw Error("Linehaul parser is not ready.");
     let sharedArrivalFlags={};
     try{
       const flagsBlob=await get(P.linehaulArrivalFlags);
@@ -369,7 +382,15 @@
     const previousTasks=new Map((Array.isArray(linehaulTasks)?linehaulTasks:[]).map(x=>[x.blank?"__BLANK_LINEHAUL__":String(x.id||"").trim(),x]));
     const imported=parseLinehaulCSV(await b.text());
     if(window.__badocSyncAllInProgress)return;
-    if(!imported.length)return;
+    if(!imported.length){
+      linehaulTasks=[];
+      if(typeof saveLinehaul==="function")saveLinehaul();
+      setEodCloudSource("linehaul",{checked:true,loaded:true,found:true,pending:false,rowCount:0});
+      if(typeof renderLinehaul==="function")renderLinehaul();
+      if(typeof renderLinehaulKpis==="function")renderLinehaulKpis();
+      if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
+      return;
+    }
     const parcelRowsForShared=Array.isArray(current?.rows)?current.rows:[];
     const parcelOrderIndexForShared=typeof buildLinehaulParcelOrderIndex==="function"
       ?buildLinehaulParcelOrderIndex(parcelRowsForShared):null;
@@ -391,6 +412,7 @@
     // Clear first: the shared newer file replaces the older task list on this device.
     linehaulTasks=[...new Map(imported.map(x=>[x.blank?"__BLANK_LINEHAUL__":x.id,x])).values()];
     if(typeof saveLinehaul==="function")saveLinehaul();
+    setEodCloudSource("linehaul",{checked:true,loaded:true,found:true,pending:false,rowCount:linehaulTasks.length});
     if(typeof renderLinehaul==="function")renderLinehaul();
     if(typeof renderLinehaulKpis==="function")renderLinehaulKpis();
     if(typeof render==="function")render();
@@ -570,6 +592,7 @@
   }
   async function applyOnholdExports(sharedState){
     const version=Number(sharedState?.onhold_version||0);
+    setEodCloudSource("assignedToday",{checked:true,loaded:false,found:sharedState?.onhold_exists===true,pending:false,version});
     if(sharedState?.onhold_exists!==true){
       // A missing legacy field is not a remote delete. Only clear when a newer
       // explicit cloud state says the shared Assigned Today snapshot was removed.
@@ -580,6 +603,7 @@
         try{if(typeof render==="function")render()}catch(e){}
         try{if(typeof renderRecords==="function")renderRecords()}catch(e){}
       }
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:false,pending:false,version,rowCount:0,ledgerCount:0,historyFieldPresent:false});
       return 0;
     }
     await window.__badocOnholdExportsReady;
@@ -592,6 +616,7 @@
     const rows=badocSaveOnholdExportRows(record.rows);
     window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
     const cloudHistory=mergeOnholdHistoryLedger([],record.onholdHistory);
+    setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:rows.length,ledgerCount:window.__badocActualScannedAssignedLedgerRows.length,historyFieldPresent:Array.isArray(record.onholdHistory),historyCount:cloudHistory.length});
     window.__badocActualScannedOnholdHistoryCloudRows=cloudHistory;
     window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
       window.__badocActualScannedOnholdHistoryRows,cloudHistory
@@ -687,10 +712,10 @@
           if(warm.length>1)await Promise.all(warm.map(path=>get(path).catch(()=>null)));
         }catch(_){}
         if(!window.__badocSyncAllInProgress&&!pendingCloudWrites.has("upload")&&!uploadLocalDirty){
-          if(!s.upload_exists)await clearLocalUpload();else if(Number(s.upload_version||0)>seen.upload)await applyUpload();
+          if(!s.upload_exists)await clearLocalUpload();else if(Number(s.upload_version||0)>seen.upload||eodCloudSources.parcelCount.loaded!==true)await applyUpload();
         }
         if(!window.__badocSyncAllInProgress&&!pendingCloudWrites.has("linehaul")&&!linehaulLocalDirty){
-          if(!s.linehaul_exists)await clearLocalLinehaul();else if(Number(s.linehaul_version||0)>seen.linehaul)await applyLinehaul();
+          if(!s.linehaul_exists)await clearLocalLinehaul();else if(Number(s.linehaul_version||0)>seen.linehaul||eodCloudSources.linehaul.loaded!==true)await applyLinehaul();
         }
         if(Number(s.upload_version||0)>seen.volumeSnapshot){
           await applyVolumeSnapshot();
@@ -711,6 +736,7 @@
               const migrated=await window.__badocCloudSaveOnholdToday(localRows,{migratedFromLocalCache:true});
               seen.onholdExports=Number(migrated?.version||cloudOnholdVersion);
             }else{
+              setEodCloudSource("assignedToday",{checked:true,loaded:true,found:false,pending:false,version:cloudOnholdVersion,rowCount:0,ledgerCount:0,historyFieldPresent:false});
               seen.onholdExports=cloudOnholdVersion;
             }
           }
@@ -758,7 +784,7 @@
     const blob=await get(P.onholdExports);
     if(!blob){
       window.__badocActualScannedOnholdHistoryCloudRows=[];
-      return {available:false,rows:[],count:0,checkedAt:Date.now()};
+      return {available:false,historyFieldPresent:false,rows:[],count:0,checkedAt:Date.now()};
     }
     const record=JSON.parse(await blob.text());
     if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports")
@@ -767,7 +793,7 @@
     window.__badocActualScannedOnholdHistoryCloudRows=rows;
     const merged=mergeOnholdHistoryLedger(window.__badocActualScannedOnholdHistoryRows,rows);
     window.__badocActualScannedOnholdHistoryRows=merged;
-    return {available:true,rows,count:rows.length,mergedCount:merged.length,savedAt:Number(record.onholdHistorySavedAt||0),checkedAt:Date.now()};
+    return {available:true,historyFieldPresent:Array.isArray(record.onholdHistory),rows,count:rows.length,mergedCount:merged.length,savedAt:Number(record.onholdHistorySavedAt||0),checkedAt:Date.now()};
   };
 
   // Publish the Planning Board Assigned Today export and its compact rider/TN
@@ -822,6 +848,7 @@
       seen.onholdExports=version;
       window.__badocOnholdExportRows=rows;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:rows.length,ledgerCount:assignedRiderLedger.length,historyFieldPresent:true,historyCount:onholdHistory.length});
       window.__badocActualScannedOnholdHistoryCloudRows=onholdHistory;
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,onholdHistory
@@ -891,6 +918,7 @@
       if(stateError)throw stateError;
       seen.onholdExports=version;
       window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],verifiedHistory);
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,historyFieldPresent:true,historyCount:verifiedHistory.length});
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
       );
@@ -934,6 +962,7 @@
       if(stateError)throw stateError;
       seen.onholdExports=version;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:Array.isArray(record.rows)?record.rows.length:0,ledgerCount:assignedRiderLedger.length,historyFieldPresent:Array.isArray(record.onholdHistory),historyCount:Array.isArray(record.onholdHistory)?record.onholdHistory.length:0});
       await announce("onholdExports","ledger");
       try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:assignedRiderLedger.length,source:"cloud-migration"}}))}catch{}
       return {ledgerCount:assignedRiderLedger.length,version};
@@ -978,6 +1007,7 @@
       await announce("onholdExports","clear-rows");
       await badocClearOnholdExportRows();
       window.__badocActualScannedAssignedLedgerRows=preservedLedger;
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:0,ledgerCount:preservedLedger.length,historyFieldPresent:true,historyCount:payload.onholdHistoryCount});
       window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],payload.onholdHistory);
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
@@ -1127,6 +1157,7 @@
     // and authoritative state update are being committed.
     if(kind==="upload"){
       pendingCloudWrites.add("upload");
+      setEodCloudSource("parcelCount",{loaded:false,pending:true});
       uploadLocalDirty=true;
       uploadPendingVersion=version;
       try{
@@ -1135,6 +1166,7 @@
       }catch{}
     }else if(kind==="linehaul"){
       pendingCloudWrites.add("linehaul");
+      setEodCloudSource("linehaul",{loaded:false,pending:true});
       linehaulLocalDirty=true;
       linehaulPendingVersion=version;
       try{
@@ -1195,6 +1227,7 @@
     }
     if(stateErr)throw stateErr;
     if(kind==="upload"){
+      setEodCloudSource("parcelCount",{checked:true,loaded:true,found:true,pending:false,rowCount:Array.isArray(current?.rows)?current.rows.length:0});
       uploadLocalDirty=false;
       uploadPendingVersion=0;
       try{
@@ -1202,6 +1235,7 @@
         localStorage.removeItem("badoc_upload_pending_version_v1");
       }catch{}
     }else if(kind==="linehaul"){
+      setEodCloudSource("linehaul",{checked:true,loaded:true,found:true,pending:false,rowCount:Array.isArray(linehaulTasks)?linehaulTasks.length:0});
       linehaulLocalDirty=false;
       linehaulPendingVersion=0;
       try{
@@ -1215,6 +1249,7 @@
     }catch(err){
       // Never clear locally uploaded data because cloud sync failed.
       if(kind==="upload"){
+        setEodCloudSource("parcelCount",{checked:true,loaded:false,found:false,pending:true,error:String(err?.message||err)});
         uploadLocalDirty=true;
         uploadPendingVersion=version;
         try{
@@ -1223,6 +1258,7 @@
         }catch{}
         status("Parcel Count sync error — data kept");
       }else if(kind==="linehaul"){
+        setEodCloudSource("linehaul",{checked:true,loaded:false,found:false,pending:true,error:String(err?.message||err)});
         linehaulLocalDirty=true;
         try{
           localStorage.setItem("badoc_linehaul_dirty_v1","1");
