@@ -103,3 +103,21 @@ test('Assigned Today is the single SPX export source for all assigned delivery s
   assert.match(sync,/const assignedTodayPromise=runStep\(2,states,last\)/);
   assert.match(html,/0 \/ 5 complete/);
 });
+
+
+test('Forward Order POST exports use the authenticated SPX page fetch layer',()=>{
+  const background=read('extension/background.js');
+  const manifest=JSON.parse(read('extension/manifest.json'));
+  const helper=background.match(/async function fetchSpxRequestFromAuthenticatedPage\([\s\S]*?\n\}/)?.[0]||'';
+  const assigned=background.match(/async function runAssignedTodayExportSource\([\s\S]*?\n\}/)?.[0]||'';
+  const delivery=background.match(/async function submitParcelDeliveryExport\([\s\S]*?\n\}/)?.[0]||'';
+
+  assert.equal(manifest.version,'1.7.4');
+  assert.match(helper,/chrome\.scripting\.executeScript/);
+  assert.match(helper,/world: "MAIN"/);
+  assert.match(helper,/window\.fetch\(path/);
+  assert.match(helper,/credentials: "include"/);
+  assert.match(assigned,/fetchSpxRequestFromAuthenticatedPage\(SPX_ORIGIN \+ endpoint/);
+  assert.match(delivery,/fetchSpxRequestFromAuthenticatedPage\(/);
+  assert.doesNotMatch(assigned,/extensionFetchText\(SPX_ORIGIN \+ endpoint/);
+});
