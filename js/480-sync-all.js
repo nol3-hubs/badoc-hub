@@ -12,7 +12,6 @@
   function operationStepId(title){
     const value=String(title||"").toLowerCase();
     if(/linehaul/.test(value))return "linehaul";
-    if(/delivery|delivering|delivered|onhold/.test(value))return "delivery";
     if(/first mile|pickup/.test(value))return "firstMile";
     if(/assigned/.test(value))return "assignedToday";
     if(/received|transport|parcel count/.test(value))return "inbound";
@@ -150,7 +149,6 @@
     }},
     {id:"inbound",label:"Received / Transported / Transporting",run:spxButtonStep("syncParcelInboundFromSPX","parcelInboundSpxSyncStatus")},
     {id:"assignedToday",label:"Assigned Today",run:assignedTodayStep()},
-    {id:"delivery",label:"Delivering / Delivered / OnHold",run:spxButtonStep("syncParcelDeliveryAllFromSPX","parcelDeliverySpxSyncStatus")},
     {id:"linehaul",label:"Incoming linehaul",run:spxButtonStep("syncLinehaulFromSPX","linehaulSpxSyncStatus")},
     {id:"firstMile",label:"Pickup",run:firstMileButtonStep()}
   ];
@@ -259,40 +257,26 @@
         for(let index=0;index<STEPS.length;index++)states[index]=skip("Stopped before this step");
         renderSteps(states);
       }else{
-        // Shared cloud pull, inbound, Assigned Today and Pickup can begin
-        // together. The extension does not allow Assigned Today and the combined
-        // delivery-status export to overlap, so delivery is queued after Assigned
-        // Today finishes. Parcel cloud writes remain buffered and ordered:
-        // inbound first, delivery-status export second.
+        // Shared cloud pull, inbound, Assigned Today and Pickup begin together.
+        // Assigned Today is the Forward + Return export for all assigned parcel
+        // statuses, including Delivering, Delivered and OnHold; do not launch a
+        // second, redundant delivery-status export.
         const sharedCloudPromise=runStep(0,states,last);
         const inboundPromise=runStep(1,states,last);
         const assignedTodayPromise=runStep(2,states,last);
-        const firstMilePromise=runStep(5,states,last);
+        const firstMilePromise=runStep(4,states,last);
 
-        // Incoming Linehaul may join once inbound has completed.
+        // Incoming Linehaul starts as soon as the inbound export completes.
         await inboundPromise;
-        let linehaulPromise;
         if(!cancelled){
           if(last)last.textContent="Received / Transported finished. Starting Incoming Linehaul…";
-          linehaulPromise=runStep(4,states,last);
-        }else{
-          states[4]=skip("Stopped before Incoming Linehaul");
-          renderSteps(states);
-          linehaulPromise=Promise.resolve(states[4]);
-        }
-
-        // Assigned Today holds an exclusive SPX job slot against delivery status.
-        // Wait for its export and cloud save before starting the combined export.
-        await assignedTodayPromise;
-        if(!cancelled){
-          if(last)last.textContent="Assigned Today finished. Starting Delivering / Delivered / OnHold…";
           await runStep(3,states,last);
         }else{
-          states[3]=skip("Stopped before Delivering / Delivered / OnHold");
+          states[3]=skip("Stopped before Incoming Linehaul");
           renderSteps(states);
         }
 
-        await Promise.all([sharedCloudPromise,linehaulPromise,firstMilePromise]);
+        await Promise.all([sharedCloudPromise,assignedTodayPromise,firstMilePromise]);
 
         // Publish the inbound parcel export only after the other syncs are complete.
         if(parcelCloudBufferStarted&&typeof window.__badocFlushSyncAllParcelCloudBuffer==="function"){
@@ -422,7 +406,7 @@
     const button=$("syncAllBtn");if(!button||button.dataset.bound)return;
     button.dataset.bound="1";
     button.addEventListener("click",()=>run());
-    button.title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today, Delivering / Delivered / OnHold, Incoming linehaul, and Pickup.";
+    button.title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today (all delivery statuses), Incoming linehaul, and Pickup.";
     const last=$("syncAllLast");if(last)last.textContent=lastText();
     startSchedule();
   }

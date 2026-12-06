@@ -86,18 +86,20 @@ test('PWA service-worker updates do not force a second dashboard reload',()=>{
 });
 
 
-test('Sync All queues delivery status after the exclusive Assigned Today SPX job',()=>{
+test('Assigned Today is the single SPX export source for all assigned delivery statuses',()=>{
   const sync=read('js/480-sync-all.js');
-  const cloud=read('js/210-shared-cloud-sync.js');
+  const background=read('extension/background.js');
+  const core=read('js/120-app-core.js');
   const html=read('index.html');
-  const health=read('js/340-app-health-runtime.js');
-  const schedule=sync.slice(sync.indexOf('// Shared cloud pull'),sync.indexOf('// Publish the inbound parcel export'));
+  const schedule=sync.slice(sync.indexOf('const STEPS='),sync.indexOf('const ICON='));
 
-  assert.match(sync,/\{id:"delivery",label:"Delivering \/ Delivered \/ OnHold",run:spxButtonStep\("syncParcelDeliveryAllFromSPX","parcelDeliverySpxSyncStatus"\)\}/);
-  assert.match(schedule,/await assignedTodayPromise;[\s\S]*?await runStep\(3,states,last\)/);
-  assert.doesNotMatch(schedule,/const deliveryPromise=runStep\(3,states,last\)/);
-  assert.match(schedule,/const firstMilePromise=runStep\(5,states,last\)/);
-  assert.match(cloud,/source==="spx-inbound"\?0:source==="spx-delivery"\?1:2/);
-  assert.match(html,/0 \/ 6 complete/);
-  assert.match(health,/Last cloud update/);
+  assert.match(schedule,/\{id:"assignedToday",label:"Assigned Today",run:assignedTodayStep\(\)\}/);
+  assert.doesNotMatch(schedule,/id:"delivery"|Delivering \/ Delivered \/ OnHold/);
+  assert.match(background,/const forward = await runAssignedTodayExportSource/);
+  assert.match(background,/const returned = await runAssignedTodayExportSource/);
+  assert.match(background,/collectOnholdRows\(forward\);[\s\S]*?collectOnholdRows\(returned\)/);
+  assert.match(background,/excludedStatuses: \["all exported statuses"\]/);
+  assert.match(core,/window\.__badocCloudSaveOnholdToday\(merged/);
+  assert.match(sync,/const assignedTodayPromise=runStep\(2,states,last\)/);
+  assert.match(html,/0 \/ 5 complete/);
 });
