@@ -554,6 +554,10 @@
       const rows=Array.isArray(result?.rows)?result.rows:[];
       rememberSharedHistoryRows(rows);
       if(rows.length)await mergeSharedHistoryRows(rows);
+      const historyFieldPresent=result?.historyFieldPresent===true;
+      window.__badocActualScannedOnholdHistoryReadiness={checked:true,loaded:!!result?.available&&historyFieldPresent,
+        cloudLoaded:!!result?.available,historyFieldPresent,localLoaded:historyReady,count:historyByKey.size,
+        error:historyFieldPresent?"":(result?.available?"shared OnHold history array is missing":"shared Assigned Today history record is missing")};
       if(result?.available){
         setHistoryCloudStatus("OnHold history: synced from shared cloud · "+
           Number(result.count||0).toLocaleString()+" cloud events · "+
@@ -566,6 +570,8 @@
       if(pending.length)await queueCloudHistorySync(pending);
       return result;
     })().catch(error=>{
+      window.__badocActualScannedOnholdHistoryReadiness={checked:true,loaded:false,cloudLoaded:false,
+        historyFieldPresent:false,localLoaded:historyReady,count:historyByKey.size,error:String(error?.message||error)};
       console.warn("BADOC shared OnHold history refresh failed:",error);
       setHistoryCloudStatus("OnHold history: cloud refresh failed · local history kept","error");
       throw error;
