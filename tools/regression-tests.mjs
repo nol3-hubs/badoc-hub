@@ -203,7 +203,7 @@ test('daily reset verifies EOD capture before clearing operational sources',()=>
 test('GitHub automation no longer waits until midnight to clear the operating day',()=>{
   const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(automation,/Performing the final 11 PM Manila cloud refresh and EOD capture/);
-  assert.match(automation,/clear and verify both cloud snapshots/i);
+  assert.match(automation,/Clear only after both cloud snapshots have been saved and read back/i);
   assert.doesNotMatch(automation,/Waiting until 12:00 AM Manila/);
 });
 
