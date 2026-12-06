@@ -19,11 +19,6 @@
   function setEodCloudSource(name,patch){
     eodCloudSources[name]={...(eodCloudSources[name]||{}),...(patch||{}),checkedAt:Date.now()};
   }
-  function setEodHistoryReadiness(present,count,error=""){
-    const previous=window.__badocActualScannedOnholdHistoryReadiness||{};
-    window.__badocActualScannedOnholdHistoryReadiness={...previous,checked:true,loaded:present===true,
-      cloudLoaded:true,historyFieldPresent:present===true,count:Number(count||0),error:String(error||"")};
-  }
   let client=null,channel=null,pollTimer=null,started=false;
   // Serialize cloud pulls. Every caller receives a promise for its own pull,
   // instead of returning early when another device event is already syncing.
@@ -609,7 +604,6 @@
         try{if(typeof renderRecords==="function")renderRecords()}catch(e){}
       }
       setEodCloudSource("assignedToday",{checked:true,loaded:true,found:false,pending:false,version,rowCount:0,ledgerCount:0,historyFieldPresent:false});
-      setEodHistoryReadiness(false,0,"shared Assigned Today export is missing");
       return 0;
     }
     await window.__badocOnholdExportsReady;
@@ -623,7 +617,6 @@
     window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
     const cloudHistory=mergeOnholdHistoryLedger([],record.onholdHistory);
     setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:rows.length,ledgerCount:window.__badocActualScannedAssignedLedgerRows.length,historyFieldPresent:Array.isArray(record.onholdHistory),historyCount:cloudHistory.length});
-    setEodHistoryReadiness(Array.isArray(record.onholdHistory),cloudHistory.length,Array.isArray(record.onholdHistory)?"":"shared OnHold history array is missing");
     window.__badocActualScannedOnholdHistoryCloudRows=cloudHistory;
     window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
       window.__badocActualScannedOnholdHistoryRows,cloudHistory
@@ -856,7 +849,6 @@
       window.__badocOnholdExportRows=rows;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
       setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:rows.length,ledgerCount:assignedRiderLedger.length,historyFieldPresent:true,historyCount:onholdHistory.length});
-      setEodHistoryReadiness(true,onholdHistory.length);
       window.__badocActualScannedOnholdHistoryCloudRows=onholdHistory;
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,onholdHistory
@@ -927,7 +919,6 @@
       seen.onholdExports=version;
       window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],verifiedHistory);
       setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,historyFieldPresent:true,historyCount:verifiedHistory.length});
-      setEodHistoryReadiness(true,verifiedHistory.length);
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
       );
@@ -972,7 +963,6 @@
       seen.onholdExports=version;
       window.__badocActualScannedAssignedLedgerRows=assignedRiderLedger;
       setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:Array.isArray(record.rows)?record.rows.length:0,ledgerCount:assignedRiderLedger.length,historyFieldPresent:Array.isArray(record.onholdHistory),historyCount:Array.isArray(record.onholdHistory)?record.onholdHistory.length:0});
-      setEodHistoryReadiness(Array.isArray(record.onholdHistory),Array.isArray(record.onholdHistory)?record.onholdHistory.length:0);
       await announce("onholdExports","ledger");
       try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:assignedRiderLedger.length,source:"cloud-migration"}}))}catch{}
       return {ledgerCount:assignedRiderLedger.length,version};
@@ -1018,7 +1008,6 @@
       await badocClearOnholdExportRows();
       window.__badocActualScannedAssignedLedgerRows=preservedLedger;
       setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:0,ledgerCount:preservedLedger.length,historyFieldPresent:true,historyCount:payload.onholdHistoryCount});
-      setEodHistoryReadiness(true,payload.onholdHistoryCount);
       window.__badocActualScannedOnholdHistoryCloudRows=mergeOnholdHistoryLedger([],payload.onholdHistory);
       window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(
         window.__badocActualScannedOnholdHistoryRows,window.__badocActualScannedOnholdHistoryCloudRows
