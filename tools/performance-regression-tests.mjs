@@ -70,3 +70,17 @@ test('Actual Scanned uses one cached parcel build and indexed repeated lookups',
   assert.match(history,/const data = applyHistory\(snapshot\)/);
   assert.doesNotMatch(history,/return \[\.\.\.historyByKey\.values\(\)\][\s\S]{0,120}\.filter\(record => key\(record\.tn\) === tnKey\)/);
 });
+
+
+test('PWA service-worker updates do not force a second dashboard reload',()=>{
+  const pwa=read('js/230-pwa-register.js');
+  const sw=read('sw.js');
+
+  assert.match(pwa,/navigator\.serviceWorker\.register\("\.\/sw\.js"/);
+  assert.match(pwa,/reg\.update\(\)/);
+  assert.doesNotMatch(pwa,/addEventListener\(["']controllerchange/);
+  assert.doesNotMatch(pwa,/window\.location\.reload\(/);
+  assert.match(sw,/self\.skipWaiting\(\)/);
+  assert.match(sw,/self\.clients\.claim\(\)/);
+  assert.equal((pwa.match(/startSharedFilterSync,\s*1200/g)||[]).length,1);
+});
