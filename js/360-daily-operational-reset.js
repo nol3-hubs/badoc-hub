@@ -254,7 +254,14 @@
       // than re-capturing live uploads that may now mix two days. A normal run keeps only a
       // FINAL snapshot (retry after a partial failure); a provisional one is replaced below.
       if(force)verifiedExistingEod=await hasVerifiedEod(operationalDate);
-      else if(cloudMarker===operationalDate)verifiedExistingEod=await hasFinalEod(operationalDate);
+      else if(cloudMarker===operationalDate){
+        // After midnight, prefer an already verified provisional EOD over
+        // rebuilding yesterday from today's live CFR1 ledger. At 11 PM still
+        // require a fresh FINAL capture when the only record is provisional.
+        verifiedExistingEod=now.getHours()<4
+          ?await hasVerifiedEod(operationalDate)
+          :await hasFinalEod(operationalDate);
+      }
       if(!force&&cloudMarker!==operationalDate&&cloudMarker!==today){
         verifiedExistingEod=await hasVerifiedEod(operationalDate);
         if(!verifiedExistingEod){
