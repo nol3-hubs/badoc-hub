@@ -1,14 +1,15 @@
-name: Badoc Hub cloud save + 12 AM reset (Manila)
+name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
   schedule:
-    # GitHub's scheduler is best-effort and is slowest at :00 and :30, so every slot uses an
-    # off-peak minute. A run started before 11:58 PM waits and does the real save + reset;
-    # later runs see the shared reset marker and exit immediately ("Already reset").
-    - cron: '52 14 * * *'  # 10:52 PM Manila — cloud refresh + preflight only
-    - cron: '17 15 * * *'  # 11:17 PM Manila — primary EOD save/reset run (needs <= ~41 min wait)
-    - cron: '37 15 * * *'  # 11:37 PM Manila — backup primary
-    - cron: '53 15 * * *'  # 11:53 PM Manila — last-chance primary
+    # GitHub's scheduler is best-effort. The first successful run after 11 PM
+    # saves and verifies today's EOD + CFR files, then clears operational sources.
+    # Later slots are retries; a completed shared reset marker makes them exit safely.
+    - cron: '52 14 * * *'  # 10:52 PM Manila — cloud preflight only
+    - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
+    - cron: '25 15 * * *'  # 11:25 PM Manila — retry if primary has not completed
+    - cron: '45 15 * * *'  # 11:45 PM Manila — last primary retry
+    - cron: '55 15 * * *'  # 11:55 PM Manila — final pre-midnight retry
     - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
     - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
     - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preflight = check only (default). eod-reset = normal save + reset (use from an external timer). recover-reset = fix a missed night, any time of day.'
+        description: 'preflight = check only (default). eod-reset = save verified EOD and clear operational sources during the 11 PM–4 AM Manila window. recover-reset = fix a missed night, any time of day.'
         type: choice
         default: preflight
         options:
@@ -60,7 +61,7 @@ jobs:
           npm init -y >/dev/null
           npm i playwright@1.49.0
           npx playwright install --with-deps chromium
-      - name: Refresh shared cloud, save Daily History, then reset
+      - name: Refresh shared cloud, save and verify EOD, then clear operational sources
         run: node tools/auto-reset.mjs
         env:
           APP_URL: https://nol3-hubs.github.io/badoc-hub/
