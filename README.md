@@ -41,11 +41,11 @@ Badoc Hub uses **Firebase Realtime Database**, not Supabase. The app stores its 
 
 The shared reset marker is also stored in Firebase. Do not delete the top-level `badoc` node to clear EOD history; it contains the rest of the dashboard's shared data as well.
 
-## Daily EOD save and reset
+## Daily EOD save and operational reset
 
-The `Badoc Hub cloud save + 12 AM reset (Manila)` workflow is scheduled for 11:30 PM, 12:00 AM, 12:30 AM, and 1:00 AM Manila time as primary/recovery attempts. GitHub may delay scheduled events. A manual `workflow_dispatch` run performs cloud and EOD preflight only; it does not save a daily snapshot or reset working data.
+The `Badoc Hub 11 PM EOD save + operational reset (Manila)` workflow uses a 10:52 PM cloud preflight, then retries at 11:05 PM, 11:25 PM, 11:45 PM, and 11:55 PM Manila time. Further recovery runs remain scheduled through 3:47 AM if GitHub delays a run or a cloud operation needs retrying. GitHub scheduling is best-effort, so the exact start minute can vary.
 
-The reset is guarded: EOD Daily History and the CFR summary must save and verify before the shared working data is cleared. A failed capture or failed cloud verification must leave the working data intact.
+The first successful run refreshes only data already synchronized to shared cloud; it does not fetch or scan new SPX data. It saves the date-specific Daily History snapshot and CFR summary, verifies both from cloud storage, then clears shared operational sources (parcel uploads, linehaul, Pickup Orders/Tasks, exemptions, and CFR1 working data). Historical EOD files, town/station settings, Riders Data, and the Pickup reference-name directory are retained. If either EOD save or verification fails, operational sources are left intact. Manual `workflow_dispatch` defaults to preflight only; it does not save a snapshot or reset working data.
 
 ## Development checks
 
