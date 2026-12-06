@@ -3803,3 +3803,45 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
 @media(max-height:600px){.badoc-op-backdrop.is-batch-search .badoc-op-dialog{max-height:86vh;overflow:auto}.badoc-op-backdrop.is-batch-search .badoc-op-actions{position:sticky;bottom:0}}
 
 
+
+
+/* Auto-collapse the Sync All details after a clean five-step completion.
+   Keep the SPX Data header and Sync Now action available. Failed/skipped runs
+   remain expanded so their messages are not hidden. */
+#homeDashboard #syncAll.syncall-success-collapsed > .syncall-progress,
+#homeDashboard #syncAll.syncall-success-collapsed > .syncall-steps{
+  display:none!important;
+}
+
+/* Sidebar scrollbar is transparent at rest and appears briefly while scrolling. */
+.side{
+  scrollbar-width:none!important;
+  scrollbar-color:transparent transparent!important;
+}
+.side::-webkit-scrollbar{
+  width:7px!important;
+  height:7px!important;
+}
+.side::-webkit-scrollbar-track{
+  background:transparent!important;
+}
+.side::-webkit-scrollbar-thumb{
+  background-color:transparent!important;
+  border:2px solid transparent!important;
+  border-radius:999px!important;
+  background-clip:padding-box!important;
+  transition:background-color .12s ease!important;
+}
+.side.is-scrolling{
+  scrollbar-width:thin!important;
+  scrollbar-color:rgba(77,163,255,.72) transparent!important;
+}
+.side.is-scrolling::-webkit-scrollbar-thumb{
+  background-color:rgba(77,163,255,.72)!important;
+}
+.side.is-scrolling::-webkit-scrollbar-thumb:hover{
+  background-color:rgba(77,163,255,.95)!important;
+}
+@media(prefers-reduced-motion:reduce){
+  .side::-webkit-scrollbar-thumb{transition:none!important}
+}

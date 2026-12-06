@@ -139,3 +139,28 @@ test('First Mile export and direct file mode use the signed-in SPX page session'
   assert.match(firstMile,/Accept: "\*\/\*"/);
   assert.doesNotMatch(firstMile,/extensionFetchBuffer\(url/);
 });
+
+
+test('Sync All collapses progress details only after all five steps succeed',()=>{
+  const sync=read('js/480-sync-all.js');
+  const css=read('css/app.css');
+
+  assert.match(sync,/if\(syncPanel\)syncPanel\.classList\.remove\("syncall-success-collapsed"\)/);
+  assert.match(sync,/const success=!cancelled&&nFail===0&&nSkip===0/);
+  assert.match(sync,/completedPanel\.classList\.toggle\("syncall-success-collapsed",success\)/);
+  assert.match(css,/#homeDashboard #syncAll\.syncall-success-collapsed > \.syncall-progress/);
+  assert.match(css,/#homeDashboard #syncAll\.syncall-success-collapsed > \.syncall-steps/);
+});
+
+test('Sidebar scrollbar appears only during active scrolling and hides after idle',()=>{
+  const sidebar=read('js/420-sidebar-collapse-button.js');
+  const css=read('css/app.css');
+
+  assert.match(sidebar,/side\.addEventListener\('scroll',showScrollbarWhileScrolling/);
+  assert.match(sidebar,/side\.classList\.add\('is-scrolling'\)/);
+  assert.match(sidebar,/setTimeout\(\(\)=>\{/);
+  assert.match(sidebar,/side\.classList\.remove\('is-scrolling'\)/);
+  assert.match(css,/\.side\{\s*scrollbar-width:none!important/);
+  assert.match(css,/\.side\.is-scrolling\{\s*scrollbar-width:thin!important/);
+  assert.match(css,/\.side\.is-scrolling::-webkit-scrollbar-thumb/);
+});

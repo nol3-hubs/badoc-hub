@@ -1,4 +1,18 @@
 (function(){
+  const side=document.querySelector('.side');
+  if(side){
+    let hideScrollbarTimer=0;
+    const showScrollbarWhileScrolling=()=>{
+      side.classList.add('is-scrolling');
+      if(hideScrollbarTimer)clearTimeout(hideScrollbarTimer);
+      hideScrollbarTimer=setTimeout(()=>{
+        side.classList.remove('is-scrolling');
+        hideScrollbarTimer=0;
+      },750);
+    };
+    side.addEventListener('scroll',showScrollbarWhileScrolling,{passive:true});
+  }
+
   const app=document.querySelector('.app');
   const btn=document.getElementById('sideCollapseBtn');
   if(!app||!btn)return;
