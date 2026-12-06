@@ -1,4 +1,4 @@
-// Badoc Hub — GitHub-only cloud refresh, Daily History capture, and guarded 12 AM reset.
+// Badoc Hub — GitHub-only shared-cloud refresh, 11 PM EOD capture, and guarded operational reset.
 // GitHub Actions has no authenticated SPX tab or local Chrome extension, so it cannot run SPX Sync All.
 // It refreshes only parcel/linehaul files that have already been uploaded to the shared cloud.
 import { chromium } from 'playwright';
@@ -8,8 +8,8 @@ const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
 const SCHEDULE_CRON = process.env.GITHUB_SCHEDULE_CRON || '';
 // Modes: scheduled cron runs, or workflow_dispatch with MODE =
 //   preflight     (default) refresh + preview only; never saves or resets
-//   eod-reset     the normal save + reset, same window rules as a scheduled run
-//                 (lets an external, punctual timer replace GitHub's late cron)
+//   eod-reset     the normal 11 PM save + operational reset, same window rules as a scheduled run
+//                 (lets an external timer invoke the same guarded flow)
 //   recover-reset manual recovery after a missed night: ignores the 4 AM window,
 //                 needs CONFIRM=RESET, keeps any existing EOD snapshot, then resets
 const MODE = String(process.env.MODE || '').trim();
@@ -21,7 +21,6 @@ const PREFLIGHT_ONLY = EVENT === 'schedule'
   : (MODE !== 'eod-reset' && !IS_RECOVER);
 const IS_SCHEDULED = !PREFLIGHT_ONLY && !IS_RECOVER; // scheduled cron OR dispatch eod-reset
 const POLL_MS = Number(process.env.POLL_MS || 5000);
-const WAIT_TIMEOUT_MS = Number(process.env.WAIT_TIMEOUT_MS || 45 * 60 * 1000);
 
 if (!APP_URL) throw new Error('APP_URL is missing. Set it under Settings → Secrets and variables → Actions → Variables.');
 
@@ -49,8 +48,8 @@ const startedAt = manilaNow();
 const operationalDate = (IS_SCHEDULED || IS_RECOVER) ? (startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1)) : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
-  // One daily reset only. The main run starts at 11:30 PM; delayed recovery
-  // runs may continue until 4:00 AM Manila, but never during the operating day.
+  // Save and clear at the 11 PM cutoff; delayed recovery runs may continue
+  // until 4:00 AM Manila, but never during the operating day.
   return (t.date === operationalDate && t.hour === 23) ||
     (t.date === resetDate && t.hour < 4);
 }
@@ -214,19 +213,11 @@ try {
 
   if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
 
-  // Refresh and capture close to midnight. When a scheduled run starts before
-  // midnight, wait until 11:58 PM; if GitHub starts it just after midnight,
-  // recover the previous calendar day's still-uncleared data immediately.
-  console.log('Holding reset until 11:58 PM Manila for final cloud and EOD refresh.');
-  const waitStarted = Date.now();
-  while (true) {
-    const t = manilaNow();
-    if (t.date !== operationalDate || (t.hour === 23 && t.minute >= 58)) break;
-    if (!windowOk(t)) throw new Error('SAFE STOP: outside the midnight refresh window.');
-    if (Date.now() - waitStarted > WAIT_TIMEOUT_MS) throw new Error('Timed out before final refresh. Reset was not released.');
-    await sleep(POLL_MS);
-  }
-  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: missed the midnight refresh window.');
+  // The first successful scheduled run after 11:00 PM captures the latest
+  // data already synchronized to shared cloud and then performs the guarded
+  // operational clear immediately. No SPX import or scan is triggered.
+  console.log('Performing the final 11 PM Manila cloud refresh and EOD capture.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: outside the 11 PM EOD window.');
 
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(60000);
@@ -281,20 +272,17 @@ try {
   // CFR1 is included in the verified cloud Daily History and CFR summary.
   // The current workflow does not require a separate Google Sheets export.
 
-  console.log('Captures succeeded. Waiting until 12:00 AM Manila before releasing reset.');
-  const captureWaitStarted = Date.now();
-  while (manilaNow().date === operationalDate) {
-    if (Date.now() - captureWaitStarted > 5 * 60 * 1000) throw new Error('Timed out at the midnight boundary. Reset was not released.');
-    await sleep(POLL_MS);
-  }
-  if (manilaNow().date !== resetDate) throw new Error('SAFE STOP: current Manila date does not match the expected reset date ' + resetDate + '.');
-
+  // Clear only after both cloud snapshots have been saved and read back.
+  // At 11 PM the reset targets tomorrow's operational start date; a delayed
+  // recovery after midnight uses that same target date.
   const beforeReset = manilaNow();
-  if (beforeReset.date !== resetDate || (!IS_RECOVER && beforeReset.hour >= 4)) {
-    throw new Error('SAFE STOP: reset cannot start because the 4:00 AM Manila completion deadline has passed.');
+  const resetTimeOk =
+    (beforeReset.date === operationalDate && beforeReset.hour === 23) ||
+    (beforeReset.date === resetDate && beforeReset.hour < 4);
+  if (!IS_RECOVER && !resetTimeOk) {
+    throw new Error('SAFE STOP: EOD reset may run only from 11:00 PM through 3:59 AM Manila.');
   }
-  const secondsUntilFourAM = (4 - beforeReset.hour) * 3600 - beforeReset.minute * 60 - beforeReset.second;
-  const resetDeadlineMs = IS_RECOVER ? 20 * 60 * 1000 : Math.max(1000, secondsUntilFourAM * 1000);
+  const resetDeadlineMs = 20 * 60 * 1000;
   await page.evaluate(forced => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
     const entry = forced ? window.__badocRunDailyResetForced : window.__badocRunDailyReset;
@@ -308,7 +296,7 @@ try {
       return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
     } catch (_) { return false; }
   }, resetDeadlineMs, 'daily reset completion before 4:00 AM Manila', resetDate);
-  console.log('Daily History, CFR summary, and guarded 12:00 AM reset completed for ' + resetDate + '.');
+  console.log('Daily History, CFR summary, and guarded operational reset completed for ' + resetDate + '.');
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
   process.exitCode = 1;
