@@ -13,17 +13,30 @@ function key(v){return norm(v).replace(/[^A-Z0-9]/g,"")}
 // Column names repeat on every row, so normalise each distinct header once instead of
 // re-running the regex for every key on every lookup (same result, far fewer string ops).
 const HEADER_KEY_CACHE=new Map();
+const ROW_HEADER_INDEX_CACHE=new WeakMap();
 function headerKey(name){
   let k=HEADER_KEY_CACHE.get(name);
   if(k===undefined){k=key(name);if(HEADER_KEY_CACHE.size>5000)HEADER_KEY_CACHE.clear();HEADER_KEY_CACHE.set(name,k)}
   return k;
 }
+function rowHeaderIndex(row){
+  if(!row||typeof row!=="object")return null;
+  let index=ROW_HEADER_INDEX_CACHE.get(row);
+  if(index)return index;
+  index=new Map();
+  Object.keys(row).forEach(name=>{
+    const normalized=headerKey(name);
+    if(!index.has(normalized))index.set(normalized,name);
+  });
+  ROW_HEADER_INDEX_CACHE.set(row,index);
+  return index;
+}
 function value(row,names){
-  const keys=Object.keys(row||{});
+  const index=rowHeaderIndex(row);
+  if(!index)return "";
   for(const name of names){
-    const k=headerKey(name);let found;
-    for(let i=0;i<keys.length;i++){if(headerKey(keys[i])===k){found=keys[i];break}}
-    if(found&&String(row[found]??"").trim())return String(row[found]).trim();
+    const found=index.get(headerKey(name));
+    if(found!==undefined&&String(row[found]??"").trim())return String(row[found]).trim();
   }
   return "";
 }
@@ -304,7 +317,12 @@ function render(){
   // This page is expensive to build for large parcel datasets. Skip hidden-page
   // work; showPage() invokes this renderer when the user opens the page.
   if(!root||!root.classList.contains("active"))return;
-  const data=build(),all=data.records,today=manilaTodayKey();
+  const data=build();
+  window.__badocActualScannedLastBuiltData=data;
+  // The history overlay uses this one computed snapshot and owns the table DOM.
+  // Skip the base table render to avoid painting the same large table twice.
+  if(window.__badocActualScannedHistoryOwnsRender===true)return;
+  const all=data.records,today=manilaTodayKey();
   const rows=all.filter(r=>r.date===today);
   const scanned=rows.filter(r=>r.hasScanner),groups=new Map();
   scanned.forEach(r=>{
@@ -397,14 +415,21 @@ window.__badocGetActualScannedByRidersData=function(){return build()};
  // In that case, read the already-applied cloud snapshot once the history wrapper
  // has also loaded instead of leaving the initial "Waiting" state on screen.
  setTimeout(()=>window.__badocRenderActualScannedByRiders?.(),0);
-window.addEventListener("badoc:parcel-data-updated",render);
+window.addEventListener("badoc:parcel-data-updated",function(){
+  const renderPage=window.__badocRenderActualScannedByRiders;
+  if(typeof renderPage==="function")renderPage();else render();
+});
 window.addEventListener("badoc:assigned-today-ledger-updated",function(){
-  render();
+  // The OnHold/history module owns this event's render. Only request the
+  // shared rider roster when it has not been loaded on this device.
   if(window.__badocRidersDataCloudFound!==true&&typeof window.__badocReloadSharedRidersData==="function"){
-    window.__badocReloadSharedRidersData().then(()=>render()).catch(error=>console.warn("Riders Data cloud refresh:",error));
+    window.__badocReloadSharedRidersData().catch(error=>console.warn("Riders Data cloud refresh:",error));
   }
 });
-window.addEventListener("badoc:riders-data-updated",render);
+window.addEventListener("badoc:riders-data-updated",function(){
+  const renderPage=window.__badocRenderActualScannedByRiders;
+  if(typeof renderPage==="function")renderPage();else render();
+});
 document.addEventListener("click",function(e){
   if(e.target?.closest?.("#actualScannedRiderBody .actual-scan-town-dropdown"))return;
   const row=e.target?.closest?.("#actualScannedRiderBody tr[data-rider-key]");
