@@ -42,5 +42,7 @@ jobs:
         run: |
           find js extension extension-firefox -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
           node --check actual-scanned.js
+      - name: Run application regression tests
+        run: node tools/regression-tests.mjs
       - name: Run performance regression tests
         run: node --test tools/performance-regression-tests.mjs
