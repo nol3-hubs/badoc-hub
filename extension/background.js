@@ -73,7 +73,7 @@ const PARCEL_DELIVERY_STATION_ID = 3061; // legacy Badoc fallback only; not used
 // the authenticated SPX page. The previous /api/instation/... route now
 // returns the SPA HTML shell instead of the export JSON.
 const LINEHAUL_EXPORT_PATH = "/api/in-station/receive/to/export";
-const LINEHAUL_FORMAT_CONDITION = "Status=Pending Receive;Operator=All";
+const LINEHAUL_FORMAT_CONDITION = "Status= Pending Receive; Operator= All";
 const LINEHAUL_STATION_ID = 3061; // legacy Badoc fallback only; not used to validate hub-aware jobs
 const LINEHAUL_BIZ_NAME = "instation";
 const LINEHAUL_EXPORT_NAME = "inbound_to_from_spx";
@@ -4115,23 +4115,31 @@ async function getLinehaulRequestHeaders() {
 
 async function submitLinehaulExport(job) {
   const formatCondition = LINEHAUL_FORMAT_CONDITION;
-  const url = `${SPX_ORIGIN}${LINEHAUL_EXPORT_PATH}?status=0&format_condition=${encodeURIComponent(formatCondition)}`;
+  const query = new URLSearchParams({ status: "0", format_condition: formatCondition });
+  const url = `${SPX_ORIGIN}${LINEHAUL_EXPORT_PATH}?${query.toString()}`;
 
   progress("Creating Pending Receive Linehaul export directly through the current SPX API…", {
     phase: "linehaul-api-export"
   });
 
-  const response = await extensionFetchText(url, {
-    method: "GET",
-    headers: await getLinehaulRequestHeaders()
-  });
-
-  const json = parseJsonResponse("SPX Pending Receive Linehaul export", response);
+  // Use the normal authenticated SPX TO List request. The captured security
+  // headers are retained for the separate Assignment Task export only.
+  const response = await extensionFetchText(url, { method: "GET" });
+  let json;
+  try {
+    json = parseJsonResponse("SPX Pending Receive Linehaul export", response);
+  } catch (error) {
+    if (response.status === 403) {
+      throw new Error("SPX denied the Pending Receive TO List export (HTTP 403). Confirm the SPX account is signed in and has In-Station TO List access.");
+    }
+    throw error;
+  }
   if (!response.ok || Number(json?.retcode) !== 0) {
-    throw new Error(
-      json?.message ||
-      `SPX Pending Receive Linehaul export failed (HTTP ${response.status}).`
-    );
+    const detail = String(json?.message || json?.msg || "").trim();
+    if (response.status === 403) {
+      throw new Error(detail || "SPX denied the Pending Receive TO List export (HTTP 403). Confirm the SPX account is signed in and has In-Station TO List access.");
+    }
+    throw new Error(detail || `SPX Pending Receive Linehaul export failed (HTTP ${response.status}).`);
   }
 
   const taskId = Number(json?.data?.task_id || json?.task_id || 0);
@@ -4222,51 +4230,88 @@ function isBadocPageUrl(url) {
   } catch (_) { return false; }
 }
 
-async function runBadocPickupInfoLookup(port, message) {
-  const reqId=String(message?.reqId||"");
-  const orderId=String(message?.orderId||"").trim();
-  const reply=(ok,item,error)=>sendToPort(port,"BADOC_PICKUP_INFO_RESULT",{reqId,ok,item:item||null,error:error||""});
-  if(!reqId||!/^[A-Za-z0-9_-]{6,48}$/.test(orderId)){reply(false,null,"A valid Order ID is required.");return;}
-  try{
-    let tabs=await chrome.tabs.query({url:`${SPX_ORIGIN}/*`});
-    tabs=tabs.filter(tab=>!tab.discarded).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
-    if(!tabs.length)throw new Error("Open an SPX page and sign in, then retry Pickup Info.");
-    const results=await Promise.race([
-      chrome.scripting.executeScript({
-        target:{tabId:tabs[0].id},world:"MAIN",args:[orderId],
-        func:async id=>{
-          const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
-          try{
-            const response=await fetch("/api/fleet_order/order/detail/pickup_info?shipment_id="+encodeURIComponent(id),{
-              credentials:"include",cache:"no-store",signal:controller.signal,
-              headers:{"Accept":"application/json","Cache-Control":"no-cache"}
+async function fetchPickupInfoFromSpx(orderId, preferredWindowId) {
+  const tabs = await chrome.tabs.query({ url: `${SPX_ORIGIN}/*` });
+  const usable = tabs.filter(tab => !tab.discarded && Number.isInteger(Number(tab.id)));
+  const windowId = Number(preferredWindowId);
+  const sameWindow = Number.isFinite(windowId) && windowId >= 0 ? usable.filter(tab => Number(tab.windowId) === windowId) : [];
+  const candidates = sameWindow.length ? sameWindow : usable;
+  candidates.sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(b.lastAccessed||0)-(a.lastAccessed||0));
+  const tab = candidates[0];
+  if (!tab?.id) throw new Error("Open an SPX page in this browser, sign in, and retry Pickup Info.");
+  const injected = await chrome.scripting.executeScript({
+    target: { tabId: tab.id }, world: "MAIN", args: [orderId],
+    func: async id => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        let lastError = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const response = await fetch("/api/fleet_order/order/detail/pickup_info?shipment_id=" + encodeURIComponent(id), {
+              method:"GET", credentials:"include", cache:"no-store", signal:controller.signal,
+              headers:{"Accept":"application/json, text/plain, */*","Cache-Control":"no-cache","Pragma":"no-cache"}
             });
-            if(!response.ok)throw new Error("SPX returned HTTP "+response.status+".");
-            const json=await response.json();
-            if(json?.retcode!==undefined&&Number(json.retcode)!==0)throw new Error(String(json.message||json.msg||"SPX rejected this Pickup Info request."));
-            const list=Array.isArray(json?.data?.pickup_info_list)?json.data.pickup_info_list:[];
-            const first=list[0]||{},attempts=[];
-            list.forEach(entry=>(Array.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tracking:[]).forEach(attempt=>{
-              attempts.push({res:attempt?.pickup_result||"",t:attempt?.ctime||0,task:attempt?.pickup_task_id||"",
-                drv:attempt?.pickup_driver_name||"",drvId:attempt?.pickup_driver||"",
-                gf:attempt?.with_geofence==null?"":String(attempt.with_geofence),
-                rm:String(attempt?.remark||"").slice(0,90),
-                pl:(Array.isArray(attempt?.photo_list)?attempt.photo_list:[]).slice(0,6),sig:attempt?.seller_signature?1:0});
+            const body = await response.text();
+            let payload = null;
+            try { payload = JSON.parse(body); } catch (_) {}
+            const detail = String(payload?.message || payload?.msg || payload?.error || "").trim().slice(0,160);
+            if (!response.ok) {
+              if (response.status === 401 || response.status === 403) {
+                throw new Error(response.status === 403
+                  ? "SPX denied Pickup Info access (HTTP 403). Check that this SPX account can view the order and is still signed in." + (detail ? " SPX: " + detail : "")
+                  : "SPX session expired (HTTP 401). Sign in to SPX again, then retry Pickup Info." + (detail ? " SPX: " + detail : ""));
+              }
+              if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+                await new Promise(resolve => setTimeout(resolve,600));
+                continue;
+              }
+              throw new Error("SPX Pickup Info request failed (HTTP " + response.status + ")." + (detail ? " SPX: " + detail : ""));
+            }
+            if (!payload) throw new Error("SPX did not return Pickup Info JSON. Reload the signed-in SPX tab and retry.");
+            if (payload?.retcode !== undefined && Number(payload.retcode) !== 0) {
+              throw new Error(String(payload.message || payload.msg || "SPX rejected this Pickup Info request."));
+            }
+            if (!payload?.data) throw new Error("SPX returned no Pickup Info data for this Order ID.");
+            const list = Array.isArray(payload.data.pickup_info_list) ? payload.data.pickup_info_list : [];
+            const first = list[0] || {}, attempts = [];
+            list.forEach(row => (Array.isArray(row?.pickup_order_tracking) ? row.pickup_order_tracking : []).forEach(item => {
+              attempts.push({
+                res:item?.pickup_result||"", t:item?.ctime||0, task:item?.pickup_task_id||"",
+                drv:item?.pickup_driver_name||"", drvId:item?.pickup_driver||"",
+                gf:item?.with_geofence==null?"":String(item.with_geofence),
+                rm:String(item?.remark||"").slice(0,90),
+                pl:(Array.isArray(item?.photo_list)?item.photo_list:[]).slice(0,6), sig:item?.seller_signature?1:0
+              });
             }));
             attempts.sort((a,b)=>(Number(b.t)||0)-(Number(a.t)||0));
-            return {id,pk:{st:first?.pickup_status||"",eta:first?.eta||0,s0:first?.pickup_start_time||0,
+            return {id,pk:{
+              st:first?.pickup_status||"",eta:first?.eta||0,s0:first?.pickup_start_time||0,
               s1:first?.pickup_end_time||0,as:first?.assigned_time||0,picked:first?.pickedup_time||0,
               tag:first?.tag_list?.[0]?.tag_name||"",pp:first?.pickup_point_id||"",
-              drv:Array.isArray(first?.driver_name)?(first.driver_name[0]||""):first?.driver_name||"",att:attempts}};
-          }finally{clearTimeout(timer);}
+              drv:Array.isArray(first?.driver_name)?(first.driver_name[0]||""):(first.driver_name||""),att:attempts
+            }};
+          } catch (error) {
+            lastError=error;
+            if(error?.name==="AbortError"||attempt>0||/HTTP 401|HTTP 403|denied Pickup Info access|session expired/i.test(String(error?.message||""))) throw error;
+            await new Promise(resolve=>setTimeout(resolve,600));
+          }
         }
-      }),
-      new Promise((_,reject)=>setTimeout(()=>reject(new Error("The signed-in SPX tab did not answer within 40 seconds. Reload that tab and retry.")),40000))
-    ]);
-    const item=results?.[0]?.result;
-    if(!item)throw new Error("SPX returned no Pickup Info data for this Order ID.");
-    reply(true,item,"");
-  }catch(error){reply(false,null,error?.name==="AbortError"?"SPX Pickup Info request timed out.":(error?.message||String(error)));}
+        throw lastError||new Error("SPX Pickup Info request failed.");
+      } finally { clearTimeout(timer); }
+    }
+  });
+  const item=injected?.[0]?.result;
+  if(!item?.pk)throw new Error("The SPX tab did not return Pickup Info. Reload SPX and retry.");
+  return item;
+}
+
+async function runBadocPickupInfoLookup(port,message) {
+  const reqId=String(message?.reqId||""), orderId=String(message?.orderId||"").trim();
+  const reply=(ok,item,error)=>sendToPort(port,"BADOC_PICKUP_INFO_RESULT",{reqId,ok,item:item||null,error:error||""});
+  if(!reqId||!/^[A-Za-z0-9_-]{6,48}$/.test(orderId)){reply(false,null,"A valid Order ID is required.");return;}
+  try{reply(true,await fetchPickupInfoFromSpx(orderId,port?.sender?.tab?.windowId),"");}
+  catch(error){reply(false,null,error?.name==="AbortError"?"SPX Pickup Info request timed out.":(error?.message||String(error)));}
 }
 
 function isBadocPageSender(sender) {
@@ -4949,74 +4994,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 
 // ───────── Pickup Info detail lookup (read-only, on demand from the Pickup menu) ─────────
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.target !== "BADOC_PICKUP_LOOKUP") return false;
-  const orderId = String(message.orderId || "").trim();
-  if (!/^[A-Za-z0-9_-]{6,48}$/.test(orderId)) {
-    sendResponse({ ok: false, error: "Invalid Order ID." });
-    return false;
-  }
-  (async () => {
-    const tabs = await chrome.tabs.query({ url: "https://spx.shopee.ph/*" });
-    const preferredWindowId = sender?.tab?.windowId;
-    const usable = tabs.filter(tab => !tab.discarded);
-    usable.sort((a, b) => {
-      const aw = a.windowId === preferredWindowId ? 1 : 0;
-      const bw = b.windowId === preferredWindowId ? 1 : 0;
-      if (aw !== bw) return bw - aw;
-      return (b.lastAccessed || 0) - (a.lastAccessed || 0);
-    });
-    const tab = usable[0] || tabs[0];
-    if (!tab?.id) throw new Error("Open an SPX page in this browser and sign in, then retry Pickup Info.");
-
-    const injected = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      world: "MAIN",
-      args: [orderId],
-      func: async id => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25000);
-        try {
-          const response = await fetch(
-            "/api/fleet_order/order/detail/pickup_info?shipment_id=" + encodeURIComponent(id),
-            { method:"GET", credentials:"include", cache:"no-store",
-              headers:{ "Accept":"application/json, text/plain, */*" }, signal:controller.signal }
-          );
-          const text = await response.text();
-          if (!response.ok) throw new Error("SPX returned HTTP " + response.status + ".");
-          let payload;
-          try { payload = JSON.parse(text); }
-          catch (_) { throw new Error("SPX did not return Pickup Info JSON. Confirm that the SPX tab is signed in."); }
-          if (!payload?.data) throw new Error("SPX did not return Pickup Info for this Order ID.");
-          const list = Array.isArray(payload.data.pickup_info_list) ? payload.data.pickup_info_list : [];
-          if (!list.length) throw new Error("No Pickup Info record was returned for this Order ID.");
-          const first = list[0] || {};
-          const attempts = [];
-          list.forEach(row => {
-            (Array.isArray(row.pickup_order_tracking) ? row.pickup_order_tracking : []).forEach(attempt => {
-              attempts.push({
-                res:attempt.pickup_result||"", t:attempt.ctime||0, task:attempt.pickup_task_id||"",
-                drv:attempt.pickup_driver_name||"", drvId:attempt.pickup_driver||"",
-                gf:attempt.with_geofence==null?"":String(attempt.with_geofence),
-                rm:String(attempt.remark||"").slice(0,90),
-                pl:(Array.isArray(attempt.photo_list)?attempt.photo_list:[]).slice(0,6),
-                sig:attempt.seller_signature?1:0
-              });
-            });
-          });
-          attempts.sort((a,b)=>(Number(b.t)||0)-(Number(a.t)||0));
-          return { id, pk:{
-            st:first.pickup_status||"", eta:first.eta||0, s0:first.pickup_start_time||0,
-            s1:first.pickup_end_time||0, as:first.assigned_time||0, picked:first.pickedup_time||0,
-            tag:((first.tag_list||[])[0]||{}).tag_name||"", pp:first.pickup_point_id||"",
-            drv:(first.driver_name||[])[0]||"", att:attempts
-          }};
-        } finally { clearTimeout(timer); }
-      }
-    });
-    const item = injected?.[0]?.result;
-    if (!item?.pk) throw new Error("The SPX tab did not return Pickup Info. Reload SPX and retry.");
-    sendResponse({ ok:true, item });
-  })().catch(error => sendResponse({ ok:false, error:String(error?.message||error).slice(0,220) }));
+chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.target!=="BADOC_PICKUP_LOOKUP")return false;
+  const orderId=String(message.orderId||"").trim();
+  if(!/^[A-Za-z0-9_-]{6,48}$/.test(orderId)){sendResponse({ok:false,error:"Invalid Order ID."});return false;}
+  fetchPickupInfoFromSpx(orderId,sender?.tab?.windowId)
+    .then(item=>sendResponse({ok:true,item}))
+    .catch(error=>sendResponse({ok:false,error:String(error?.message||error).slice(0,260)}));
   return true;
 });

@@ -4790,7 +4790,7 @@ function parseLinehaulCSV(text){
     }else cell+=c;
   }
   if(cell!==""||row.length){row.push(cell);rows.push(row)}
-  if(rows.length<2)throw Error("The exported file is empty.");
+  if(!String(text).trim() || !rows.length)throw Error("The exported Linehaul file is blank.");
 
   const h=rows[0].map(x=>String(x).replace(/^\uFEFF/,"").trim());
   const data=rows.slice(1);
@@ -4806,6 +4806,9 @@ function parseLinehaulCSV(text){
   const si=idx(["TO Status","Status","Order Status"]);
   if(ti<0)throw Error("Line Haul Task ID was not found in the exported file.");
   if(spxi<0)throw Error("SPX TN was not found in the exported file.");
+  // A valid TO List may have headings but no pending receive records.
+  // Return an empty result; the importer will preserve the saved tasks.
+  if(!data.length)return [];
 
   const groups={};
   data.forEach(r=>{
@@ -5426,7 +5429,11 @@ function renderLinehaul(){
 
 async function importLinehaulCsvText(text,fileName="Uploaded TO List.csv",source="file"){
   const imported=parseLinehaulCSV(text);
-  if(!imported.length)throw Error("No Line Haul Task ID / SPX TN values were found.");
+  if(!imported.length){
+    // A valid header-only TO List means no pending receive rows; never replace
+    // local or shared Linehaul data with an empty export.
+    return {importedCount:0,matched:0,total:0,fileName,label:source==="spx"?"Synced":"Imported",noData:true};
+  }
   const exportedRows=imported.flatMap(t=>t.exportRows||[]);
   const exportedRowCount=exportedRows.length;  const exportedUniqueSPX=new Set(exportedRows.map(r=>normJoin(r?.spxTN)).filter(Boolean)).size;
   localStorage.setItem(LH_EXPORT_TOTAL_KEY,String(exportedRowCount));
@@ -6156,9 +6163,14 @@ window.addEventListener("message",async event=>{
       setLinehaulSpxSyncStatus(`Importing SPX Linehaul task ${data.taskId||""}…`,"working");
       if(!data.csvText)throw Error("The bridge returned an empty CSV payload.");
       const result=await importLinehaulCsvText(data.csvText,data.fileName||"inbound_to_from_spx.csv","spx");
-      // IMPORTANT: automatic SPX imports must also publish their CSV to the
-      // shared Linehaul object. Otherwise the cloud-sync poll can pull the
-      // previous snapshot a few seconds later and make the new data disappear.
+      if(result.noData){
+        setLinehaulSpxSyncStatus("No Pending Receive Linehaul rows returned · existing data kept.","success");
+        window.__badocOperationModalFinish?.("No Pending Linehaul Rows","SPX returned a valid TO List with no pending receive records. Your existing Linehaul tasks and shared cloud copy were left unchanged.",[
+          ["New rows","0"],["Saved tasks",linehaulTasks.length.toLocaleString()]
+        ],"success");
+        return;
+      }
+      // Automatic SPX imports also publish the CSV to shared cloud.
       if(typeof window.__badocCloudUploadLinehaulText==="function"){
         setLinehaulSpxSyncStatus(`Saving SPX Linehaul data to shared cloud…`,"working");
         await window.__badocCloudUploadLinehaulText(data.csvText,data.fileName||"inbound_to_from_spx.csv");
