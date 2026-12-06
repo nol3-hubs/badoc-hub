@@ -164,3 +164,30 @@ test('Sidebar scrollbar appears only during active scrolling and hides after idl
   assert.match(css,/\.side\.is-scrolling\{\s*scrollbar-width:thin!important/);
   assert.match(css,/\.side\.is-scrolling::-webkit-scrollbar-thumb/);
 });
+
+
+test('Sidebar scrollport is viewport-bounded and has no bottom arrow controls',()=>{
+  const css=read('css/app.css');
+  const oldHeightRule=css.match(/\/\* Sidebar height compensation[\s\S]*?\/\* ===== light-mode-control-contrast-fix-v1/);
+  assert.ok(oldHeightRule);
+  assert.doesNotMatch(oldHeightRule[0],/125vh/);
+  assert.match(oldHeightRule[0],/top:0!important/);
+  assert.match(oldHeightRule[0],/bottom:0!important/);
+  assert.match(oldHeightRule[0],/height:auto!important/);
+  assert.match(css,/\.side::-webkit-scrollbar-button[\s\S]*?display:none!important/);
+  assert.match(css,/scrollbar-gutter:stable!important/);
+  assert.match(css,/overscroll-behavior-y:contain!important/);
+});
+
+test('Instructions navigation page and styles are removed',()=>{
+  const html=read('index.html');
+  const core=read('js/120-app-core.js');
+  const css=read('css/app.css');
+
+  assert.doesNotMatch(html,/data-page="instructions"/);
+  assert.doesNotMatch(html,/<section id="instructions"/);
+  assert.doesNotMatch(html,/instructionsContent/);
+  assert.doesNotMatch(core,/instructions:"Instructions"/);
+  assert.doesNotMatch(core,/instructionsContent/);
+  assert.doesNotMatch(css,/#instructions(?:\.page|\s)/);
+});

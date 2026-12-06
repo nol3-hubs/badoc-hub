@@ -4015,7 +4015,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
 // Cache the static navigation collections; these nodes are created with the app shell.
 var badocNavigationPageNodes=Array.from(document.querySelectorAll(".page"));
 var badocNavigationButtons=Array.from(document.querySelectorAll(".nav button"));
-var badocNavigationTitles={homeDashboard:"Dashboard",dashboard:"Planning Board",actualScannedByRiders:"Actual Scanned by Riders",volumeForecastBoard:"Volume Forecast",kpi:"KPI",records:"Parcel Records",linehaul:"Linehaul Task",receivedChecking:"Dispatch",podPoohChecker:"POD/POOH Checker",misrouted:"Misrouted Parcels",dailyRiderPerformance:"Rider Performance",ridersData:"Riders Data",dailyHistory:"EOD Data",reports:"Reports",instructions:"Instructions",firstMile:"Pickup",settings:"Settings"};
+var badocNavigationTitles={homeDashboard:"Dashboard",dashboard:"Planning Board",actualScannedByRiders:"Actual Scanned by Riders",volumeForecastBoard:"Volume Forecast",kpi:"KPI",records:"Parcel Records",linehaul:"Linehaul Task",receivedChecking:"Dispatch",podPoohChecker:"POD/POOH Checker",misrouted:"Misrouted Parcels",dailyRiderPerformance:"Rider Performance",ridersData:"Riders Data",dailyHistory:"EOD Data",reports:"Reports",firstMile:"Pickup",settings:"Settings"};
 var badocMenuRenderToken=0;
 
 function showPage(p){
@@ -4089,8 +4089,6 @@ function initFleetProductivity(){
 initFleetProductivity();
 $("misroutedKpi").onclick=()=>showPage("misrouted");
 $("misroutedKpi").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showPage("misrouted")}};
-// Instructions are intentionally static. Edit the text in the #instructionsContent element above.
-
 document.querySelectorAll(".nav button[data-page]").forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 let parcelRecordFilterTimer=null;
 let parcelRecordFilterFrame=null;
