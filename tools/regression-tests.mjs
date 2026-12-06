@@ -207,6 +207,31 @@ test('GitHub automation no longer waits until midnight to clear the operating da
   assert.doesNotMatch(automation,/Waiting until 12:00 AM Manila/);
 });
 
+test('EOD save is blocked unless every required source is verified and reset preserves data otherwise',()=>{
+  const eod=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  const cloud=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const auto=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  const history=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+
+  assert.match(eod,/async function checkEodReadiness/);
+  for(const source of ['parcelCount','assignedToday','ridersData','onHoldHistory','actualScanned','cfr1','linehaul']){
+    assert.ok(eod.includes('"'+source+'"')||eod.includes(source+'Ready'),source+' is part of readiness verification');
+  }
+  assert.match(eod,/if\(!readiness\.complete\)/);
+  assert.match(eod,/await requireEodReadiness\(date\)/);
+  assert.match(eod,/eodReadiness\?\.complete===true/);
+  assert.match(cloud,/window\.__badocEodSharedCloudSources/);
+  assert.match(cloud,/setEodCloudSource\("parcelCount"/);
+  assert.match(cloud,/setEodCloudSource\("assignedToday"/);
+  assert.match(history,/__badocActualScannedOnholdHistoryReadiness/);
+  assert.match(reset,/history\.eodReadiness\?\.complete===true/);
+  assert.match(reset,/await hasVerifiedEod\(operationalDate\)/);
+  assert.match(auto,/waitForEodSourceChecks/);
+  assert.match(auto,/window\.__badocCheckEodReadiness/);
+  assert.match(auto,/afterMidnightRecovery \? !existingEod/);
+});
+
 
 test('cloud row insert is atomic and cannot overwrite a concurrent existing row',async()=>{
   const adapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
