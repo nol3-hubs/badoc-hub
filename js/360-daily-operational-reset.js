@@ -84,7 +84,9 @@
         window.__badocLoadDailyHistorySnapshot(date),
         window.__badocLoadCfrSummary(date)
       ]);
-      return !!(history&&history.date===date&&history.metrics&&cfr&&cfr.date===date);
+      return !!(history&&history.date===date&&history.metrics&&cfr&&cfr.date===date&&
+        history.eodReadiness?.complete===true&&cfr.eodReadiness?.complete===true&&
+        history.eodReadiness?.date===date&&cfr.eodReadiness?.date===date);
     }catch(e){
       console.warn("Existing EOD verification failed for "+date+":",e);
       return false;
@@ -182,14 +184,15 @@
     const operationalDate=shiftDay(resetDay,-1);
     if(typeof window.__badocLoadDailyHistorySnapshot!=="function")throw Error("Daily History recovery reader is unavailable; local reset was stopped");
     const existing=await window.__badocLoadDailyHistorySnapshot(operationalDate);
-    if(!existing){
+    const existingReady=!!(existing&&existing.date===operationalDate&&existing.metrics&&existing.eodReadiness?.complete===true&&existing.eodReadiness?.date===operationalDate);
+    if(!existingReady){
       if(typeof window.__badocCaptureDailyHistory!=="function"||!Array.isArray(current?.valid)){
-        throw Error("Daily History snapshot is missing and cannot be recovered; local data was preserved");
+        throw Error("A readiness-verified Daily History snapshot is missing and cannot be recovered; local data was preserved");
       }
       await window.__badocCaptureDailyHistory("pre-reset-recovery",operationalDate);
     }
     const verified=await window.__badocLoadDailyHistorySnapshot(operationalDate);
-    if(!verified||String(verified.date||"")!==operationalDate)throw Error("Daily History recovery could not be verified; local data was preserved");
+    if(!verified||String(verified.date||"")!==operationalDate||verified.eodReadiness?.complete!==true||verified.eodReadiness?.date!==operationalDate)throw Error("Daily History recovery could not be verified with complete source readiness; local data was preserved");
 
     if(typeof window.__badocLoadCfrSummary!=="function")throw Error("CFR summary recovery reader is unavailable; local reset was stopped");
     let cfrSummary=await window.__badocLoadCfrSummary(operationalDate);
@@ -200,7 +203,7 @@
       await window.__badocCaptureCfrSummary(operationalDate);
       cfrSummary=await window.__badocLoadCfrSummary(operationalDate);
     }
-    if(!cfrSummary||String(cfrSummary.date||"")!==operationalDate)throw Error("CFR summary recovery could not be verified; local data was preserved");
+    if(!cfrSummary||String(cfrSummary.date||"")!==operationalDate||cfrSummary.eodReadiness?.complete!==true||cfrSummary.eodReadiness?.date!==operationalDate)throw Error("CFR summary recovery could not be verified with complete source readiness; local data was preserved");
 
     // If the first reset device stopped after writing the shared reset marker
     // but before completing its fenced CFR1 reset, recover only after its lease
@@ -337,6 +340,7 @@
       }else{
         console.warn("Daily reset recovery: existing Daily History and CFR snapshots verified for",operationalDate,"; preserving them and continuing guarded reset.");
       }
+      if(!(await hasVerifiedEod(operationalDate)))throw Error("EOD source-readiness metadata or cloud read-back verification is missing; operational data was preserved");
       assertLease();
 
       // Final safety check immediately before the first destructive cloud action.
