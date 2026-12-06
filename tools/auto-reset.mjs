@@ -211,7 +211,7 @@ try {
       '; preserve those snapshots and continue to the guarded reset without recapturing mixed working data.');
   }
 
-  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the midnight reset window.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the 11 PM operational reset window.');
 
   // The first successful scheduled run after 11:00 PM captures the latest
   // data already synchronized to shared cloud and then performs the guarded
@@ -245,7 +245,7 @@ try {
   }));
   console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
   console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
-  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final refresh completed outside the midnight reset window.');
+  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final cloud refresh completed outside the 11 PM operational reset window.');
 
   if (shouldCapture) {
     console.log('Saving Daily History for ' + operationalDate + '.');
