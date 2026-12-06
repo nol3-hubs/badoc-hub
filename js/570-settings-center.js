@@ -42,7 +42,7 @@
     setState("settingsExtensionStatus",bridge?"Connected":"Not connected",extensionText);
     let last=0;try{last=Number(localStorage.getItem("badoc_last_sync_at")||0)}catch(e){}
     const syncSummary=text("#syncAllLast","");
-    setState("settingsLastSync",last?timeLabel(last):(syncSummary||"Not recorded"),last?"Saved on this device":syncSummary||"No successful sync timestamp was found");
+    setState("settingsLastSync",last?timeLabel(last):(syncSummary||"Not recorded"),last?"Most recent cloud write on this device":syncSummary||"No successful SPX Sync All recorded");
     refreshAppInfo();
   }
   function browserLabel(){

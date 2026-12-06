@@ -84,3 +84,18 @@ test('PWA service-worker updates do not force a second dashboard reload',()=>{
   assert.match(sw,/self\.clients\.claim\(\)/);
   assert.equal((pwa.match(/startSharedFilterSync,\s*1200/g)||[]).length,1);
 });
+
+
+test('Sync All refreshes delivery statuses before publishing parcel cloud data',()=>{
+  const sync=read('js/480-sync-all.js');
+  const cloud=read('js/210-shared-cloud-sync.js');
+  const html=read('index.html');
+  const health=read('js/340-app-health-runtime.js');
+
+  assert.match(sync,/\{id:"delivery",label:"Delivering \/ Delivered \/ OnHold",run:spxButtonStep\("syncParcelDeliveryAllFromSPX","parcelDeliverySpxSyncStatus"\)\}/);
+  assert.match(sync,/const deliveryPromise=runStep\(3,states,last\)/);
+  assert.match(sync,/Promise\.all\(\[sharedCloudPromise,assignedTodayPromise,deliveryPromise,firstMilePromise\]\)/);
+  assert.match(cloud,/source==="spx-inbound"\?0:source==="spx-delivery"\?1:2/);
+  assert.match(html,/0 \/ 6 complete/);
+  assert.match(health,/Last cloud update/);
+});

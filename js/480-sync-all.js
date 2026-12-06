@@ -12,6 +12,7 @@
   function operationStepId(title){
     const value=String(title||"").toLowerCase();
     if(/linehaul/.test(value))return "linehaul";
+    if(/delivery|delivering|delivered|onhold/.test(value))return "delivery";
     if(/first mile|pickup/.test(value))return "firstMile";
     if(/assigned/.test(value))return "assignedToday";
     if(/received|transport|parcel count/.test(value))return "inbound";
@@ -149,6 +150,7 @@
     }},
     {id:"inbound",label:"Received / Transported / Transporting",run:spxButtonStep("syncParcelInboundFromSPX","parcelInboundSpxSyncStatus")},
     {id:"assignedToday",label:"Assigned Today",run:assignedTodayStep()},
+    {id:"delivery",label:"Delivering / Delivered / OnHold",run:spxButtonStep("syncParcelDeliveryAllFromSPX","parcelDeliverySpxSyncStatus")},
     {id:"linehaul",label:"Incoming linehaul",run:spxButtonStep("syncLinehaulFromSPX","linehaulSpxSyncStatus")},
     {id:"firstMile",label:"Pickup",run:firstMileButtonStep()}
   ];
@@ -257,23 +259,26 @@
         for(let index=0;index<STEPS.length;index++)states[index]=skip("Stopped before this step");
         renderSteps(states);
       }else{
-        // Steps 1, 2, 3 and 5 begin together.
+        // Inbound, Assigned Today, delivery statuses and Pickup can be requested
+        // together. Parcel cloud writes are buffered and ordered inbound first,
+        // delivery status second so current statuses win on refresh.
         const sharedCloudPromise=runStep(0,states,last);
         const inboundPromise=runStep(1,states,last);
         const assignedTodayPromise=runStep(2,states,last);
-        const firstMilePromise=runStep(4,states,last);
+        const deliveryPromise=runStep(3,states,last);
+        const firstMilePromise=runStep(5,states,last);
 
-        // Step 4 (Incoming Linehaul) starts as soon as step 2 completes.
+        // Incoming Linehaul starts as soon as the inbound export completes.
         await inboundPromise;
         if(!cancelled){
           if(last)last.textContent="Received / Transported finished. Starting Incoming Linehaul…";
-          await runStep(3,states,last);
+          await runStep(4,states,last);
         }else{
-          states[3]=skip("Stopped before Incoming Linehaul");
+          states[4]=skip("Stopped before Incoming Linehaul");
           renderSteps(states);
         }
 
-        await Promise.all([sharedCloudPromise,assignedTodayPromise,firstMilePromise]);
+        await Promise.all([sharedCloudPromise,assignedTodayPromise,deliveryPromise,firstMilePromise]);
 
         // Publish the inbound parcel export only after the other syncs are complete.
         if(parcelCloudBufferStarted&&typeof window.__badocFlushSyncAllParcelCloudBuffer==="function"){
@@ -403,7 +408,7 @@
     const button=$("syncAllBtn");if(!button||button.dataset.bound)return;
     button.dataset.bound="1";
     button.addEventListener("click",()=>run());
-    button.title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today, Incoming linehaul, and Pickup.";
+    button.title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today, Delivering / Delivered / OnHold, Incoming linehaul, and Pickup.";
     const last=$("syncAllLast");if(last)last.textContent=lastText();
     startSchedule();
   }

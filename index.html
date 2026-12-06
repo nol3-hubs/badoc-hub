@@ -149,13 +149,13 @@
   <div class="syncall-head">
     <div><strong>SPX Data</strong><span id="syncAllLast">Not synced on this device yet</span></div>
     <div class="syncall-actions">
-      <button type="button" class="syncall-btn" id="syncAllBtn" title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today, Incoming linehaul, and Pickup">⟳ Sync Now</button>
+      <button type="button" class="syncall-btn" id="syncAllBtn" title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today, Delivering / Delivered / OnHold, Incoming linehaul, and Pickup">⟳ Sync Now</button>
     </div>
   </div>
   <div class="syncall-progress" id="syncAllProgress" hidden aria-live="polite">
     <div class="syncall-progress-meta">
       <div class="syncall-progress-copy"><strong id="syncAllProgressLabel">Preparing synchronization</strong><span id="syncAllProgressDetail">Waiting for the SPX tasks to start</span></div>
-      <strong class="syncall-progress-count" id="syncAllProgressCount">0 / 5 complete</strong>
+      <strong class="syncall-progress-count" id="syncAllProgressCount">0 / 6 complete</strong>
     </div>
     <div class="syncall-progress-track" id="syncAllProgressTrack" role="progressbar" aria-label="SPX synchronization progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="syncAllProgressFill"></span></div>
   </div>
@@ -730,7 +730,7 @@
       <div class="settings-status-item"><span>Dashboard Cloud</span><strong id="settingsDashboardCloudStatus">Checking…</strong><small id="settingsDashboardCloudDetail">Reading current cloud connection</small></div>
       <div class="settings-status-item"><span>First Mile Sync</span><strong id="settingsPickupCloudStatus">Checking…</strong><small id="settingsPickupCloudDetail">Reading Orders and Tasks sync state</small></div>
       <div class="settings-status-item"><span>SPX Extension</span><strong id="settingsExtensionStatus">Checking…</strong><small id="settingsExtensionDetail">Checking this browser's extension bridge</small></div>
-      <div class="settings-status-item"><span>Last successful sync</span><strong id="settingsLastSync">—</strong><small id="settingsLastSyncDetail">This device</small></div>
+      <div class="settings-status-item"><span>Last cloud update</span><strong id="settingsLastSync">—</strong><small id="settingsLastSyncDetail">This device</small></div>
     </div>
     <div class="settings-actions-row">
       <div id="cloudTestCard"><button id="cloudTestBtn" type="button">Test Cloud Connection</button><span id="cloudTestResult">Not tested</span></div>
