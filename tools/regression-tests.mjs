@@ -172,6 +172,41 @@ test('daily reset script recognizes a valid empty parcel dataset',()=>{
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
 });
 
+test('daily reset targets the next Manila day at the 11 PM cutoff',()=>{
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const start=reset.indexOf('  function dayKey(');
+  const end=reset.indexOf('  function localResetDate()',start);
+  assert.notEqual(start,-1,'reset date helper exists');
+  assert.notEqual(end,-1,'reset date helper section ends');
+  const sandbox={__badocTime:{manilaDate:()=>new Date(2026,11,6,23,0,0)}};
+  vm.createContext(sandbox);
+  vm.runInContext(reset.slice(start,end),sandbox);
+  assert.equal(sandbox.resetDayFor(new Date(2026,11,6,22,59,0)),'2026-12-06');
+  assert.equal(sandbox.resetDayFor(new Date(2026,11,6,23,0,0)),'2026-12-07');
+  assert.equal(sandbox.resetDayFor(new Date(2026,11,7,0,5,0)),'2026-12-07');
+  assert.equal(sandbox.shiftDay('2026-12-07',-1),'2026-12-06');
+});
+
+test('daily reset verifies EOD capture before clearing operational sources',()=>{
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const historySave=reset.indexOf('await window.__badocCaptureDailyHistory("pre-reset",operationalDate)');
+  const cfrSave=reset.indexOf('await window.__badocCaptureCfrSummary(operationalDate)');
+  const sharedClear=reset.indexOf('await window.__badocClearAllSharedData()');
+  const cfrClear=reset.indexOf('await window.__badocCfr1CloudSync.resetCloud');
+  assert.ok(historySave!==-1&&cfrSave!==-1,'both EOD files are captured');
+  assert.ok(sharedClear>historySave&&sharedClear>cfrSave,'shared operational files clear only after EOD capture');
+  assert.ok(cfrClear>historySave&&cfrClear>cfrSave,'CFR1 clears only after EOD capture');
+  assert.match(reset,/await window\.__badocSharedPullNow\(\)/,'capture refreshes already-synced shared cloud data first');
+  assert.match(reset,/await markCloudReset\(client,today\)/,'shared reset marker is committed after cloud clears');
+});
+
+test('GitHub automation no longer waits until midnight to clear the operating day',()=>{
+  const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  assert.match(automation,/Performing the final 11 PM Manila cloud refresh and EOD capture/);
+  assert.match(automation,/clear and verify both cloud snapshots/i);
+  assert.doesNotMatch(automation,/Waiting until 12:00 AM Manila/);
+});
+
 
 test('cloud row insert is atomic and cannot overwrite a concurrent existing row',async()=>{
   const adapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
