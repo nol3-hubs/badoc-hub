@@ -264,8 +264,8 @@
         return;
       }
 
-      // Never run a delayed startup reset during the operating day. The normal
-      // cloud reset is allowed only from 12:00 AM until before 4:00 AM Manila.
+      // Never run an early startup reset during the operating day. The daily
+      // cloud reset runs from 11:00 PM through 3:59 AM Manila.
       if(!force&&now.getHours()>=4&&now.getHours()<23){
         setResetStatus("outside-window",{reason:"Automatic reset is allowed from 11:00 PM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
         return;
@@ -305,7 +305,7 @@
       }
       const lockNow=__badocTime.manilaDate();
       if(!force&&(resetDayFor(lockNow)!==today||(lockNow.getHours()>=4&&lockNow.getHours()<23))){
-        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 12:00 AM–4:00 AM Manila window. Shared uploads were preserved."});
+        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 11:00 PM–4:00 AM Manila window. Shared uploads were preserved."});
         return;
       }
       if(!force&&cloudMarker!==operationalDate){
@@ -319,6 +319,10 @@
       assertLease();
       setResetStatus("running");
       if(!verifiedExistingEod){
+        // Build the 11 PM snapshot from the latest records already synced to shared cloud.
+        // If the refresh fails, keep every operational source intact.
+        if(typeof window.__badocSharedPullNow!=="function")throw Error("Shared cloud refresh is unavailable; reset was stopped before capturing or clearing data");
+        try{await window.__badocSharedPullNow()}catch(error){throw Error("Latest shared-cloud data could not be refreshed; operational data was preserved: "+String(error?.message||error))}
         if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
         const beforeCapture=__badocTime.manilaDate();
         if(!force&&(resetDayFor(beforeCapture)!==today||(beforeCapture.getHours()>=4&&beforeCapture.getHours()<23))){
@@ -393,7 +397,7 @@
       setResetStatus("done");
       if(persisted){try{window.location.reload()}catch(e){}}
     }catch(e){
-      console.warn("BADOC 12:00 AM daily reset failed; will retry safely:",e);
+      console.warn("BADOC 11:00 PM daily reset failed; will retry safely:",e);
       setResetStatus("failed",{reason:String(e&&e.message||e)});
     }finally{
       if(leaseTimer)clearInterval(leaseTimer);
