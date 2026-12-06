@@ -26,6 +26,7 @@
 
   let dbPromise = null;
   let historyReady = false;
+  window.__badocActualScannedOnholdHistoryReadiness={checked:false,loaded:false,cloudLoaded:false,historyFieldPresent:false,localLoaded:false,count:0,error:""};
   let historyByKey = new Map();
   let historyIndexVersion = 0;
   let historyIndexBuiltVersion = -1;
@@ -572,6 +573,7 @@
     return cloudHistoryRefreshPromise;
   }
   async function loadHistory() {
+    let localLoaded=false,localError="";
     try {
       const db = await openDb();
       const records = await new Promise((resolve, reject) => {
@@ -583,7 +585,9 @@
         if (record?.key && record?.tn) historyByKey.set(record.key, record);
       });
       invalidateHistoryIndex();
+      localLoaded=true;
     } catch (error) {
+      localError=String(error?.message||error);
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
     }
 
@@ -631,6 +635,12 @@
         "error"
       );
     }
+    const cloudLoaded=!!cloudResult?.available;
+    const historyFieldPresent=cloudResult?.historyFieldPresent===true;
+    window.__badocActualScannedOnholdHistoryReadiness={
+      checked:true,loaded:cloudLoaded&&historyFieldPresent,cloudLoaded,historyFieldPresent,
+      localLoaded,count:historyByKey.size,error:cloudError?String(cloudError.message||cloudError):localError
+    };
     if (cloudError) window.__badocActualScannedOnholdHistoryCloudError = String(cloudError.message || cloudError);
     window.__badocRenderActualScannedByRiders?.();
   }
