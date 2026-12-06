@@ -221,6 +221,73 @@ async function extensionFetchText(url, init = {}) {
   }
 }
 
+
+async function fetchSpxRequestFromAuthenticatedPage(url, init = {}, preferredWindowId = -1) {
+  const targetUrl = new URL(String(url || ""), SPX_ORIGIN);
+  if (targetUrl.origin !== SPX_ORIGIN) {
+    throw new Error("The SPX export request must target the authenticated SPX origin.");
+  }
+
+  const tabs = await chrome.tabs.query({ url: `${SPX_ORIGIN}/*` });
+  const usable = tabs.filter(tab => !tab.discarded && Number.isInteger(Number(tab.id)));
+  const windowId = Number(preferredWindowId);
+  const sameWindow = Number.isFinite(windowId) && windowId >= 0
+    ? usable.filter(tab => Number(tab.windowId) === windowId)
+    : [];
+  const candidates = sameWindow.length ? sameWindow : usable;
+  candidates.sort((a, b) =>
+    Number(!!b.active) - Number(!!a.active) ||
+    (b.lastAccessed || 0) - (a.lastAccessed || 0)
+  );
+  const tab = candidates[0];
+  if (!tab?.id) {
+    throw new Error("Open a signed-in SPX page in this browser, then retry the Forward Order export.");
+  }
+
+  const requestInit = {
+    method: String(init.method || "GET").toUpperCase(),
+    headers: init.headers || {},
+    ...(init.body !== undefined ? { body: init.body } : {})
+  };
+  const injected = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: "MAIN",
+    args: [targetUrl.pathname + targetUrl.search, requestInit],
+    func: async (path, options) => {
+      if (location.origin !== "https://spx.shopee.ph") {
+        throw new Error("Selected tab is not on the SPX origin.");
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        // Run through the SPX page's own fetch implementation. Its request
+        // middleware supplies the session-bound security headers used by FMS.
+        const response = await window.fetch(path, {
+          ...options,
+          credentials: "include",
+          cache: "no-store",
+          redirect: "follow",
+          signal: controller.signal
+        });
+        const text = await response.text();
+        return {
+          status: response.status,
+          ok: response.ok,
+          contentType: response.headers.get("content-type") || "",
+          text
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  });
+  const response = injected?.[0]?.result;
+  if (!response || typeof response.status !== "number" || typeof response.text !== "string") {
+    throw new Error("The authenticated SPX page did not return an export response. Reload SPX and try again.");
+  }
+  return response;
+}
+
 async function extensionFetchBuffer(url, init = {}) {
   const controller = new AbortController();
   try {
@@ -771,15 +838,25 @@ async function runAssignedTodayExportSource({ endpoint, label, range, job, isFor
     preservedExportStatuses: true
   });
 
-  const response = await extensionFetchText(SPX_ORIGIN + endpoint, {
+  const response = await fetchSpxRequestFromAuthenticatedPage(SPX_ORIGIN + endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Accept": "application/json, text/plain, */*" },
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json, text/plain, */*"
+    },
     body: JSON.stringify(body)
-  });
+  }, job?.ownerPort?.sender?.tab?.windowId);
   const json = parseJsonResponse("SPX " + label + " export", response);
   if (!response.ok || Number(json?.retcode) !== 0) {
+    const detail = String(json?.message || json?.msg || json?.error || "").trim();
+    const code = json?.retcode ?? json?.code;
+    if (response.status === 403) {
+      throw new Error(label + " export request was denied by SPX (HTTP 403)." +
+        (detail ? " SPX: " + detail : code !== undefined ? " SPX code: " + String(code) : "") +
+        " The request used the signed-in SPX page session. Check that this account is authorized to export Forward Orders.");
+    }
     throw new Error(label + " export request failed: " +
-      (json?.message || "SPX export failed (HTTP " + response.status + ")."));
+      (detail || (code !== undefined ? "SPX code " + String(code) : "SPX export failed (HTTP " + response.status + ").")));
   }
 
   const taskId = Number(json?.data?.task_id || json?.task_id || 0);
@@ -1384,13 +1461,22 @@ async function submitParcelDeliveryExport(job) {
   progress(`Submitting SPX ${statusNames.join(" / ")}-only export for ${range.todayDate}…`, {
     phase: "parcel-delivery-api-export", kind: "parcel-delivery", trackingStatus: statusIds.join(","), statusName: statusNames.join(" / "), dateStart: range.todayDate, dateEnd: range.todayDate
   });
-  const response = await extensionFetchText(`${SPX_ORIGIN}${PARCEL_FORWARD_EXPORT_PATH}`, {
+  const response = await fetchSpxRequestFromAuthenticatedPage(`${SPX_ORIGIN}${PARCEL_FORWARD_EXPORT_PATH}`, {
     method: "POST",
     headers: {"Content-Type":"application/json","Accept":"application/json, text/plain, */*"},
     body: JSON.stringify(body)
-  });
+  }, job?.ownerPort?.sender?.tab?.windowId);
   const json = parseJsonResponse(`SPX ${statusNames.join(" / ")} export`, response);
-  if (!response.ok || Number(json?.retcode) !== 0) throw new Error(json?.message || `SPX ${statusNames.join(" / ")} export failed (HTTP ${response.status}).`);
+  if (!response.ok || Number(json?.retcode) !== 0) {
+    const detail = String(json?.message || json?.msg || json?.error || "").trim();
+    const code = json?.retcode ?? json?.code;
+    if (response.status === 403) {
+      throw new Error("SPX " + statusNames.join(" / ") + " export was denied (HTTP 403)." +
+        (detail ? " SPX: " + detail : code !== undefined ? " SPX code: " + String(code) : "") +
+        " Check that this account is authorized to export Forward Orders.");
+    }
+    throw new Error(detail || (code !== undefined ? "SPX code " + String(code) : `SPX ${statusNames.join(" / ")} export failed (HTTP ${response.status}).`));
+  }
   const taskId = Number(json?.data?.task_id || json?.task_id || 0);
   if (!taskId) throw new Error("SPX accepted the delivery export request but returned no task ID.");
   progress(`SPX ${statusNames.join(" / ")} export task ${taskId} created.`, {
