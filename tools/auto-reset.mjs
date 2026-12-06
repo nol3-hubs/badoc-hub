@@ -208,7 +208,12 @@ try {
   // Normal run: capture a fresh FINAL snapshot unless one already exists (retry after a partial
   // failure) or the marker is stale (live data may mix days). Recovery: keep any existing
   // snapshot, and only capture from live data when none exists.
-  const shouldCapture = IS_RECOVER ? !existingEod : (!markerIsStale && !existingFinal);
+  // At 11 PM, refresh a provisional snapshot into a FINAL capture. After
+  // midnight, keep an already readiness-verified provisional snapshot instead
+  // of rebuilding the prior day from the new day's live CFR1 ledger.
+  const afterMidnightRecovery = startedAt.hour < 4;
+  const shouldCapture = IS_RECOVER ? !existingEod
+    : (!markerIsStale && (afterMidnightRecovery ? !existingEod : !existingFinal));
   if (markerIsStale && !existingEod && !IS_RECOVER) {
     throw new Error(
       'SAFE SKIP: reset marker is ' + (markerDate || 'missing') + ' instead of ' + operationalDate +
