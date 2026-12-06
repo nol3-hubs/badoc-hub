@@ -3020,7 +3020,7 @@ html[data-theme="light"] tbody tr:hover{background:#f3f7fc!important}
 }
 
 
-/* The fixed sidebar must match the viewport; do not compensate with 125vh.
+/* The fixed sidebar must match the viewport without height scaling.
    top + bottom define the visible scrollport even with the app's 80% html zoom. */
 .side{
   position:fixed!important;
