@@ -288,6 +288,89 @@ async function fetchSpxRequestFromAuthenticatedPage(url, init = {}, preferredWin
   return response;
 }
 
+
+async function fetchSpxBufferFromAuthenticatedPage(url, init = {}, preferredWindowId = -1) {
+  const targetUrl = new URL(String(url || ""), SPX_ORIGIN);
+  if (targetUrl.origin !== SPX_ORIGIN) {
+    throw new Error("The First Mile export request must target the authenticated SPX origin.");
+  }
+
+  const tabs = await chrome.tabs.query({ url: `${SPX_ORIGIN}/*` });
+  const usable = tabs.filter(tab => !tab.discarded && Number.isInteger(Number(tab.id)));
+  const windowId = Number(preferredWindowId);
+  const sameWindow = Number.isFinite(windowId) && windowId >= 0
+    ? usable.filter(tab => Number(tab.windowId) === windowId)
+    : [];
+  const candidates = sameWindow.length ? sameWindow : usable;
+  candidates.sort((a, b) =>
+    Number(!!b.active) - Number(!!a.active) ||
+    (b.lastAccessed || 0) - (a.lastAccessed || 0)
+  );
+  const tab = candidates[0];
+  if (!tab?.id) {
+    throw new Error("Open a signed-in SPX tab in this browser, then retry the First Mile export.");
+  }
+
+  const requestInit = {
+    method: String(init.method || "GET").toUpperCase(),
+    headers: init.headers || {},
+    ...(init.body !== undefined ? { body: init.body } : {})
+  };
+  const injected = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: "MAIN",
+    args: [targetUrl.pathname + targetUrl.search, requestInit],
+    func: async (path, options) => {
+      if (location.origin !== "https://spx.shopee.ph") {
+        throw new Error("Selected tab is not on the SPX origin.");
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        // Keep binary bytes intact. executeScript results are JSON-serializable,
+        // so transfer the file as base64 and reconstruct its ArrayBuffer in SW.
+        const response = await window.fetch(path, {
+          ...options,
+          credentials: "include",
+          cache: "no-store",
+          redirect: "follow",
+          signal: controller.signal
+        });
+        const buffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+        }
+        return {
+          status: response.status,
+          ok: response.ok,
+          contentType: response.headers.get("content-type") || "",
+          contentDisposition: response.headers.get("content-disposition") || "",
+          base64: btoa(binary)
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  });
+  const result = injected?.[0]?.result;
+  if (!result || typeof result.status !== "number" || typeof result.base64 !== "string") {
+    throw new Error("The authenticated SPX page did not return a First Mile export response. Reload SPX and retry.");
+  }
+  const binary = atob(result.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return {
+    status: result.status,
+    ok: result.ok,
+    contentType: result.contentType || "",
+    contentDisposition: result.contentDisposition || "",
+    buffer: bytes.buffer
+  };
+}
+
 async function extensionFetchBuffer(url, init = {}) {
   const controller = new AbortController();
   try {
@@ -3875,8 +3958,20 @@ async function runFirstMileExportJob(job) {
     const url = buildFirstMileExportUrl(kind, date);
     // Read the response as bytes first. SPX may return JSON, CSV, or a real XLSX
     // workbook from this endpoint; response.text() corrupts binary XLSX payloads.
-    const response = await extensionFetchBuffer(url, { headers: { Accept: "application/json, text/plain, */*" } });
-    if (!response.ok) throw new Error(`SPX ${label} export failed (HTTP ${response.status}).`);
+    const response = await fetchSpxBufferFromAuthenticatedPage(
+      url,
+      { headers: { Accept: "application/json, text/plain, */*" } },
+      job?.ownerPort?.sender?.tab?.windowId
+    );
+    if (!response.ok) {
+      const preview = new TextDecoder("utf-8").decode(response.buffer).replace(/\s+/g, " ").slice(0, 240);
+      let detail = "";
+      try {
+        const payload = JSON.parse(preview);
+        detail = String(payload?.message || payload?.msg || payload?.error || "").trim();
+      } catch (_) {}
+      throw new Error(`SPX ${label} export failed (HTTP ${response.status}).` + (detail ? " SPX: " + detail : preview && response.status === 403 ? " SPX response: " + preview : ""));
+    }
 
     const responseBytes = new Uint8Array(response.buffer);
     const responseText = new TextDecoder("utf-8").decode(response.buffer).replace(/^\uFEFF/, "");
@@ -3905,7 +4000,11 @@ async function runFirstMileExportJob(job) {
         phase: "first-mile-file-mode", kind
       });
       try {
-        const fileResponse = await extensionFetchBuffer(url, { headers: { Accept: "*/*" } });
+        const fileResponse = await fetchSpxBufferFromAuthenticatedPage(
+          url,
+          { headers: { Accept: "*/*" } },
+          job?.ownerPort?.sender?.tab?.windowId
+        );
         if (!fileResponse.ok) throw new Error(`HTTP ${fileResponse.status}`);
         const head = new TextDecoder("utf-8").decode(new Uint8Array(fileResponse.buffer).slice(0, 300)).replace(/^\uFEFF/, "").trim();
         const isJson = /^\s*[\[{]/.test(head) || /json/i.test(fileResponse.contentType);
