@@ -102,7 +102,7 @@
     var row=document.createElement("span");
     row.className="health-indicator health-last-sync";
     row.id="healthLastSync";
-    row.innerHTML='<i></i><b>Last sync</b><em>—</em>';
+    row.innerHTML='<i></i><b>Last cloud update</b><em>—</em>';
     details.appendChild(row);
   }
   function updateLastSyncDetail(){
