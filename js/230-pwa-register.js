@@ -1,19 +1,6 @@
 if ("serviceWorker" in navigator) {
-  // Existing tabs keep their already-loaded JavaScript until they reload.
-  // When an updated worker takes control, reload once so the page picks up
-  // the newly stamped asset URLs and current EOD logic.
-  let hadController = !!navigator.serviceWorker.controller;
-  let reloadingForWorkerUpdate = false;
-  navigator.serviceWorker.addEventListener("controllerchange", function () {
-    if (!hadController) {
-      hadController = !!navigator.serviceWorker.controller;
-      return;
-    }
-    if (reloadingForWorkerUpdate) return;
-    reloadingForWorkerUpdate = true;
-    window.location.reload();
-  });
-
+  // Service worker updates install and take control without interrupting the
+  // current tab. Newly cached app assets load on the next normal page load.
   window.addEventListener("load", function () {
     navigator.serviceWorker.register("./sw.js", {updateViaCache:"none"}).then(function(reg){
       reg.update().catch(function(err){console.warn("Badoc Hub service worker update check:",err);});
@@ -23,13 +10,16 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-try{
-  const initSharedFilterSync=()=>setTimeout(startSharedFilterSync,1200);
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initSharedFilterSync,{once:true});
-  else initSharedFilterSync();
-}catch(e){console.warn("Filter sync init:",e)}
-
-try{const initSharedFilterSync=()=>setTimeout(startSharedFilterSync,1200);if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initSharedFilterSync,{once:true});else initSharedFilterSync();}catch(e){console.warn("Filter sync init:",e)}
+try {
+  const initSharedFilterSync = () => setTimeout(startSharedFilterSync, 1200);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSharedFilterSync, { once: true });
+  } else {
+    initSharedFilterSync();
+  }
+} catch (e) {
+  console.warn("Filter sync init:", e);
+}
 
 // Bidirectional global filter publishing: changes and clears from ANY device
 // are sent to the same shared_filter_state row.
