@@ -259,26 +259,40 @@
         for(let index=0;index<STEPS.length;index++)states[index]=skip("Stopped before this step");
         renderSteps(states);
       }else{
-        // Inbound, Assigned Today, delivery statuses and Pickup can be requested
-        // together. Parcel cloud writes are buffered and ordered inbound first,
-        // delivery status second so current statuses win on refresh.
+        // Shared cloud pull, inbound, Assigned Today and Pickup can begin
+        // together. The extension does not allow Assigned Today and the combined
+        // delivery-status export to overlap, so delivery is queued after Assigned
+        // Today finishes. Parcel cloud writes remain buffered and ordered:
+        // inbound first, delivery-status export second.
         const sharedCloudPromise=runStep(0,states,last);
         const inboundPromise=runStep(1,states,last);
         const assignedTodayPromise=runStep(2,states,last);
-        const deliveryPromise=runStep(3,states,last);
         const firstMilePromise=runStep(5,states,last);
 
-        // Incoming Linehaul starts as soon as the inbound export completes.
+        // Incoming Linehaul may join once inbound has completed.
         await inboundPromise;
+        let linehaulPromise;
         if(!cancelled){
           if(last)last.textContent="Received / Transported finished. Starting Incoming Linehaul…";
-          await runStep(4,states,last);
+          linehaulPromise=runStep(4,states,last);
         }else{
           states[4]=skip("Stopped before Incoming Linehaul");
           renderSteps(states);
+          linehaulPromise=Promise.resolve(states[4]);
         }
 
-        await Promise.all([sharedCloudPromise,assignedTodayPromise,deliveryPromise,firstMilePromise]);
+        // Assigned Today holds an exclusive SPX job slot against delivery status.
+        // Wait for its export and cloud save before starting the combined export.
+        await assignedTodayPromise;
+        if(!cancelled){
+          if(last)last.textContent="Assigned Today finished. Starting Delivering / Delivered / OnHold…";
+          await runStep(3,states,last);
+        }else{
+          states[3]=skip("Stopped before Delivering / Delivered / OnHold");
+          renderSteps(states);
+        }
+
+        await Promise.all([sharedCloudPromise,linehaulPromise,firstMilePromise]);
 
         // Publish the inbound parcel export only after the other syncs are complete.
         if(parcelCloudBufferStarted&&typeof window.__badocFlushSyncAllParcelCloudBuffer==="function"){
