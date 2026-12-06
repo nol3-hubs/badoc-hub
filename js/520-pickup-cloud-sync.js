@@ -488,7 +488,7 @@
   };
   window.__badocClearSharedPickupData=clearShared;
 
-  // Wrap the existing dashboard-wide clear. The regular 12:00 AM reset clears
+  // Wrap the existing dashboard-wide clear. The regular 11:00 PM reset clears
   // Pickup Orders/Tasks on every device but retains the reference name directory.
   // Settings > Clear all data opts into clearing that directory too.
   const oldClearAll=window.__badocClearAllSharedData;
