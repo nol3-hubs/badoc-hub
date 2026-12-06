@@ -86,15 +86,17 @@ test('PWA service-worker updates do not force a second dashboard reload',()=>{
 });
 
 
-test('Sync All refreshes delivery statuses before publishing parcel cloud data',()=>{
+test('Sync All queues delivery status after the exclusive Assigned Today SPX job',()=>{
   const sync=read('js/480-sync-all.js');
   const cloud=read('js/210-shared-cloud-sync.js');
   const html=read('index.html');
   const health=read('js/340-app-health-runtime.js');
+  const schedule=sync.slice(sync.indexOf('// Shared cloud pull'),sync.indexOf('// Publish the inbound parcel export'));
 
   assert.match(sync,/\{id:"delivery",label:"Delivering \/ Delivered \/ OnHold",run:spxButtonStep\("syncParcelDeliveryAllFromSPX","parcelDeliverySpxSyncStatus"\)\}/);
-  assert.match(sync,/const deliveryPromise=runStep\(3,states,last\)/);
-  assert.match(sync,/Promise\.all\(\[sharedCloudPromise,assignedTodayPromise,deliveryPromise,firstMilePromise\]\)/);
+  assert.match(schedule,/await assignedTodayPromise;[\s\S]*?await runStep\(3,states,last\)/);
+  assert.doesNotMatch(schedule,/const deliveryPromise=runStep\(3,states,last\)/);
+  assert.match(schedule,/const firstMilePromise=runStep\(5,states,last\)/);
   assert.match(cloud,/source==="spx-inbound"\?0:source==="spx-delivery"\?1:2/);
   assert.match(html,/0 \/ 6 complete/);
   assert.match(health,/Last cloud update/);
