@@ -1,7 +1,7 @@
 /*
   BADOC daily operational reset
-  - Uploaded Parcel + Linehaul working data: resets at 12:00 AM Asia/Manila.
-  - CFR1 cloud ledger: resets at 12:00 AM after Daily History is captured.
+  - Uploaded Parcel + Linehaul working data: resets after the 11:00 PM Asia/Manila EOD capture.
+  - CFR1 cloud ledger: resets after Daily History and CFR summary are verified.
   - One device performs the shared reset; every other device clears only its
     own local working copy after it sees the verified shared completion marker.
 
@@ -17,15 +17,26 @@
   const RESET_LOCK_TTL_MS=15*60*1000;
   const RESET_LOCK_RENEW_MS=60*1000;
   let busy=false;
+  let activeResetDay="";
 
   function setResetStatus(state,extra){
-    try{localStorage.setItem("badoc_reset_status",JSON.stringify(Object.assign({date:dayKey(),state:state,at:Date.now()},extra||{})))}catch(e){}
+    try{localStorage.setItem("badoc_reset_status",JSON.stringify(Object.assign({date:activeResetDay||dayKey(),state:state,at:Date.now()},extra||{})))}catch(e){}
   }
   function resetOwner(){
     try{return window.__badocDeviceId||(window.__badocDeviceId="d"+Math.random().toString(36).slice(2,10))}catch(e){return "d0"}
   }
   function dayKey(d=__badocTime.manilaDate()){
     return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  }
+  function shiftDay(key,amount){
+    const parts=String(key||"").split("-").map(Number);
+    if(parts.length!==3||parts.some(value=>!Number.isFinite(value)))throw Error("Invalid reset date: "+key);
+    const date=new Date(Date.UTC(parts[0],parts[1]-1,parts[2]+amount));
+    return date.getUTCFullYear()+"-"+String(date.getUTCMonth()+1).padStart(2,"0")+"-"+String(date.getUTCDate()).padStart(2,"0");
+  }
+  function resetDayFor(date){
+    const calendarDay=dayKey(date);
+    return date.getHours()>=23?shiftDay(calendarDay,1):calendarDay;
   }
   function localResetDate(){
     try{return localStorage.getItem(RESET_MARKER_LOCAL)||""}catch(e){return ""}
@@ -164,11 +175,11 @@
     return true;
   }
 
-  async function finishLocalDeviceReset(today,now){
+  async function finishLocalDeviceReset(resetDay){
     // The first device has already captured Daily History and cleared shared
     // cloud state. Recover a missing history snapshot before removing stale
     // local rows, but never issue another cloud-wide clear from this device.
-    const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
+    const operationalDate=shiftDay(resetDay,-1);
     if(typeof window.__badocLoadDailyHistorySnapshot!=="function")throw Error("Daily History recovery reader is unavailable; local reset was stopped");
     const existing=await window.__badocLoadDailyHistorySnapshot(operationalDate);
     if(!existing){
@@ -209,7 +220,7 @@
     await clearLocalWorkingData({syncCloudExemptions:false});
     if(typeof syncExceptionsFromCloud!=="function")throw Error("Exemption cloud reader is unavailable after shared reset");
     await syncExceptionsFromCloud({silent:true});
-    const persisted=rememberLocalReset(today);
+    const persisted=rememberLocalReset(resetDay);
     setResetStatus("already-done");
     if(persisted){try{window.location.reload()}catch(e){}}
     return true;
@@ -217,7 +228,8 @@
 
   async function resetAtMidnight(force){
     if(busy)return;
-    const now=__badocTime.manilaDate(),today=dayKey(now);
+    const now=__badocTime.manilaDate(),today=resetDayFor(now);
+    activeResetDay=today;
     busy=true;
     let lockClaimed=false,leaseLost=false,leaseTimer=null,renewing=false;
     const owner=resetOwner();
@@ -232,7 +244,7 @@
 
       await ensureCloudReady();
       const client=cloudClient();
-      const operationalDate=dayKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12));
+      const operationalDate=shiftDay(today,-1);
       let cloudMarker=await getCloudResetDate(client);
       let verifiedExistingEod=false;
       // Forced recovery keeps any existing snapshot (including a provisional autosave) rather
@@ -248,14 +260,14 @@
         }
       }
       if(!force&&cloudMarker===today){
-        await finishLocalDeviceReset(today,now);
+        await finishLocalDeviceReset(today);
         return;
       }
 
       // Never run a delayed startup reset during the operating day. The normal
       // cloud reset is allowed only from 12:00 AM until before 4:00 AM Manila.
-      if(!force&&now.getHours()>=4){
-        setResetStatus("outside-window",{reason:"Automatic reset is allowed only from 12:00 AM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
+      if(!force&&now.getHours()>=4&&now.getHours()<23){
+        setResetStatus("outside-window",{reason:"Automatic reset is allowed from 11:00 PM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
         return;
       }
       // The marker must prove that yesterday was already closed. A missing or
@@ -271,7 +283,7 @@
       if(typeof window.BadocCloud.claim!=="function")throw Error("Atomic daily reset lock is unavailable");
       const won=await window.BadocCloud.claim(lockName,owner,RESET_LOCK_TTL_MS);
       if(!won){
-        console.warn("12:00 AM reset: another device owns the reset lock.");
+        console.warn("11:00 PM daily reset: another device owns the reset lock.");
         setResetStatus("other-device");
         return;
       }
@@ -288,11 +300,11 @@
       // completed the reset between our first marker read and lock acquisition.
       cloudMarker=await getCloudResetDate(client);
       if(!force&&cloudMarker===today){
-        await finishLocalDeviceReset(today,now);
+        await finishLocalDeviceReset(today);
         return;
       }
       const lockNow=__badocTime.manilaDate();
-      if(!force&&(dayKey(lockNow)!==today||lockNow.getHours()>=4)){
+      if(!force&&(resetDayFor(lockNow)!==today||(lockNow.getHours()>=4&&lockNow.getHours()<23))){
         setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 12:00 AM–4:00 AM Manila window. Shared uploads were preserved."});
         return;
       }
@@ -309,7 +321,7 @@
       if(!verifiedExistingEod){
         if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
         const beforeCapture=__badocTime.manilaDate();
-        if(!force&&(dayKey(beforeCapture)!==today||beforeCapture.getHours()>=4)){
+        if(!force&&(resetDayFor(beforeCapture)!==today||(beforeCapture.getHours()>=4&&beforeCapture.getHours()<23))){
           setResetStatus("outside-window",{reason:"The reset window closed before capture began. Shared uploads were preserved."});
           return;
         }
@@ -326,7 +338,7 @@
       // Final safety check immediately before the first destructive cloud action.
       // If capture or cloud locking crossed the deadline, keep all current uploads.
       const beforeClearNow=__badocTime.manilaDate();
-      if(!force&&(dayKey(beforeClearNow)!==today||beforeClearNow.getHours()>=4)){
+      if(!force&&(resetDayFor(beforeClearNow)!==today||(beforeClearNow.getHours()>=4&&beforeClearNow.getHours()<23))){
         setResetStatus("outside-window",{reason:"Daily History was captured, but the 4:00 AM Manila reset deadline passed before cloud clearing. Shared uploads were preserved."});
         return;
       }
@@ -377,7 +389,7 @@
         await clearLocalWorkingData({syncCloudExemptions:false});
       });
       const persisted=rememberLocalReset(today);
-      console.log("BADOC 12:00 AM daily upload/linehaul/exemption/CFR1 reset completed for",today);
+      console.log("BADOC daily upload/linehaul/exemption/CFR1 reset completed for",today);
       setResetStatus("done");
       if(persisted){try{window.location.reload()}catch(e){}}
     }catch(e){
@@ -400,7 +412,7 @@
     if(window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true)return;
     resetAtMidnight(false);
   }
-  // Check on startup and every 30 seconds. Midnight is based on Manila time.
+  // Check on startup and every 30 seconds. The daily cutoff is 11:00 PM Manila time.
   setTimeout(tick,1500);
   __badocEvery(tick,30000);
 })();
