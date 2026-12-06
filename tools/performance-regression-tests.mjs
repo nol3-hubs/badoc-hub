@@ -160,20 +160,21 @@ test('Sidebar scrollbar appears only during active scrolling and hides after idl
   assert.match(sidebar,/side\.classList\.add\('is-scrolling'\)/);
   assert.match(sidebar,/setTimeout\(\(\)=>\{/);
   assert.match(sidebar,/side\.classList\.remove\('is-scrolling'\)/);
-  assert.match(css,/\.side\{\s*scrollbar-width:none!important/);
-  assert.match(css,/\.side\.is-scrolling\{\s*scrollbar-width:thin!important/);
+  assert.match(css,/\.side\{\s*scrollbar-width:thin!important;\s*scrollbar-color:transparent transparent!important/);
+  assert.match(css,/\.side\.is-scrolling\{\s*scrollbar-color:rgba\(77,163,255,\.72\) transparent!important/);
   assert.match(css,/\.side\.is-scrolling::-webkit-scrollbar-thumb/);
+  assert.match(css,/\.side::-webkit-scrollbar-button[\s\S]*?display:none!important/);
 });
 
 
 test('Sidebar scrollport is viewport-bounded and has no bottom arrow controls',()=>{
   const css=read('css/app.css');
-  const oldHeightRule=css.match(/\/\* Sidebar height compensation[\s\S]*?\/\* ===== light-mode-control-contrast-fix-v1/);
-  assert.ok(oldHeightRule);
-  assert.doesNotMatch(oldHeightRule[0],/125vh/);
-  assert.match(oldHeightRule[0],/top:0!important/);
-  assert.match(oldHeightRule[0],/bottom:0!important/);
-  assert.match(oldHeightRule[0],/height:auto!important/);
+  const boundedHeightRule=css.match(/\/\* The fixed sidebar must match the viewport[\s\S]*?\/\* ===== light-mode-control-contrast-fix-v1/);
+  assert.ok(boundedHeightRule);
+  assert.doesNotMatch(boundedHeightRule[0],/125vh/);
+  assert.match(boundedHeightRule[0],/top:0!important/);
+  assert.match(boundedHeightRule[0],/bottom:0!important/);
+  assert.match(boundedHeightRule[0],/height:auto!important/);
   assert.match(css,/\.side::-webkit-scrollbar-button[\s\S]*?display:none!important/);
   assert.match(css,/scrollbar-gutter:stable!important/);
   assert.match(css,/overscroll-behavior-y:contain!important/);
