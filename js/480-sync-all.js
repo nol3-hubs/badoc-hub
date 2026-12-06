@@ -223,6 +223,8 @@
       return false;
     }
     running=true;cancelled=false;bridgePreflightPromise=null;
+    const syncPanel=$("syncAll");
+    if(syncPanel)syncPanel.classList.remove("syncall-success-collapsed");
     const states=STEPS.map(()=>({state:"wait"}));
     const last=$("syncAllLast"),startedAt=Date.now();
     Object.keys(operationEvents).forEach(key=>delete operationEvents[key]);
@@ -336,6 +338,8 @@
     setBtn("⟳ Sync Now",false,nFail?"warn":"done");
     setTimeout(()=>{const button=$("syncAllBtn");if(button&&!running)button.dataset.mode=""},4000);
     const success=!cancelled&&nFail===0&&nSkip===0;
+    const completedPanel=$("syncAll");
+    if(completedPanel)completedPanel.classList.toggle("syncall-success-collapsed",success);
     return success;
   }
 
