@@ -98,6 +98,7 @@ try {
     typeof window.__badocCaptureDailyHistory === 'function' &&
     typeof window.__badocPreviewDailyCapture === 'function' &&
     typeof window.__badocCaptureCfrSummary === 'function' &&
+    typeof window.__badocCheckEodReadiness === 'function' &&
     typeof window.__badocRunDailyReset === 'function' &&
     !!window.BadocCloud,
     60000, 'Badoc Hub automation functions'
@@ -132,11 +133,18 @@ try {
         Array.isArray(current.rows);
     } catch (_) { return false; }
   }, timeout, 'parcel count data to load');
+  const waitForEodSourceChecks = async timeout => waitForPageCondition(() => {
+    const shared = window.__badocEodSharedCloudSources || {};
+    return shared.parcelCount?.checked === true && shared.assignedToday?.checked === true &&
+      window.__badocRidersDataCloudLoaded === true &&
+      window.__badocActualScannedOnholdHistoryReadiness?.checked === true;
+  }, timeout, 'Parcel Count, Assigned Today, Riders Data, and OnHold history source checks');
 
   console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(90000);
   await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
+  await waitForEodSourceChecks(60000);
 
   // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
   const firstPreview = await page.evaluate(async date => {
@@ -149,7 +157,8 @@ try {
       onHold: Number(preview.onHold) || 0,
       cfr1Total: Number(preview.cfr1Total) || 0,
       cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0
+      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
+      eodReadiness: preview.eodReadiness || null
     };
   }, operationalDate);
   const firstStats = await page.evaluate(() => ({
@@ -168,7 +177,9 @@ try {
     ]);
     return {
       dailyHistory: !!(history && history.date === date && history.metrics),
-      cfrSummary: !!(cfr && cfr.date === date)
+      cfrSummary: !!(cfr && cfr.date === date),
+      readinessVerified: !!(history?.eodReadiness?.complete === true && cfr?.eodReadiness?.complete === true &&
+        history?.eodReadiness?.date === date && cfr?.eodReadiness?.date === date)
     };
   }, verificationDate);
   console.log('EOD verification for ' + verificationDate + ': ' + JSON.stringify(previousEod));
@@ -221,6 +232,7 @@ try {
 
   await page.evaluate(async () => { await window.__badocSharedPullNow(); });
   await waitForParcelData(60000);
+  await waitForEodSourceChecks(60000);
 
   await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
 
@@ -235,7 +247,8 @@ try {
       onHold: Number(preview.onHold) || 0,
       cfr1Total: Number(preview.cfr1Total) || 0,
       cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0
+      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
+      eodReadiness: preview.eodReadiness || null
     };
   }, operationalDate);
   const finalStats = await page.evaluate(() => ({
