@@ -27,6 +27,16 @@
   let dbPromise = null;
   let historyReady = false;
   let historyByKey = new Map();
+  let historyIndexVersion = 0;
+  let historyIndexBuiltVersion = -1;
+  let historyByTrackingKey = new Map();
+  let assignedLedgerSource = null;
+  let assignedLedgerSourceLength = -1;
+  let assignedLedgerByTrackingKey = new Map();
+  let riderRosterSource = null;
+  let riderRosterSourceLength = -1;
+  let riderRosterById = new Map();
+  let riderRosterByName = new Map();
   let writeChain = Promise.resolve();
   let cloudWriteChain = Promise.resolve();
   let pendingSharedHistoryRows = [];
@@ -45,8 +55,9 @@
   function compact(value) {
     return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   }
-  // Normalise each distinct column name once; headers repeat on every row.
+  // Normalize each distinct header once, then cache its normalized field map per row.
   const compactCache = new Map();
+  const rowFieldIndexCache = new WeakMap();
   function compactCached(name) {
     let cached = compactCache.get(name);
     if (cached === undefined) {
@@ -56,16 +67,24 @@
     }
     return cached;
   }
+  function rowFieldIndex(row) {
+    if (!row || typeof row !== "object") return null;
+    let index = rowFieldIndexCache.get(row);
+    if (index) return index;
+    index = new Map();
+    Object.keys(row).forEach(name => {
+      const normalized = compactCached(name);
+      if (!index.has(normalized)) index.set(normalized, name);
+    });
+    rowFieldIndexCache.set(row, index);
+    return index;
+  }
   function field(row, aliases) {
-    const keys = Object.keys(row || {});
+    const index = rowFieldIndex(row);
+    if (!index) return "";
     for (const alias of aliases) {
-      const wanted = compactCached(alias);
-      let found = "";
-      for (let i = 0; i < keys.length; i++) {
-        const name = keys[i];
-        if (compactCached(name) === wanted && String(row[name] ?? "").trim() !== "") { found = name; break; }
-      }
-      if (found) return String(row[found]).trim();
+      const found = index.get(compactCached(alias));
+      if (found !== undefined && String(row[found] ?? "").trim() !== "") return String(row[found]).trim();
     }
     return "";
   }
@@ -132,6 +151,65 @@
   function explicitOnhold(row) {
     const status = norm(field(row, STATUS_ALIASES)).replace(/[_-]+/g, " ").replace(/\s+/g, " ");
     return ["ONHOLD", "ON HOLD", "LMHUB ONHOLD", "LMHUB ON HOLD"].includes(status);
+  }
+  function invalidateHistoryIndex() {
+    historyIndexVersion++;
+  }
+  function invalidateAssignedLedgerIndex() {
+    assignedLedgerSource = null;
+    assignedLedgerSourceLength = -1;
+  }
+  function invalidateRiderRosterIndex() {
+    riderRosterSource = null;
+    riderRosterSourceLength = -1;
+  }
+  function ensureHistoryTrackingIndex() {
+    if (historyIndexBuiltVersion === historyIndexVersion) return historyByTrackingKey;
+    const index = new Map();
+    historyByKey.forEach(record => {
+      const tnKey = key(record?.tn);
+      if (!tnKey) return;
+      if (!index.has(tnKey)) index.set(tnKey, []);
+      index.get(tnKey).push(record);
+    });
+    index.forEach(rows => rows.sort((a,b) =>
+      String(b.onholdDate || "").localeCompare(String(a.onholdDate || "")) ||
+      Number(b.recordedAt || 0) - Number(a.recordedAt || 0)
+    ));
+    historyByTrackingKey = index;
+    historyIndexBuiltVersion = historyIndexVersion;
+    return historyByTrackingKey;
+  }
+  function ensureAssignedLedgerIndex() {
+    const rows = Array.isArray(window.__badocActualScannedAssignedLedgerRows)
+      ? window.__badocActualScannedAssignedLedgerRows : [];
+    if (rows === assignedLedgerSource && rows.length === assignedLedgerSourceLength) return assignedLedgerByTrackingKey;
+    const index = new Map();
+    rows.forEach(item => {
+      const tnKey = key(item?.trackingKey || item?.trackingNumber);
+      if (!tnKey) return;
+      if (!index.has(tnKey)) index.set(tnKey, []);
+      index.get(tnKey).push(item);
+    });
+    assignedLedgerSource = rows;
+    assignedLedgerSourceLength = rows.length;
+    assignedLedgerByTrackingKey = index;
+    return assignedLedgerByTrackingKey;
+  }
+  function ensureRiderRosterIndex() {
+    const rows = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
+    if (rows === riderRosterSource && rows.length === riderRosterSourceLength) return;
+    const byId = new Map(), byName = new Map();
+    rows.forEach(row => {
+      const id = key(row?.["Driver ID"]);
+      const name = key(row?.["Driver Name"]);
+      if (id && !byId.has(id)) byId.set(id, row);
+      if (name && !byName.has(name)) byName.set(name, row);
+    });
+    riderRosterSource = rows;
+    riderRosterSourceLength = rows.length;
+    riderRosterById = byId;
+    riderRosterByName = byName;
   }
   function openDb() {
     if (dbPromise) return dbPromise;
@@ -200,11 +278,9 @@
     return parsed?.dateKey || fallback;
   }
   function riderVehicle(riderId, riderName, fallback = "") {
-    const roster = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
-    const matched = roster.find(row =>
-      (riderId && key(row["Driver ID"]) === key(riderId)) ||
-      (riderName && key(row["Driver Name"]) === key(riderName))
-    );
+    ensureRiderRosterIndex();
+    const matched = (riderId && riderRosterById.get(key(riderId))) ||
+      (riderName && riderRosterByName.get(key(riderName))) || null;
     const rosterVehicle = matched
       ? field(matched, ["Vehicle Type", "Rider Vehicle Type", "Driver Vehicle Type", "Vehicle", "Vehicle Category", "Fleet Type"])
       : "";
@@ -214,11 +290,7 @@
     const trackingKey = key(tn);
     const dateKey = dateKeyFromRaw(date, todayManilaKey());
     if (!trackingKey || !dateKey) return null;
-    const rows = Array.isArray(window.__badocActualScannedAssignedLedgerRows)
-      ? window.__badocActualScannedAssignedLedgerRows : [];
-    const sameTrackingNumber = rows.filter(item =>
-      key(item?.trackingKey || item?.trackingNumber) === trackingKey
-    );
+    const sameTrackingNumber = ensureAssignedLedgerIndex().get(trackingKey) || [];
     let matches = sameTrackingNumber.filter(item => String(item?.dateKey || "") === dateKey);
     // A parcel can enter OnHold or receive a later status export after its
     // original Assigned Today date. For those history events, retain the
@@ -383,6 +455,7 @@
       }
     });
     if (!changed.length) return Promise.resolve();
+    invalidateHistoryIndex();
     saveLegacyKeys();
     writeChain = writeChain.then(async () => {
       const db = await openDb();
@@ -509,6 +582,7 @@
       records.forEach(record => {
         if (record?.key && record?.tn) historyByKey.set(record.key, record);
       });
+      invalidateHistoryIndex();
     } catch (error) {
       console.warn("BADOC Actual Scanned OnHold history could not be loaded:", error);
     }
@@ -563,18 +637,18 @@
   function historiesForTrackingNumber(tn) {
     const tnKey = key(tn);
     if (!tnKey) return [];
-    return [...historyByKey.values()]
-      .filter(record => key(record.tn) === tnKey)
-      .sort((a, b) => String(b.onholdDate || "").localeCompare(String(a.onholdDate || "")) || Number(b.recordedAt || 0) - Number(a.recordedAt || 0));
+    return ensureHistoryTrackingIndex().get(tnKey) || [];
   }
-  function findHistory(tn, row, preferredDate = "") {
-    const matching = historiesForTrackingNumber(tn);
+  function findHistoryFromMatches(matching, row, preferredDate = "") {
     if (!matching.length) return null;
     const eventRaw = field(row, ONHOLD_TIME_ALIASES) || field(row, PICKUP_ALIASES);
     const parsed = parseManilaStamp(eventRaw);
     const targetDate = parsed?.dateKey || String(preferredDate || "").trim();
     if (targetDate) return matching.find(record => record.onholdDate === targetDate) || null;
     return matching[0];
+  }
+  function findHistory(tn, row, preferredDate = "") {
+    return findHistoryFromMatches(historiesForTrackingNumber(tn), row, preferredDate);
   }
   function historyRiderKey(record) {
     if (record?.riderId) return "ID:" + key(record.riderId);
@@ -590,11 +664,9 @@
     const riderId = INVALID_DRIVER.test(rawId) ? "" : rawId;
     const riderName = INVALID_DRIVER.test(rawName) ? "" : rawName;
     if (!riderId && !riderName) return false;
-    const roster = typeof ridersData !== "undefined" && Array.isArray(ridersData) ? ridersData : [];
-    const matched = roster.find(item =>
-      (riderId && key(item["Driver ID"]) === key(riderId)) ||
-      (riderName && key(item["Driver Name"]) === key(riderName))
-    );
+    ensureRiderRosterIndex();
+    const matched = (riderId && riderRosterById.get(key(riderId))) ||
+      (riderName && riderRosterByName.get(key(riderName))) || null;
     record.actualId = riderId || String(matched?.["Driver ID"] || "").trim();
     record.actualName = (riderId && matched ? String(matched["Driver Name"] || "").trim() : "") ||
       riderName || String(matched?.["Driver Name"] || "").trim() ||
@@ -608,7 +680,7 @@
     record.assignmentRecovered = true;
     record.attributionSource = "Planning Board Assigned Today cloud ledger";
     if (record.assigned) {
-      const planned = roster.find(item => key(item["Driver Name"]) === key(record.assigned));
+      const planned = riderRosterByName.get(key(record.assigned));
       const plannedId = String(planned?.["Driver ID"] || "").trim();
       record.comparison = record.actualId && plannedId
         ? (key(record.actualId) === key(plannedId) ? "Match" : "Mismatch")
@@ -620,7 +692,7 @@
     if (!data || !Array.isArray(data.records)) return data;
     data.records.forEach(record => {
       const matching = historiesForTrackingNumber(record.tn);
-      const historical = findHistory(record.tn, record.row, record.onhold ? record.date : "");
+      const historical = findHistoryFromMatches(matching, record.row, record.onhold ? record.date : "");
       record.currentOnhold = record.onhold === true;
       record.everOnhold = matching.length > 0 || record.currentOnhold;
       record.onholdHistory = matching;
@@ -847,30 +919,41 @@
   }
 
   function patchedRender() {
-    // This table can contain thousands of parcel rows. Keep data capture in its
-    // dedicated event handler, but render the table only while its page is open.
-    const actualPage=document.getElementById("actualScannedByRiders");
+    // Skip hidden-page work and coalesce bursts of cloud/data events into one frame.
+    const actualPage = document.getElementById("actualScannedByRiders");
     if(!actualPage||!actualPage.classList.contains("active"))return;
-    // Move to the new Manila operating date after midnight. Explicit All dates
-    // remains a user choice until the next Manila date rollover.
-    const today = todayManilaKey();
-    const dateSelect = document.getElementById("actualScanDate");
-    if (lastRenderManilaDayKey && lastRenderManilaDayKey !== today && dateSelect) dateSelect.value = today;
-    lastRenderManilaDayKey = today;
-    // Capture filter selections before the base renderer rebuilds its dropdowns;
-    // the history module then restores values that exist only in OnHold history.
-    const savedFilters = selectedFilters();
-    // Save the old snapshot before the main message handler can replace it.
-    captureCurrentStateIfChanged();
-    if (baseRender) baseRender();
-    if (!baseGetData || !historyReady) return;
-    try {
-      const data = applyHistory(baseGetData());
-      refreshVisibleCounts(data, savedFilters);
-      window.__badocActualScannedHistoryReady = true;
-    } catch (error) {
-      console.warn("BADOC Actual Scanned historical OnHold rendering failed:", error);
-    }
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(()=>{
+      renderQueued = false;
+      const today = todayManilaKey();
+      const dateSelect = document.getElementById("actualScanDate");
+      if (lastRenderManilaDayKey && lastRenderManilaDayKey !== today && dateSelect) dateSelect.value = today;
+      lastRenderManilaDayKey = today;
+      const savedFilters = selectedFilters();
+      if (!baseRender || !baseGetData || !historyReady) {
+        if (baseRender) baseRender();
+        return;
+      }
+      try {
+        captureCurrentStateIfChanged();
+        // Build the parcel cohort once. The base module stores the snapshot,
+        // while this history renderer owns the DOM and avoids a duplicate paint.
+        window.__badocActualScannedHistoryOwnsRender = true;
+        baseRender();
+        const snapshot = window.__badocActualScannedLastBuiltData;
+        if (!snapshot) throw new Error("Actual Scanned parcel snapshot was not built.");
+        const data = applyHistory(snapshot);
+        refreshVisibleCounts(data, savedFilters);
+        window.__badocActualScannedHistoryReady = true;
+      } catch (error) {
+        console.warn("BADOC Actual Scanned historical OnHold rendering failed:", error);
+        window.__badocActualScannedHistoryOwnsRender = false;
+        baseRender();
+      } finally {
+        window.__badocActualScannedHistoryOwnsRender = false;
+      }
+    });
   }
 
   // Capture OnHold evidence from the Planning Board Assigned Today export.
@@ -883,12 +966,11 @@
   }, true);
   window.addEventListener("badoc:parcel-data-updated", captureCurrentState);
   window.addEventListener("badoc:assigned-today-ledger-updated", function () {
+    invalidateAssignedLedgerIndex();
     window.__badocRenderActualScannedByRiders?.();
     if(historyReady)refreshSharedHistoryFromCloud().catch(()=>{});
   });
-  window.addEventListener("badoc:riders-data-updated", function () {
-    window.__badocRenderActualScannedByRiders?.();
-  });
+  window.addEventListener("badoc:riders-data-updated", invalidateRiderRosterIndex);
   window.addEventListener("badoc:actual-scanned-onhold-history-updated", event => {
     mergeSharedHistoryRows(Array.isArray(event?.detail?.rows) ? event.detail.rows : [])
       .catch(error => console.warn("BADOC shared OnHold history merge:", error));

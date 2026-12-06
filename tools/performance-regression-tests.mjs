@@ -54,3 +54,19 @@ test('Parcel Count avoids duplicate calculations and defers hidden large tables'
   assert.match(showPage,/p==="records"&&window\.__badocRecordTableRenderDirty/);
   assert.match(showPage,/p==="misrouted"&&window\.__badocMisTableRenderDirty/);
 });
+
+
+test('Actual Scanned uses one cached parcel build and indexed repeated lookups',()=>{
+  const actual=read('actual-scanned.js');
+  const history=read('js/580-actual-scanned-onhold-history.js');
+
+  assert.match(actual,/const ROW_HEADER_INDEX_CACHE=new WeakMap\(\)/);
+  assert.match(actual,/window\.__badocActualScannedLastBuiltData=data/);
+  assert.match(actual,/window\.__badocActualScannedHistoryOwnsRender===true/);
+  assert.match(history,/function ensureHistoryTrackingIndex\(\)/);
+  assert.match(history,/function ensureAssignedLedgerIndex\(\)/);
+  assert.match(history,/function ensureRiderRosterIndex\(\)/);
+  assert.match(history,/requestAnimationFrame\(\(\)=>/);
+  assert.match(history,/const data = applyHistory\(snapshot\)/);
+  assert.doesNotMatch(history,/return \[\.\.\.historyByKey\.values\(\)\][\s\S]{0,120}\.filter\(record => key\(record\.tn\) === tnKey\)/);
+});
