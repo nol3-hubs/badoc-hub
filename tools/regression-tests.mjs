@@ -179,6 +179,7 @@ test('scheduled EOD runner waits for the 11 PM Manila window and tolerates queue
   assert.ok(workflow.includes("cron: '10 17 * * *'"));
   assert.ok(workflow.includes('timeout-minutes: 360'));
   assert.ok(automation.includes('function clearStartWindowOpen(t)'));
+  assert.ok(automation.includes('if((IS_SCHEDULED||IS_RECOVER)&&!clearStartWindowOpen(windowCheckAt))'));
   assert.ok(automation.includes('CLEAR PRIORITY: EOD snapshot and CFR summary are already verified'));
   assert.ok(automation.includes('if (!skipLiveRefreshForVerifiedEod)'));
   assert.ok(automation.includes('t.hour === 1 && t.minute >= 30'));

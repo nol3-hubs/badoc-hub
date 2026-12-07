@@ -87,6 +87,10 @@ async function waitForScheduledResetWindow() {
   console.log("EOD reset window confirmed at "+checkedAt.date+" "+checkedAt.hour+":"+checkedAt.minute+" Manila.");
 }
 await waitForScheduledResetWindow();
+const windowCheckAt=manilaNow();
+if((IS_SCHEDULED||IS_RECOVER)&&!clearStartWindowOpen(windowCheckAt)){
+  throw new Error('SAFE SKIP: this run started too late to protect the 30-minute operational clear window. The final clear must start before 1:30 AM Manila; no live data was cleared.');
+}
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ timezoneId: 'Asia/Manila', viewport: { width: 1440, height: 1000 } });
