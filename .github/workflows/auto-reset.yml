@@ -4,7 +4,7 @@ on:
   schedule:
     # GitHub's scheduler is best-effort. The first successful run after 11 PM
     # saves and verifies today's EOD + CFR files, then clears operational sources.
-    # Last retry is 1:40 AM; final clear starts before 1:50 AM and stops at 2:00 AM.
+    # Last retry is 1:10 AM; verified EOD retries then stop so the clear has a reserved 30 minutes before 2:00 AM.
     # Later slots are retries; a completed shared reset marker makes them exit safely.
     - cron: '0 13 * * *'   # 9:00 PM Manila — start early and wait for the 11 PM cutoff
     - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
@@ -14,12 +14,11 @@ on:
     - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
     - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
     - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
-    - cron: '23 17 * * *'  # 1:23 AM Manila — recovery
-    - cron: '40 17 * * *'  # 1:40 AM Manila — last scheduled retry before the 1:50 AM clear cutoff
+    - cron: '10 17 * * *'  # 1:10 AM Manila — last scheduled EOD retry; reserve final 30 minutes for clear
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preflight = check only (default). eod-reset = save verified EOD and clear before the 2 AM Manila hard cutoff. recover-reset = confirmed recovery inside the same 11 PM–2 AM window.'
+        description: 'preflight = check only (default). eod-reset = save verified EOD and clear before the 2 AM Manila hard cutoff. recover-reset = confirmed recovery inside the same 11 PM–2 AM window; clear must start by 1:30 AM.'
         type: choice
         default: preflight
         options:

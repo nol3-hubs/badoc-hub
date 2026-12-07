@@ -44,7 +44,7 @@
   }
   function resetClearStartOpen(resetDay,date=__badocTime.manilaDate()){
     const hour=date.getHours(),minute=date.getMinutes();
-    return resetWindowOpen(resetDay,date)&&!(hour===1&&minute>=50);
+    return resetWindowOpen(resetDay,date)&&!(hour===1&&minute>=30);
   }
   function localResetDate(){
     try{return localStorage.getItem(RESET_MARKER_LOCAL)||""}catch(e){return ""}
@@ -248,7 +248,7 @@
     const lockName="daily-reset-"+today;
     try{
       if(!resetClearStartOpen(today,now)){
-        setResetStatus("outside-window",{reason:"The 1:50 AM clear-start cutoff or 2:00 AM hard reset cutoff has passed. This device's operational data was preserved."});
+        setResetStatus("outside-window",{reason:"The 1:30 AM clear-start cutoff or 2:00 AM hard reset cutoff has passed. This device's operational data was preserved."});
         return;
       }
       const localMarker=localResetDate();
@@ -287,9 +287,9 @@
       }
 
       // Hard stop applies to every entry point, including confirmed recovery.
-      // Do not begin a reset after 1:49 AM or outside the 11 PM–2 AM window.
+      // Do not begin a reset after 1:29 AM or outside the 11 PM–2 AM window.
       if(!resetClearStartOpen(today,now)){
-        setResetStatus("outside-window",{reason:"Daily EOD reset/clear is allowed from 11:00 PM until 1:49 AM Manila only. The hard cutoff is 2:00 AM. Shared uploads were preserved."});
+        setResetStatus("outside-window",{reason:"Daily EOD reset/clear must start by 1:29 AM Manila to reserve 30 minutes for completion. The hard cutoff is 2:00 AM. Shared uploads were preserved."});
         return;
       }
       // The marker must prove that yesterday was already closed. A missing or
@@ -367,7 +367,7 @@
       // If preflight/capture runs late, leave all operational sources untouched.
       const beforeClearNow=__badocTime.manilaDate();
       if(!resetClearStartOpen(today,beforeClearNow)){
-        setResetStatus("outside-window",{reason:"Daily History was captured, but the final clear cutoff (1:50 AM Manila) was reached. Shared operational data was preserved."});
+        setResetStatus("outside-window",{reason:"Daily History was captured, but the final clear cutoff (1:30 AM Manila) was reached. Shared operational data was preserved."});
         return;
       }
       // Clear authoritative shared uploads and linehaul first.
@@ -420,6 +420,7 @@
         if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila reset cutoff passed before local cleanup; local working data was preserved for this device");
         await clearLocalWorkingData({syncCloudExemptions:false});
       });
+      if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila hard cutoff passed before the full operational clear completed; reset was not reported as done");
       const persisted=rememberLocalReset(today);
       console.log("BADOC daily upload/linehaul/exemption/CFR1 reset completed for",today);
       setResetStatus("done");
@@ -438,7 +439,7 @@
 
   window.__badocRunDailyReset=function(){return resetAtMidnight(false)};
   // Manual recovery only (GitHub "recover-reset" mode): may bypass stale-marker checks,
-  // but it still obeys the 1:50 AM clear-start and 2:00 AM hard cutoffs. Never called by the timer.
+  // but it still obeys the 1:30 AM clear-start and 2:00 AM hard cutoffs. Never called by the timer.
   window.__badocRunDailyResetForced=function(){return resetAtMidnight(true)};
   function tick(){
     if(window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true)return;

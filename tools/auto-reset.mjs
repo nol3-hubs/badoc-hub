@@ -10,7 +10,7 @@ const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
 //   eod-reset     the normal 11 PM save + operational reset, same window rules as a scheduled run
 //                 (lets an external timer invoke the same guarded flow)
 //   recover-reset manual recovery after a missed night: bypasses stale-marker checks,
-//                 but still obeys the 11 PM–2 AM reset window and 1:50 AM clear cutoff
+//                 but still obeys the 11 PM–2 AM reset window and 1:30 AM clear-start cutoff
 const MODE = String(process.env.MODE || '').trim();
 const CONFIRM = String(process.env.CONFIRM || '').trim();
 const IS_RECOVER = EVENT !== 'schedule' && MODE === 'recover-reset';
@@ -54,9 +54,8 @@ function inResetWindow(t) {
     (t.date === resetDate && t.hour < 2);
 }
 function clearStartWindowOpen(t) {
-  // Leave a ten-minute buffer so the destructive clear is not initiated
-  // close to the 2:00 AM hard stop.
-  return inResetWindow(t) && !(t.date === resetDate && t.hour === 1 && t.minute >= 50);
+  // Reserve the final 30 minutes for the destructive operational clear.
+  return inResetWindow(t) && !(t.date === resetDate && t.hour === 1 && t.minute >= 30);
 }
 if (IS_RECOVER && CONFIRM !== 'RESET') {
   throw new Error('recover-reset needs the confirm input set to RESET. Run mode=preflight first and check the numbers.');
@@ -140,6 +139,19 @@ try {
   });
   console.log('Shared reset marker: ' + (markerDate || 'missing') + '; expected operational date: ' + operationalDate);
 
+  const midnightClearPriority = (IS_SCHEDULED || IS_RECOVER) && startedAt.hour < 2;
+  const existingEodForClear = midnightClearPriority
+    ? await page.evaluate(async date => {
+        if (typeof window.__badocEodStatus !== 'function') return false;
+        const status = await window.__badocEodStatus(date);
+        return !!(status && status.exists === true && status.readinessVerified === true);
+      }, operationalDate)
+    : false;
+  const skipLiveRefreshForVerifiedEod = midnightClearPriority && existingEodForClear;
+  if (skipLiveRefreshForVerifiedEod) {
+    console.log('CLEAR PRIORITY: EOD snapshot and CFR summary are already verified. Reusing them and skipping repeat cloud refresh/previews so the operational clear can start sooner.');
+  }
+
   if ((IS_SCHEDULED || IS_RECOVER) && markerDate === resetDate) {
     console.log('Already reset for ' + resetDate + '; leaving data untouched.');
     process.exit(0);
@@ -160,34 +172,36 @@ try {
       window.__badocActualScannedOnholdHistoryReadiness?.checked === true;
   }, timeout, 'Parcel Count, Assigned Today, Riders Data, and OnHold history source checks');
 
-  console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
-  await page.evaluate(async () => { await window.__badocSharedPullNow(); });
-  await waitForParcelData(90000);
-  await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
-  await waitForEodSourceChecks(60000);
+  if (!skipLiveRefreshForVerifiedEod) {
+    console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
+    await page.evaluate(async () => { await window.__badocSharedPullNow(); });
+    await waitForParcelData(90000);
+    await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
+    await waitForEodSourceChecks(60000);
 
-  // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
-  const firstPreview = await page.evaluate(async date => {
-    const preview = await window.__badocPreviewDailyCapture(date);
-    if (!preview || preview.date !== date) throw new Error('Daily History preview returned an invalid date.');
-    return {
-      date: preview.date,
-      totalVolume: Number(preview.totalVolume) || 0,
-      delivered: Number(preview.delivered) || 0,
-      onHold: Number(preview.onHold) || 0,
-      cfr1Total: Number(preview.cfr1Total) || 0,
-      cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
-      eodReadiness: preview.eodReadiness || null
-    };
-  }, operationalDate);
-  const firstStats = await page.evaluate(() => ({
-    valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
-    misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
-    batches: Array.isArray(batches) ? batches.length : 0
-  }));
-  console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
-  console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
+    // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
+    const firstPreview = await page.evaluate(async date => {
+      const preview = await window.__badocPreviewDailyCapture(date);
+      if (!preview || preview.date !== date) throw new Error('Daily History preview returned an invalid date.');
+      return {
+        date: preview.date,
+        totalVolume: Number(preview.totalVolume) || 0,
+        delivered: Number(preview.delivered) || 0,
+        onHold: Number(preview.onHold) || 0,
+        cfr1Total: Number(preview.cfr1Total) || 0,
+        cfr1Scanned: Number(preview.cfr1Scanned) || 0,
+        cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
+        eodReadiness: preview.eodReadiness || null
+      };
+    }, operationalDate);
+    const firstStats = await page.evaluate(() => ({
+      valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
+      misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
+      batches: Array.isArray(batches) ? batches.length : 0
+    }));
+    console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
+    console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
+  }
 
   const verificationDate = (IS_SCHEDULED || IS_RECOVER) ? operationalDate : addDays(startedAt.date, -1);
   const previousEod = await page.evaluate(async date => {
@@ -252,38 +266,42 @@ try {
   // The first successful scheduled run after 11:00 PM captures the latest
   // data already synchronized to shared cloud and then performs the guarded
   // operational clear immediately. No SPX import or scan is triggered.
-  console.log('Performing the final 11 PM Manila cloud refresh and EOD capture.');
-  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: outside the 11 PM EOD window.');
+  if (!skipLiveRefreshForVerifiedEod) {
+    console.log('Performing the final 11 PM Manila cloud refresh and EOD capture.');
+    if (!windowOk(manilaNow())) throw new Error('SAFE STOP: outside the 11 PM EOD window.');
 
-  await page.evaluate(async () => { await window.__badocSharedPullNow(); });
-  await waitForParcelData(60000);
-  await waitForEodSourceChecks(60000);
+    await page.evaluate(async () => { await window.__badocSharedPullNow(); });
+    await waitForParcelData(60000);
+    await waitForEodSourceChecks(60000);
 
-  await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
+    await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
 
-  // Rebuild the current EOD preview from live dashboard data before saving.
-  const finalPreview = await page.evaluate(async date => {
-    const preview = await window.__badocPreviewDailyCapture(date);
-    if (!preview || preview.date !== date) throw new Error('Final Daily History preview returned an invalid date.');
-    return {
-      date: preview.date,
-      totalVolume: Number(preview.totalVolume) || 0,
-      delivered: Number(preview.delivered) || 0,
-      onHold: Number(preview.onHold) || 0,
-      cfr1Total: Number(preview.cfr1Total) || 0,
-      cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-      cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
-      eodReadiness: preview.eodReadiness || null
-    };
-  }, operationalDate);
-  const finalStats = await page.evaluate(() => ({
-    valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
-    misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
-    cfr1: Number(window.__badocCfr1Details && window.__badocCfr1Details.totalCount || 0)
-  }));
-  console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
-  console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
-  if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final cloud refresh completed outside the 11 PM operational reset window.');
+    // Rebuild the current EOD preview from live dashboard data before saving.
+    const finalPreview = await page.evaluate(async date => {
+      const preview = await window.__badocPreviewDailyCapture(date);
+      if (!preview || preview.date !== date) throw new Error('Final Daily History preview returned an invalid date.');
+      return {
+        date: preview.date,
+        totalVolume: Number(preview.totalVolume) || 0,
+        delivered: Number(preview.delivered) || 0,
+        onHold: Number(preview.onHold) || 0,
+        cfr1Total: Number(preview.cfr1Total) || 0,
+        cfr1Scanned: Number(preview.cfr1Scanned) || 0,
+        cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
+        eodReadiness: preview.eodReadiness || null
+      };
+    }, operationalDate);
+    const finalStats = await page.evaluate(() => ({
+      valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
+      misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
+      cfr1: Number(window.__badocCfr1Details && window.__badocCfr1Details.totalCount || 0)
+    }));
+    console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
+    console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
+    if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final cloud refresh completed outside the 11 PM operational reset window.');
+  } else {
+    console.log('CLEAR PRIORITY: no new capture is required; the date-specific Daily History and CFR summary have already passed cloud read-back and readiness verification.');
+  }
 
   if (shouldCapture) {
     console.log('Saving Daily History for ' + operationalDate + '.');
@@ -316,7 +334,7 @@ try {
   const beforeReset = manilaNow();
   const resetTimeOk = clearStartWindowOpen(beforeReset);
   if (!resetTimeOk) {
-    throw new Error('SAFE STOP: final operational clear must start before 1:50 AM Manila; the hard reset cutoff is 2:00 AM. EOD files remain saved and operational sources remain preserved.');
+    throw new Error('SAFE STOP: final operational clear must start before 1:30 AM Manila so the clear has 30 minutes to finish before the 2:00 AM hard stop. EOD files remain saved and operational sources remain preserved.');
   }
   const resetDeadlineMs = Math.max(1000,Date.parse(resetDate+'T02:00:00+08:00')-Date.now());
   await page.evaluate(forced => {

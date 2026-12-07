@@ -176,12 +176,16 @@ test('scheduled EOD runner waits for the 11 PM Manila window and tolerates queue
   assert.ok(automation.includes('T23:00:00+08:00'));
   assert.ok(automation.includes('startedAt.hour < 2 ? addDays(startedAt.date, -1) : startedAt.date'));
   assert.ok(workflow.includes("cron: '0 13 * * *'"));
-  assert.ok(workflow.includes("cron: '40 17 * * *'"));
+  assert.ok(workflow.includes("cron: '10 17 * * *'"));
   assert.ok(workflow.includes('timeout-minutes: 360'));
   assert.ok(automation.includes('function clearStartWindowOpen(t)'));
-  assert.ok(automation.includes('t.hour === 1 && t.minute >= 50'));
+  assert.ok(automation.includes('CLEAR PRIORITY: EOD snapshot and CFR summary are already verified'));
+  assert.ok(automation.includes('if (!skipLiveRefreshForVerifiedEod)'));
+  assert.ok(automation.includes('t.hour === 1 && t.minute >= 30'));
   assert.ok(automation.includes('t.hour < 2'));
   assert.ok(!automation.includes('IS_RECOVER || inResetWindow(t)'));
+  assert.ok(!workflow.includes("cron: '23 17"));
+  assert.ok(!workflow.includes("cron: '40 17"));
   assert.ok(!workflow.includes("cron: '23 18"));
   assert.ok(!workflow.includes("cron: '53 18"));
   assert.ok(!workflow.includes("cron: '23 19"));
@@ -199,7 +203,7 @@ test('live EOD banner reports cloud verification instead of claiming Capture Now
 });
 
 
-test('scheduled and confirmed recovery EOD clears are blocked at 2 AM and start before 1:50 AM',()=>{
+test('scheduled and confirmed recovery EOD clears are blocked at 2 AM and start by 1:30 AM',()=>{
   const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
   const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
@@ -209,6 +213,7 @@ test('scheduled and confirmed recovery EOD clears are blocked at 2 AM and start 
   assert.ok(reset.includes('function resetWindowOpen(resetDay'));
   assert.ok(reset.includes('function resetClearStartOpen(resetDay'));
   assert.ok(reset.includes('if(!resetClearStartOpen(today,beforeClearNow))'));
+  assert.ok(reset.includes('2:00 AM Manila hard cutoff passed before the full operational clear completed'));
   assert.ok(!reset.includes('if(!force&&now.getHours()>=4'));
   assert.ok(workflow.includes("cron: '40 17 * * *'"));
   assert.ok(!workflow.includes("cron: '23 18"));
@@ -237,10 +242,10 @@ test('daily reset targets the next Manila day at the 11 PM cutoff',()=>{
   assert.equal(sandbox.shiftDay('2026-12-07',-1),'2026-12-06');
   assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,6,23,0,0)),true);
   assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,6,23,0,0)),true);
-  assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,7,1,49,0)),true);
-  assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,1,49,0)),true);
-  assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,7,1,50,0)),true);
-  assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,1,50,0)),false);
+  assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,7,1,29,0)),true);
+  assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,1,29,0)),true);
+  assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,7,1,30,0)),true);
+  assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,1,30,0)),false);
   assert.equal(sandbox.resetWindowOpen('2026-12-07',new Date(2026,11,7,2,0,0)),false);
   assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,2,0,0)),false);
 });
