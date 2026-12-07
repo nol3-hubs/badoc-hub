@@ -3395,22 +3395,26 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
           });
           if(timeMatches.length)candidates=timeMatches;
         }
-      }else if(pointKey&&Number.isFinite(assignedTimeMs)){
-        // Fallback is allowed only when point and assignment/create times agree.
-        // If the task also exposes a seller/point name, it must agree with the order.
-        const timeCandidates=(tasksByPickupPoint.get(pointKey)||[]).filter(task=>{
-          const taskTimeMs=fmDateTimeMs(fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i));
-          return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
-        });
-        // Pickup Point ID is the authoritative link between these exports.
-        // Seller Name and Pickup Point Name are different source fields and
-        // must not veto an otherwise unique ID + timestamp match.
-        candidates=timeCandidates;
-        if(candidates.length>1)matchIssue="ambiguous";
+      }else if(pointKey){
+        // Fallback: when the order has no usable Pickup Task Number, use the
+        // exact Pickup Point ID. Do not require an assignment timestamp: SPX
+        // exports may omit it, and older task rows can still hold the rider.
+        // The latest task with a real driver name is selected below.
+        candidates=tasksByPickupPoint.get(pointKey)||[];
       }
 
-      // Ambiguous matches are not safe: do not borrow a rider or task status.
-      const matchedTasks=candidates.length===1?candidates:[];
+      // Exact task-number matches must remain unique. For point-ID fallback,
+      // multiple historical tasks are expected; use the latest task that has
+      // a valid driver name instead of rejecting the order as ambiguous.
+      const pointIdFallback=!fmHasPickupTaskNumber(orderTaskNumber);
+      let matchedTasks=[];
+      if(pointIdFallback){
+        const namedCandidates=candidates.filter(task=>fmTaskDriverName(task));
+        const latestPointTask=fmLatestTask({tasks:namedCandidates.length?namedCandidates:candidates});
+        if(latestPointTask)matchedTasks=[latestPointTask];
+      }else if(candidates.length===1){
+        matchedTasks=candidates;
+      }
       const matchedTask=matchedTasks[0]||null;
       const taskDisabled=!!matchedTask&&fmIsDisabledPickupTask(matchedTask);
       return {
@@ -3428,7 +3432,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     const beforeCancellationFilter=orderGroups.length;
     const eligibleOrderGroups=orderGroups.filter(group=>{
       const order=group.eligibleOrders?.[0]||group.orders?.[0]||{};
-      return !fmIsCancelledPickupOrder(order)||group.taskDisabled===true;
+      return !fmIsCancelledPickupOrder(order);
     });
     const excludedCancelledWithoutDisabled=beforeCancellationFilter-eligibleOrderGroups.length;
 
