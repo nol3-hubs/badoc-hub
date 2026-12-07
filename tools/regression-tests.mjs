@@ -409,3 +409,23 @@ test('Pickup task Accepted status is displayed as Assigned, including standalone
 test('Standalone pickup tasks explicitly show when no matching order exists',()=>{
   assert.match(core,/group\?\.taskOnly\?\'<span class=\"fm-no-matching-order\">No matching order<\/span>\':\"—\"/);
 });
+
+
+test('Pickup Orders without a task number match by Pickup Point ID and use the latest named rider',()=>{
+  const start=core.indexOf('const orderGroups=orderRows.map(order=>{');
+  const end=core.indexOf('// Preserve the existing order-cancellation rule',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const matching=core.slice(start,end);
+  assert.match(matching,/\}else if\(pointKey\)\{/);
+  assert.match(matching,/const namedCandidates=candidates\.filter\(task=>fmTaskDriverName\(task\)\)/);
+  assert.match(matching,/fmLatestTask\(\{tasks:namedCandidates\.length\?namedCandidates:candidates\}\)/);
+  assert.match(matching,/else if\(candidates\.length===1\)/);
+});
+
+test('Pickup combined list excludes cancelled and disabled orders even when a task is disabled',()=>{
+  const start=core.indexOf('const eligibleOrderGroups=orderGroups.filter(group=>{');
+  const end=core.indexOf('const excludedCancelledWithoutDisabled',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  assert.match(core.slice(start,end),/return !fmIsCancelledPickupOrder\(order\);/);
+  assert.doesNotMatch(core.slice(start,end),/taskDisabled/);
+});
