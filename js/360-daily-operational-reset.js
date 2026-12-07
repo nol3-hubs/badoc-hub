@@ -38,6 +38,14 @@
     const calendarDay=dayKey(date);
     return date.getHours()>=23?shiftDay(calendarDay,1):calendarDay;
   }
+  function resetWindowOpen(resetDay,date=__badocTime.manilaDate()){
+    const hour=date.getHours();
+    return resetDayFor(date)===resetDay&&(hour===23||hour<2);
+  }
+  function resetClearStartOpen(resetDay,date=__badocTime.manilaDate()){
+    const hour=date.getHours(),minute=date.getMinutes();
+    return resetWindowOpen(resetDay,date)&&!(hour===1&&minute>=50);
+  }
   function localResetDate(){
     try{return localStorage.getItem(RESET_MARKER_LOCAL)||""}catch(e){return ""}
   }
@@ -239,6 +247,10 @@
     const assertLease=()=>{if(leaseLost)throw Error("Daily reset lock lease was lost; stopping before the next destructive step")};
     const lockName="daily-reset-"+today;
     try{
+      if(!resetClearStartOpen(today,now)){
+        setResetStatus("outside-window",{reason:"The 1:50 AM clear-start cutoff or 2:00 AM hard reset cutoff has passed. This device's operational data was preserved."});
+        return;
+      }
       const localMarker=localResetDate();
       if(!force&&(localMarker===today||window.__badocDailyResetLocalDone===today)){
         setResetStatus("already-done");
@@ -250,15 +262,15 @@
       const operationalDate=shiftDay(today,-1);
       let cloudMarker=await getCloudResetDate(client);
       let verifiedExistingEod=false;
-      // Forced recovery keeps any existing snapshot (including a provisional autosave) rather
-      // than re-capturing live uploads that may now mix two days. A normal run keeps only a
-      // FINAL snapshot (retry after a partial failure); a provisional one is replaced below.
+      // Confirmed recovery keeps any existing snapshot (including a provisional autosave)
+      // rather than re-capturing live uploads that may now mix two days. Recovery may bypass
+      // marker/finality checks, but it never bypasses the 2:00 AM reset cutoff.
       if(force)verifiedExistingEod=await hasVerifiedEod(operationalDate);
       else if(cloudMarker===operationalDate){
         // After midnight, prefer an already verified provisional EOD over
         // rebuilding yesterday from today's live CFR1 ledger. At 11 PM still
         // require a fresh FINAL capture when the only record is provisional.
-        verifiedExistingEod=now.getHours()<4
+        verifiedExistingEod=now.getHours()<2
           ?await hasVerifiedEod(operationalDate)
           :await hasFinalEod(operationalDate);
       }
@@ -274,10 +286,10 @@
         return;
       }
 
-      // Never run an early startup reset during the operating day. The daily
-      // cloud reset runs from 11:00 PM through 3:59 AM Manila.
-      if(!force&&now.getHours()>=4&&now.getHours()<23){
-        setResetStatus("outside-window",{reason:"Automatic reset is allowed from 11:00 PM to before 4:00 AM Asia/Manila. Shared uploads were preserved."});
+      // Hard stop applies to every entry point, including confirmed recovery.
+      // Do not begin a reset after 1:49 AM or outside the 11 PM–2 AM window.
+      if(!resetClearStartOpen(today,now)){
+        setResetStatus("outside-window",{reason:"Daily EOD reset/clear is allowed from 11:00 PM until 1:49 AM Manila only. The hard cutoff is 2:00 AM. Shared uploads were preserved."});
         return;
       }
       // The marker must prove that yesterday was already closed. A missing or
@@ -314,8 +326,8 @@
         return;
       }
       const lockNow=__badocTime.manilaDate();
-      if(!force&&(resetDayFor(lockNow)!==today||(lockNow.getHours()>=4&&lockNow.getHours()<23))){
-        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 11:00 PM–4:00 AM Manila window. Shared uploads were preserved."});
+      if(!resetWindowOpen(today,lockNow)){
+        setResetStatus("outside-window",{reason:"The reset lock was acquired outside the 11:00 PM–2:00 AM Manila window. Shared uploads were preserved."});
         return;
       }
       if(!force&&cloudMarker!==operationalDate){
@@ -335,8 +347,8 @@
         try{await window.__badocSharedPullNow()}catch(error){throw Error("Latest shared-cloud data could not be refreshed; operational data was preserved: "+String(error?.message||error))}
         if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
         const beforeCapture=__badocTime.manilaDate();
-        if(!force&&(resetDayFor(beforeCapture)!==today||(beforeCapture.getHours()>=4&&beforeCapture.getHours()<23))){
-          setResetStatus("outside-window",{reason:"The reset window closed before capture began. Shared uploads were preserved."});
+        if(!resetWindowOpen(today,beforeCapture)){
+          setResetStatus("outside-window",{reason:"The 2:00 AM Manila reset cutoff passed before capture began. Shared uploads were preserved."});
           return;
         }
         try{await window.__badocCaptureDailyHistory("pre-reset",operationalDate)}
@@ -351,10 +363,11 @@
       assertLease();
 
       // Final safety check immediately before the first destructive cloud action.
-      // If capture or cloud locking crossed the deadline, keep all current uploads.
+      // Start the destructive clear at least 10 minutes before the hard 2 AM stop.
+      // If preflight/capture runs late, leave all operational sources untouched.
       const beforeClearNow=__badocTime.manilaDate();
-      if(!force&&(resetDayFor(beforeClearNow)!==today||(beforeClearNow.getHours()>=4&&beforeClearNow.getHours()<23))){
-        setResetStatus("outside-window",{reason:"Daily History was captured, but the 4:00 AM Manila reset deadline passed before cloud clearing. Shared uploads were preserved."});
+      if(!resetClearStartOpen(today,beforeClearNow)){
+        setResetStatus("outside-window",{reason:"Daily History was captured, but the final clear cutoff (1:50 AM Manila) was reached. Shared operational data was preserved."});
         return;
       }
       // Clear authoritative shared uploads and linehaul first.
@@ -381,6 +394,7 @@
       }
 
       assertLease();
+      if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila reset cutoff passed before CFR1 clear; remaining operational data was preserved");
       if(!window.__badocCfr1CloudSync||typeof window.__badocCfr1CloudSync.resetCloud!=="function"){
         throw Error("CFR1 cloud reset service is unavailable");
       }
@@ -389,11 +403,13 @@
       // same-day ledger in the gap immediately after the cloud ledger is deleted.
       await window.__badocCfr1CloudSync.resetCloud(async()=>{
         assertLease();
+        if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila reset cutoff passed before CFR1 cleanup; remaining operational data was preserved");
         window.__badocCfr1LedgerMemory=null;
         // Clear shared exemptions before publishing completion. Local cleanup
         // below does not perform a second shared write.
         await clearLocalExemptions({syncCloud:true});
         assertLease();
+        if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila reset cutoff passed before reset marker commit; remaining operational data was preserved");
         const stillOwnsLock=await window.BadocCloud.claim(lockName,owner,RESET_LOCK_TTL_MS);
         if(!stillOwnsLock){leaseLost=true;assertLease()}
         // Commit and verify the shared marker BEFORE local cleanup. If local
@@ -401,6 +417,7 @@
         // clearing shared cloud state again.
         await markCloudReset(client,today);
         assertLease();
+        if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila reset cutoff passed before local cleanup; local working data was preserved for this device");
         await clearLocalWorkingData({syncCloudExemptions:false});
       });
       const persisted=rememberLocalReset(today);
@@ -420,8 +437,8 @@
   }
 
   window.__badocRunDailyReset=function(){return resetAtMidnight(false)};
-  // Manual recovery only (GitHub "recover-reset" mode): skips the marker/4 AM gates, keeps the
-  // lock, snapshot and marker verification. Never called by the timer.
+  // Manual recovery only (GitHub "recover-reset" mode): may bypass stale-marker checks,
+  // but it still obeys the 1:50 AM clear-start and 2:00 AM hard cutoffs. Never called by the timer.
   window.__badocRunDailyResetForced=function(){return resetAtMidnight(true)};
   function tick(){
     if(window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true)return;

@@ -5,20 +5,16 @@ import { chromium } from 'playwright';
 
 const APP_URL = process.env.APP_URL;
 const EVENT = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
-const SCHEDULE_CRON = process.env.GITHUB_SCHEDULE_CRON || '';
 // Modes: scheduled cron runs, or workflow_dispatch with MODE =
 //   preflight     (default) refresh + preview only; never saves or resets
 //   eod-reset     the normal 11 PM save + operational reset, same window rules as a scheduled run
 //                 (lets an external timer invoke the same guarded flow)
-//   recover-reset manual recovery after a missed night: ignores the 4 AM window,
-//                 needs CONFIRM=RESET, keeps any existing EOD snapshot, then resets
+//   recover-reset manual recovery after a missed night: bypasses stale-marker checks,
+//                 but still obeys the 11 PM–2 AM reset window and 1:50 AM clear cutoff
 const MODE = String(process.env.MODE || '').trim();
 const CONFIRM = String(process.env.CONFIRM || '').trim();
-const PREFLIGHT_CRON = '52 14 * * *';
 const IS_RECOVER = EVENT !== 'schedule' && MODE === 'recover-reset';
-const PREFLIGHT_ONLY = EVENT === 'schedule'
-  ? SCHEDULE_CRON === PREFLIGHT_CRON
-  : (MODE !== 'eod-reset' && !IS_RECOVER);
+const PREFLIGHT_ONLY = EVENT !== 'schedule' && MODE !== 'eod-reset' && !IS_RECOVER;
 const IS_SCHEDULED = !PREFLIGHT_ONLY && !IS_RECOVER; // scheduled cron OR dispatch eod-reset
 const POLL_MS = Number(process.env.POLL_MS || 5000);
 
@@ -48,26 +44,31 @@ const startedAt = manilaNow();
 const operationalDate = IS_RECOVER
   ? addDays(startedAt.date, -1)
   : IS_SCHEDULED
-    ? (startedAt.hour < 4 ? addDays(startedAt.date, -1) : startedAt.date)
+    ? (startedAt.hour < 2 ? addDays(startedAt.date, -1) : startedAt.date)
     : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
-  // Save and clear at the 11 PM cutoff; delayed recovery runs may continue
-  // until 4:00 AM Manila, but never during the operating day.
+  // EOD save/reset window: 11:00 PM through 1:59 AM Manila.
+  // At 2:00 AM the automated and manual recovery paths both stop.
   return (t.date === operationalDate && t.hour === 23) ||
-    (t.date === resetDate && t.hour < 4);
+    (t.date === resetDate && t.hour < 2);
+}
+function clearStartWindowOpen(t) {
+  // Leave a ten-minute buffer so the destructive clear is not initiated
+  // close to the 2:00 AM hard stop.
+  return inResetWindow(t) && !(t.date === resetDate && t.hour === 1 && t.minute >= 50);
 }
 if (IS_RECOVER && CONFIRM !== 'RESET') {
   throw new Error('recover-reset needs the confirm input set to RESET. Run mode=preflight first and check the numbers.');
 }
-// recover-reset ignores the reset window, so the in-window helper must always allow it.
-const windowOk = t => IS_RECOVER || inResetWindow(t);
+// No mode, including confirmed manual recovery, may clear after the 2:00 AM cutoff.
+const windowOk = t => inResetWindow(t);
 console.log('Mode: ' + (IS_RECOVER ? 'recover-reset' : IS_SCHEDULED ? (EVENT === 'schedule' ? 'scheduled eod-reset' : 'manual eod-reset') : 'preflight'));
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
 async function waitForScheduledResetWindow() {
   // The 9 PM Manila cron is intentionally started early and holds this runner
   // until the 11 PM cutoff. If GitHub queues it late, it proceeds immediately
-  // when it starts within the 11 PM–3:59 AM recovery window.
+  // when it starts within the 11 PM–1:59 AM recovery window.
   if(EVENT==="schedule"&&startedAt.date===operationalDate&&startedAt.hour>=20&&startedAt.hour<23){
     const cutoff=Date.parse(operationalDate+"T23:00:00+08:00");
     const waitMs=cutoff-Date.now();
@@ -77,12 +78,11 @@ async function waitForScheduledResetWindow() {
     }
   }
   const checkedAt=manilaNow();
-  if(IS_SCHEDULED&&!inResetWindow(checkedAt)){
+  if((IS_SCHEDULED||IS_RECOVER)&&!inResetWindow(checkedAt)){
     throw new Error(
-      'SAFE SKIP: scheduled runner did not reach the 11 PM–3:59 AM Manila reset window. ' +
+      'SAFE SKIP: runner did not reach the 11 PM–1:59 AM Manila reset window. ' +
       'Nothing was changed; all operational data remains preserved. ' +
-      'A delayed run can proceed only if it starts before 4:00 AM. ' +
-      'To recover a missed night, run this workflow manually with mode=recover-reset and confirm=RESET.'
+      'No scheduled retry or confirmed recovery may clear data at or after 2:00 AM.'
     );
   }
   console.log("EOD reset window confirmed at "+checkedAt.date+" "+checkedAt.hour+":"+checkedAt.minute+" Manila.");
@@ -231,7 +231,7 @@ try {
   // At 11 PM, refresh a provisional snapshot into a FINAL capture. After
   // midnight, keep an already readiness-verified provisional snapshot instead
   // of rebuilding the prior day from the new day's live CFR1 ledger.
-  const afterMidnightRecovery = startedAt.hour < 4;
+  const afterMidnightRecovery = startedAt.hour < 2;
   const shouldCapture = IS_RECOVER ? !existingEod
     : (!markerIsStale && (afterMidnightRecovery ? !existingEod : !existingFinal));
   if (markerIsStale && !existingEod && !IS_RECOVER) {
@@ -314,13 +314,11 @@ try {
   // At 11 PM the reset targets tomorrow's operational start date; a delayed
   // recovery after midnight uses that same target date.
   const beforeReset = manilaNow();
-  const resetTimeOk =
-    (beforeReset.date === operationalDate && beforeReset.hour === 23) ||
-    (beforeReset.date === resetDate && beforeReset.hour < 4);
-  if (!IS_RECOVER && !resetTimeOk) {
-    throw new Error('SAFE STOP: EOD reset may run only from 11:00 PM through 3:59 AM Manila.');
+  const resetTimeOk = clearStartWindowOpen(beforeReset);
+  if (!resetTimeOk) {
+    throw new Error('SAFE STOP: final operational clear must start before 1:50 AM Manila; the hard reset cutoff is 2:00 AM. EOD files remain saved and operational sources remain preserved.');
   }
-  const resetDeadlineMs = 20 * 60 * 1000;
+  const resetDeadlineMs = Math.max(1000,Date.parse(resetDate+'T02:00:00+08:00')-Date.now());
   await page.evaluate(forced => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
     const entry = forced ? window.__badocRunDailyResetForced : window.__badocRunDailyReset;
@@ -333,7 +331,7 @@ try {
       const status = JSON.parse(localStorage.getItem('badoc_reset_status') || 'null');
       return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
     } catch (_) { return false; }
-  }, resetDeadlineMs, 'daily reset completion before 4:00 AM Manila', resetDate);
+  }, resetDeadlineMs, 'daily reset completion before 2:00 AM Manila', resetDate);
   console.log('Daily History, CFR summary, and guarded operational reset completed for ' + resetDate + '.');
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
