@@ -580,6 +580,47 @@
       '<h4 class="dh2-h">Misrouted parcels <span>'+fmt(mis.length)+'</span></h4>'+
       (mis.length?parcelTable(mis):'<div class="dh2-empty">No misrouted parcels.</div>');
   }
+
+  let liveEodStatus=null,liveEodStatusDate="",liveEodStatusAt=0,liveEodStatusError="",liveEodStatusPromise=null;
+  function liveEodMetaText(date){
+    const status=liveEodStatusDate===date?liveEodStatus:null;
+    const captured=clean(status?.historyCapturedAt||"");
+    const capturedTime=captured?" · "+captured.slice(11,19)+" PHT":"";
+    if(status?.final)return "Final EOD snapshot and CFR summary verified in cloud"+capturedTime;
+    if(status?.exists)return "EOD snapshot and CFR summary saved and verified in cloud (provisional)"+capturedTime+" · final capture is pending";
+    if(liveEodStatusError)return "Cloud save verification unavailable: "+liveEodStatusError+" · automatic retries continue";
+    const last=window.__badocEodAutosaveLast||{};
+    if(last.error)return "Auto-save failed: "+String(last.error)+" · checking again automatically";
+    if(last.skipped)return "Auto-save waiting: "+String(last.skipped);
+    if(last.ok===true)return "Auto-save completed; verifying the cloud snapshot and CFR summary";
+    return "Live view of today · automatic cloud save runs every 10 minutes after source checks pass";
+  }
+  async function refreshLiveEodStatus(date,force=false){
+    if(date!==todayDate()||typeof window.__badocEodStatus!=="function")return null;
+    if(!force&&liveEodStatusDate===date&&Date.now()-liveEodStatusAt<45000)return liveEodStatus;
+    if(liveEodStatusPromise)return liveEodStatusPromise;
+    liveEodStatusPromise=(async()=>{
+      try{
+        liveEodStatus=await window.__badocEodStatus(date);
+        liveEodStatusError="";
+        liveEodStatusDate=date;
+      }catch(error){
+        liveEodStatus=null;
+        liveEodStatusError=String(error&&error.message||error);
+        liveEodStatusDate=date;
+      }
+      liveEodStatusAt=Date.now();
+      const page=document.getElementById("dailyHistory");
+      if(page?.classList.contains("active")&&curDate===date){
+        lastHtml="";
+        renderSnapshot(buildSnapshot(date),date);
+      }
+      return liveEodStatus;
+    })();
+    try{return await liveEodStatusPromise}
+    finally{liveEodStatusPromise=null}
+  }
+
       function buildHtml(s,date,live){
     const m=s.metrics||{},prev=prevRow(date),groups=Array.isArray(s.riderPerformance)?s.riderPerformance:[],towns=Array.isArray(s.townPerformance)?s.townPerformance:[];
     const riderBelow=groups.filter(g=>clean(g.rider)&&n(g.successRate)<90).length,townBelow=towns.filter(t=>clean(t.town)&&n(t.successRate)<90).length;
@@ -607,7 +648,7 @@
     const tabs=[["board","Leaderboard",null],["riders","Riders",null],["towns","Towns",null],["cfr1","CFR1",null],["exceptions","Exemptions",n(m.misrouted)+n(m.exemptions)]];
     const bar=`<nav class="dh2-tabs" role="tablist">${tabs.map(t=>`<button type="button" role="tab" data-dh-tab="${t[0]}" class="${ui.tab===t[0]?"is-on":""}" aria-selected="${ui.tab===t[0]}">${t[1]}${t[2]?`<em>${fmt(t[2])}</em>`:""}</button>`).join("")}</nav>`;
     const body={riders:tabRiders,towns:tabTowns,cfr1:tabCfr1,board:tabBoard,exceptions:tabExceptions}[ui.tab](s);
-    const meta=live?`<div class="dh2-meta is-live"><i></i>Live view of today — not saved until you tap Capture Now.</div>`:`<div class="dh2-meta">Saved snapshot${s.capturedAt?" · captured "+escH(prettyDate(String(s.capturedAt).slice(0,10)))+" "+escH(timeOf(s.capturedAt)):""}${s.captureReason?" · "+escH(s.captureReason):""}</div>`;
+    const meta=live?`<div class="dh2-meta is-live"><i></i>${escH(liveEodMetaText(date))}</div>`:`<div class="dh2-meta">Saved snapshot${s.capturedAt?" · captured "+escH(prettyDate(String(s.capturedAt).slice(0,10)))+" "+escH(timeOf(s.capturedAt)):""}${s.captureReason?" · "+escH(s.captureReason):""}</div>`;
     return `${meta}<div class="dh2-cards">${cards}</div>${fleet}${charts}${bar}<div class="dh2-tab-body" id="dh2TabBody">${body}</div>`;
   }
 
@@ -671,7 +712,7 @@
     const changed=date!==curDate;curDate=date;setInput(date);
     const seq=++loadSeq;
     try{
-      if(date===todayDate()){renderSnapshot(buildSnapshot(date),date);return}
+      if(date===todayDate()){renderSnapshot(buildSnapshot(date),date);refreshLiveEodStatus(date).catch(()=>{});return}
       let s=!force&&snapCache.get(date);
       if(!s){
         if(changed)renderLoading();
@@ -1060,6 +1101,7 @@
     const cfrFinal=readinessVerified&&!PROVISIONAL_CFR_REASONS.has(clean(c.captureReason));
     return {date,exists:readinessVerified,final:historyFinal&&cfrFinal,readinessVerified,
       readiness:h?.eodReadiness||null,
+      historyCapturedAt:hasHistory?clean(h.capturedAt):"",cfrCapturedAt:hasCfr?clean(c.capturedAt):"",
       historyReason:hasHistory?clean(h.captureReason):"",cfrReason:hasCfr?clean(c.captureReason):""};
   };
   const AUTOSAVE_EVERY_MS=10*60*1000,AUTOSAVE_LOCK_TTL_MS=9*60*1000;
@@ -1434,6 +1476,8 @@
           await showCaptureDialog({title:"Capture Needs Attention",subtitle:"At least one cloud save step failed.",tone:"error",message:detail+"\n\nDo not treat the capture as complete unless both the EOD snapshot and CFR summary show SAVED. Review the failure detail before retrying."});
         }
         snapCache.delete(d);
+        liveEodStatusDate="";liveEodStatusAt=0;
+        await refreshLiveEodStatus(d,true);
       }catch(e){
         console.warn("Capture Now preflight failed:",e);captureBtn.textContent="✕ Not Captured";
         await showCaptureDialog({title:"Capture Not Completed",subtitle:"The capture could not be started or completed.",tone:"error",message:String(e&&e.message||e)});

@@ -167,6 +167,28 @@ test('Actual Scanned resolves common vehicle labels and unique first/last-name r
   assert.equal(roster.count,3);
   assert.equal(roster.byLooseName.get(api.riderNameLooseKey('Jian Anthony Tangonan Taclay'))['Driver ID'],'298210');
 });
+
+test('scheduled EOD runner waits for the 11 PM Manila window and tolerates queued schedules',()=>{
+  const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
+  assert.ok(automation.includes('async function waitForScheduledResetWindow()'));
+  assert.ok(automation.includes('await waitForScheduledResetWindow()'));
+  assert.ok(automation.includes('T23:00:00+08:00'));
+  assert.ok(automation.includes('startedAt.hour < 4 ? addDays(startedAt.date, -1) : startedAt.date'));
+  assert.ok(workflow.includes("cron: '0 13 * * *'"));
+  assert.ok(workflow.includes('timeout-minutes: 360'));
+});
+
+test('live EOD banner reports cloud verification instead of claiming Capture Now is required',()=>{
+  const eod=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  assert.ok(eod.includes('async function refreshLiveEodStatus'));
+  assert.ok(eod.includes('if(status?.final)'));
+  assert.ok(eod.includes('if(status?.exists)'));
+  assert.ok(eod.includes('__badocEodAutosaveLast'));
+  assert.ok(eod.includes('historyCapturedAt:hasHistory?clean(h.capturedAt):""'));
+  assert.ok(!eod.includes('Live view of today — not saved until you tap Capture Now'));
+});
+
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);

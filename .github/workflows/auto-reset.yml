@@ -5,7 +5,7 @@ on:
     # GitHub's scheduler is best-effort. The first successful run after 11 PM
     # saves and verifies today's EOD + CFR files, then clears operational sources.
     # Later slots are retries; a completed shared reset marker makes them exit safely.
-    - cron: '52 14 * * *'  # 10:52 PM Manila — cloud preflight only
+    - cron: '0 13 * * *'   # 9:00 PM Manila — start early and wait for the 11 PM cutoff
     - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
     - cron: '25 15 * * *'  # 11:25 PM Manila — retry if primary has not completed
     - cron: '45 15 * * *'  # 11:45 PM Manila — last primary retry
@@ -45,7 +45,7 @@ concurrency:
 jobs:
   cloud-save-reset:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

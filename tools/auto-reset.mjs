@@ -45,7 +45,11 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
 const startedAt = manilaNow();
 // Manual preflight checks today's data; scheduled recovery after midnight captures yesterday's operations.
-const operationalDate = (IS_SCHEDULED || IS_RECOVER) ? (startedAt.hour === 23 ? startedAt.date : addDays(startedAt.date, -1)) : startedAt.date;
+const operationalDate = IS_RECOVER
+  ? addDays(startedAt.date, -1)
+  : IS_SCHEDULED
+    ? (startedAt.hour < 4 ? addDays(startedAt.date, -1) : startedAt.date)
+    : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
 function inResetWindow(t) {
   // Save and clear at the 11 PM cutoff; delayed recovery runs may continue
@@ -60,14 +64,30 @@ if (IS_RECOVER && CONFIRM !== 'RESET') {
 const windowOk = t => IS_RECOVER || inResetWindow(t);
 console.log('Mode: ' + (IS_RECOVER ? 'recover-reset' : IS_SCHEDULED ? (EVENT === 'schedule' ? 'scheduled eod-reset' : 'manual eod-reset') : 'preflight'));
 console.log('Manila time: ' + startedAt.date + ' ' + startedAt.hour + ':' + startedAt.minute + ':' + startedAt.second);
-if (IS_SCHEDULED && !inResetWindow(startedAt)) {
-  throw new Error(
-    'SAFE SKIP: scheduled run started outside the allowed recovery window. ' +
-    'Allowed: 11:00 PM on the operational date through 3:59 AM on the reset date; reset must complete before 4:00 AM Manila. ' +
-    'Nothing was changed; this run must be investigated rather than reported as success. ' +
-    'To recover a missed night, run this workflow manually with mode=recover-reset and confirm=RESET.'
-  );
+async function waitForScheduledResetWindow() {
+  // The 9 PM Manila cron is intentionally started early and holds this runner
+  // until the 11 PM cutoff. If GitHub queues it late, it proceeds immediately
+  // when it starts within the 11 PM–3:59 AM recovery window.
+  if(EVENT==="schedule"&&startedAt.date===operationalDate&&startedAt.hour>=20&&startedAt.hour<23){
+    const cutoff=Date.parse(operationalDate+"T23:00:00+08:00");
+    const waitMs=cutoff-Date.now();
+    if(waitMs>0){
+      console.log("Scheduled runner started before cutoff; waiting until 11:00 PM Manila ("+Math.ceil(waitMs/60000)+" minute(s)).");
+      await sleep(waitMs);
+    }
+  }
+  const checkedAt=manilaNow();
+  if(IS_SCHEDULED&&!inResetWindow(checkedAt)){
+    throw new Error(
+      'SAFE SKIP: scheduled runner did not reach the 11 PM–3:59 AM Manila reset window. ' +
+      'Nothing was changed; all operational data remains preserved. ' +
+      'A delayed run can proceed only if it starts before 4:00 AM. ' +
+      'To recover a missed night, run this workflow manually with mode=recover-reset and confirm=RESET.'
+    );
+  }
+  console.log("EOD reset window confirmed at "+checkedAt.date+" "+checkedAt.hour+":"+checkedAt.minute+" Manila.");
 }
+await waitForScheduledResetWindow();
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ timezoneId: 'Asia/Manila', viewport: { width: 1440, height: 1000 } });

@@ -43,7 +43,7 @@ The shared reset marker is also stored in Firebase. Do not delete the top-level 
 
 ## Daily EOD save and operational reset
 
-The `Badoc Hub 11 PM EOD save + operational reset (Manila)` workflow uses a 10:52 PM cloud preflight, then retries at 11:05 PM, 11:25 PM, 11:45 PM, and 11:55 PM Manila time. Further recovery runs remain scheduled through 3:47 AM if GitHub delays a run or a cloud operation needs retrying. GitHub scheduling is best-effort, so the exact start minute can vary.
+The `Badoc Hub 11 PM EOD save + operational reset (Manila)` workflow starts a runner at 9:00 PM Manila and holds it until the 11:00 PM cutoff. If GitHub queues that run late, it proceeds immediately when it starts within the 11:00 PM–3:59 AM recovery window. Further retries remain scheduled at 11:05 PM, 11:25 PM, 11:45 PM, 11:55 PM, and through 3:47 AM if a cloud operation needs retrying. The runner has a six-hour limit to cover the scheduled wait plus the save/reset operation. GitHub scheduling is best-effort; runs that start after 4:00 AM still stop safely without clearing operational data.
 
 The first successful run refreshes only data already synchronized to shared cloud; it does not fetch or scan new SPX data. It saves the date-specific Daily History snapshot and CFR summary, verifies both from cloud storage, then clears shared operational sources (parcel uploads, linehaul, Pickup Orders/Tasks, exemptions, and CFR1 working data). Historical EOD files, town/station settings, Riders Data, and the Pickup reference-name directory are retained. If either EOD save or verification fails, operational sources are left intact. Manual `workflow_dispatch` defaults to preflight only; it does not save a snapshot or reset working data.
 
