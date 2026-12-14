@@ -1229,6 +1229,8 @@ async function recoverCfr1Reset() {
       if (cur.lease && Number(cur.lease.until || 0) > now) return;
       const next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: now });
       delete next.lease;
+      delete next.resetOwner;
+      delete next.resetFence;
       recovered = true;
       return next;
     }, "CFR1 interrupted-reset recovery on compact control node", cfr1BuildMissingCacheSeed(control));
