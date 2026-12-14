@@ -493,3 +493,19 @@ test('Pickup combined list excludes cancelled and disabled orders even when a ta
   assert.match(core.slice(start,end),/return !fmIsCancelledPickupOrder\(order\);/);
   assert.doesNotMatch(core.slice(start,end),/taskDisabled/);
 });
+
+
+test('Clear All Data also resets shared CFR1 and preserves historical/settings data',()=>{
+  const start=core.indexOf('$("clearData").onclick=async()=>{');
+  const end=core.indexOf('\n};\n\n/*',start);
+  assert.notEqual(start,-1,'Clear All Data handler exists');
+  assert.notEqual(end,-1,'Clear All Data handler boundary exists');
+  const handler=core.slice(start,end);
+  assert.match(handler,/__badocClearAllSharedData/);
+  assert.match(handler,/__badocCfr1CloudSync\.resetCloud\(\)/);
+  assert.match(handler,/window\.__badocCfr1LedgerMemory=null/);
+  assert.match(handler,/window\.location\.reload\(\)/);
+  assert.match(handler,/CFR1 ledger will also be reset/);
+  assert.match(handler,/Daily History.*kept/);
+  assert.match(handler,/Town\/station settings.*kept/);
+});
