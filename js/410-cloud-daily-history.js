@@ -1139,10 +1139,9 @@
   // One coordinated save owns both date-specific files. Both files carry the
   // same captureId, so a fresh Daily History snapshot can never be paired with
   // an older CFR summary and reported as a complete EOD save.
-  let dailyEodCaptureInFlight=null;
-  window.__badocCaptureDailyEod=async function(reason="manual",date=dayKey()){
-    if(dailyEodCaptureInFlight)return dailyEodCaptureInFlight;
-    const run=(async()=>{
+  let dailyEodCaptureQueue=Promise.resolve();
+  window.__badocCaptureDailyEod=function(reason="manual",date=dayKey()){
+    const run=dailyEodCaptureQueue.then(async()=>{
       const readiness=await requireEodReadiness(date);
       const captureId=date+"-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
       const snapshot=buildSnapshot(date,reason!=="manual",readiness);
@@ -1170,10 +1169,9 @@
       if(reason!=="autosave")renderSnapshot(snapshot,date);
       console.log("BADOC complete EOD save verified:",date,captureId);
       return {date,captureId,capturedAt:snapshot.capturedAt,historySaved:true,cfrSaved:true,status};
-    })();
-    dailyEodCaptureInFlight=run;
-    try{return await run}
-    finally{dailyEodCaptureInFlight=null}
+    });
+    dailyEodCaptureQueue=run.then(()=>undefined,()=>undefined);
+    return run;
   };
 
   // ───────── EOD finality + provisional autosave ─────────
