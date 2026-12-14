@@ -798,9 +798,13 @@
           continue;
         }
 
+        if (observed.resetPending === true) {
+          throw new Error("A CFR1 reset is pending; ordinary ledger publishing is paused until reset completion.");
+        }
         const observedLease = observed.lease || null;
         const observedUntil = Number(observedLease && observedLease.until || 0);
-        if (observedLease && observedUntil > cfr1Now() && observedLease.owner !== owner) {
+        if (observedLease && observedUntil > cfr1Now() &&
+            (observedLease.owner !== owner || observedLease.purpose === "reset")) {
           const expiry = new Date(observedUntil).toISOString();
           const ownerHint = String(observedLease.owner || "").slice(0, 8) || "unknown";
           throw new Error("The cloud confirms an active CFR1 lease owned by " +
@@ -809,16 +813,17 @@
 
         const res = await cfr1TransactionWithRetry(r, function (cur) {
           const now = cfr1Now();
-          if (!cur || cur.schema !== "snapshot-v1") return;
+          if (!cur || cur.schema !== "snapshot-v1" || cur.resetPending === true) return;
           const lease = cur.lease || null;
           // If another device wins after the preflight read, abort without
           // changing its record. The server-confirmed read below identifies it.
-          if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
+          if (lease && Number(lease.until || 0) > now &&
+              (lease.owner !== owner || lease.purpose === "reset")) return;
 
           const sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
           const fence = sameLiveOwner ? Number(lease.fence || 0) :
             Math.max(Number(cur.fenceCounter || 0), Number(cur.activeFence || 0)) + 1;
-          const nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
+          const nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000), purpose: "write" };
 
           // Claim and activate the fencing token atomically on the compact node.
           return Object.assign({}, cur, {
@@ -842,13 +847,17 @@
         // is absent or expired. A live competing lease is never overwritten.
         const freshSnap = await readCfr1ServerSnapshot(r, "CFR1 lease conflict verification");
         const fresh = freshSnap.val() || {};
+        if (fresh.resetPending === true) {
+          throw new Error("A CFR1 reset is pending; ordinary ledger publishing is paused until reset completion.");
+        }
         const freshLease = fresh.lease || null;
         const freshUntil = Number(freshLease && freshLease.until || 0);
         if (fresh.schema !== "snapshot-v1") {
           await ensureCfr1Control(db, fresh, owner);
           continue;
         }
-        if (freshLease && freshUntil > cfr1Now() && freshLease.owner !== owner) {
+        if (freshLease && freshUntil > cfr1Now() &&
+            (freshLease.owner !== owner || freshLease.purpose === "reset")) {
           const expiry = new Date(freshUntil).toISOString();
           const ownerHint = String(freshLease.owner || "").slice(0, 8) || "unknown";
           throw new Error("The cloud confirms an active CFR1 lease owned by " +
@@ -882,7 +891,8 @@
     const res = await cfr1TransactionWithRetry(r, function (cur) {
       if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
           cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
-          cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence)) return;
+          cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence) ||
+          (cur.resetPending === true && (cur.resetOwner !== owner || Number(cur.resetFence || 0) !== Number(fence)))) return;
       const now = cfr1Now();
       return Object.assign({}, cur, { lease: Object.assign({}, cur.lease, { until: now + (ttlMs || 60000) }) });
     }, "CFR1 control lease renewal", cfr1BuildMissingCacheSeed(current));
@@ -900,7 +910,8 @@
     const state = snap.val() || {};
     const lease = state.lease || null;
     const now = cfr1Now();
-    if (state.schema !== "snapshot-v1" || !lease || lease.owner !== owner ||
+    if (state.schema !== "snapshot-v1" || state.resetPending === true || !lease ||
+        lease.purpose === "reset" || lease.owner !== owner ||
         Number(lease.fence) !== Number(fence) || Number(lease.until || 0) <= now ||
         state.activeOwner !== owner || Number(state.activeFence || 0) !== Number(fence)) {
       throw new Error("The compact CFR1 control lease expired or changed before use.");
@@ -929,7 +940,8 @@
           current.lease.owner !== owner || Number(current.lease.fence) !== Number(fence)) return false;
       const res = await cfr1TransactionWithRetry(r, function (cur) {
         if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
-            cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence)) return;
+            cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
+            (cur.resetPending === true && cur.resetOwner === owner)) return;
         var next = Object.assign({}, cur); delete next.lease; return next;
       }, "CFR1 control lease release", cfr1BuildMissingCacheSeed(current));
       return !!res.committed;
@@ -982,6 +994,119 @@
       catch (error) { console.warn("Old CFR1 snapshot cleanup deferred:", error); }
     }
     return res.snapshot && res.snapshot.val() || null;
+  }
+
+  async function beginCfr1Reset(owner, resetDate, ttlMs) {
+    if (typeof owner !== "string" || !owner.trim()) {
+      throw new Error("CFR1 reset owner identifier is missing.");
+    }
+    const db = await getDb();
+    const controlRef = ref(db, "cfr1LedgerLease");
+    let observed = (await readCfr1ServerSnapshot(controlRef, "CFR1 reset-priority preflight")).val() || {};
+    if (observed.schema !== "snapshot-v1") {
+      observed = await ensureCfr1Control(db, observed, owner);
+      observed = (await readCfr1ServerSnapshot(controlRef, "CFR1 reset-priority migration verification")).val() || {};
+    }
+    if (observed.schema !== "snapshot-v1") {
+      throw new Error("CFR1 reset priority requires a valid snapshot-v1 control record.");
+    }
+
+    let acquired = null;
+    let previousSnapshot = null;
+    const res = await cfr1TransactionWithRetry(controlRef, function (cur) {
+      acquired = null;
+      previousSnapshot = null;
+      const now = cfr1Now();
+      if (!cur || cur.schema !== "snapshot-v1") return;
+
+      const lease = cur.lease || null;
+      const leaseUntil = Number(lease && lease.until || 0);
+      const leaseActive = !!lease && leaseUntil > now;
+      const pending = cur.resetPending === true;
+
+      // A second reset must not displace a live reset owner. Re-entry by the
+      // same reset owner is idempotent and only extends its existing lease.
+      if (pending && leaseActive) {
+        const sameResetOwner = cur.resetOwner === owner && lease.owner === owner &&
+          lease.purpose === "reset" && Number(cur.resetFence || 0) === Number(lease.fence) &&
+          cur.activeOwner === owner && Number(cur.activeFence || 0) === Number(lease.fence);
+        if (!sameResetOwner) return;
+        const until = now + (ttlMs || 90000);
+        acquired = {
+          owner: owner, fence: Number(lease.fence), until: until,
+          resetGeneration: Number(cur.resetGeneration || 0), resumed: true
+        };
+        return Object.assign({}, cur, {
+          lease: Object.assign({}, lease, { until: until, purpose: "reset" })
+        });
+      }
+
+      // Another active reset also retains priority after its marker has been
+      // finalized but before its cleanup callback releases the lease.
+      if (!pending && leaseActive && lease.purpose === "reset" && lease.owner !== owner) return;
+
+      // If resetPending is true but a different live lease remains, it belongs
+      // to an earlier/legacy reset attempt. Do not steal an in-flight reset.
+      // Once that lease expires, this reset safely resumes the pending reset.
+      if (pending && leaseActive) return;
+
+      const fence = Math.max(
+        Number(cur.fenceCounter || 0),
+        Number(cur.activeFence || 0),
+        Number(lease && lease.fence || 0)
+      ) + 1;
+      const until = now + (ttlMs || 90000);
+      const resetGeneration = pending
+        ? Number(cur.resetGeneration || 0)
+        : Number(cur.resetGeneration || 0) + 1;
+      const oldSnapshot = cur.ledgerSnapshot || null;
+      const ledgerRevision = Number(cur.ledgerRevision || 0) +
+        (oldSnapshot || !pending ? 1 : 0);
+      const nextLease = { owner: owner, fence: fence, until: until, purpose: "reset" };
+
+      previousSnapshot = oldSnapshot;
+      acquired = {
+        owner: owner, fence: fence, until: until,
+        resetGeneration: resetGeneration, resumed: pending
+      };
+      return Object.assign({}, cur, {
+        fenceCounter: fence,
+        activeOwner: owner,
+        activeFence: fence,
+        lease: nextLease,
+        resetPending: true,
+        resetOwner: owner,
+        resetFence: fence,
+        resetGeneration: resetGeneration,
+        resetDate: pending ? String(cur.resetDate || resetDate || "") : String(resetDate || ""),
+        resetAt: pending ? Number(cur.resetAt || now) : now,
+        resetCompletedAt: 0,
+        ledgerSnapshot: null,
+        ledgerRevision: ledgerRevision
+      });
+    }, "CFR1 reset-priority lease and marker", cfr1BuildMissingCacheSeed(observed));
+
+    if (!res.committed || !acquired) {
+      const latest = (await readCfr1ServerSnapshot(controlRef, "CFR1 reset-priority conflict verification")).val() || {};
+      const liveLease = latest.lease || null;
+      const liveUntil = Number(liveLease && liveLease.until || 0);
+      const liveReset = latest.resetPending === true || (liveLease && liveLease.purpose === "reset");
+      if (liveLease && liveUntil > cfr1Now() && liveReset) {
+        throw new Error("Another CFR1 reset is already active in browser/session " +
+          String(liveLease.owner || "unknown") + " until " + new Date(liveUntil).toISOString() +
+          ". This reset was not allowed to interrupt another reset.");
+      }
+      throw new Error("CFR1 reset priority could not commit its atomic marker and fencing token. Cloud owner=" +
+        String(liveLease && liveLease.owner || "none") + ", fence=" +
+        String(liveLease && liveLease.fence || "none") + ", resetPending=" +
+        String(latest.resetPending === true) + ". No reset was reported as complete.");
+    }
+
+    if (previousSnapshot) {
+      try { await ref(db, "cfr1LedgerSnapshots/" + previousSnapshot).remove(); }
+      catch (error) { console.warn("Old CFR1 snapshot cleanup deferred after priority reset:", error); }
+    }
+    return acquired;
   }
 
   async function resetCfr1Ledger(owner, fence, resetDate) {
@@ -1060,9 +1185,14 @@
             cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
             Number(cur.lease.until || 0) <= now ||
             cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence) ||
-            cur.resetPending !== true) return;
+            cur.resetPending !== true || cur.resetOwner !== owner ||
+            Number(cur.resetFence || 0) !== Number(fence) ||
+            cur.lease.purpose !== "reset") return;
         committed = true;
-        return Object.assign({}, cur, { resetPending: false, resetCompletedAt: now });
+        const next = Object.assign({}, cur, { resetPending: false, resetCompletedAt: now });
+        delete next.resetOwner;
+        delete next.resetFence;
+        return next;
       }, "CFR1 reset finalization on compact control node", cfr1BuildMissingCacheSeed(observed));
       if (!res.committed || !committed) {
         const latestSnap = await readCfr1ServerSnapshot(r, "CFR1 reset finalization failure diagnostics");
@@ -1121,6 +1251,7 @@ window.BadocCloud = {
     activateCfr1Lease: activateCfr1Lease,
     releaseCfr1Lease: releaseCfr1Lease,
     writeCfr1Ledger: writeCfr1Ledger,
+    beginCfr1Reset: beginCfr1Reset,
     resetCfr1Ledger: resetCfr1Ledger,
     completeCfr1Reset: completeCfr1Reset,
     recoverCfr1Reset: recoverCfr1Reset,
