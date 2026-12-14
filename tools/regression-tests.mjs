@@ -513,8 +513,8 @@ test('daily reset Clear All Data also resets shared CFR1 and preserves historica
 
 
 test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-node contention',()=>{
-  const start=cloudAdapter.indexOf('function recoverCfr1Reset(){');
-  const end=cloudAdapter.indexOf('window.BadocCloud={',start);
+  const start=cloudAdapter.indexOf('function recoverCfr1Reset() {');
+  const end=cloudAdapter.indexOf('window.BadocCloud = {',start);
   assert.notEqual(start,-1,'CFR1 recovery function exists');
   assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
   const recovery=cloudAdapter.slice(start,end);
@@ -524,7 +524,7 @@ test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-
 });
 
 test('daily reset CFR1 lease acquisition retries transient maxretry contention with bounded backoff',()=>{
-  const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs){');
+  const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
   const end=cloudAdapter.indexOf('function releaseCfr1Lease',start);
   assert.notEqual(start,-1,'CFR1 lease claim function exists');
   assert.notEqual(end,-1,'CFR1 lease release boundary exists');
