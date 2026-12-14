@@ -701,7 +701,7 @@ test('daily reset CFR1 lease acquisition server-validates stale cached conflicts
   assert.match(claim,/return cur; \/\/ server-validate the conflict instead of locally aborting/);
   assert.match(claim,/const freshSnap = await r\.once\("value"\)/);
   assert.match(claim,/latest cloud record shows no active competing lease/);
-  assert.match(claim,/until \+ " \(UTC\)/);
+  assert.match(claim,/expiry \+ " \(UTC\)/);
 });
 
 test('daily reset CFR1 diagnostics identify whether a compact lease belongs to this browser session',()=>{
