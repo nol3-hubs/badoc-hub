@@ -495,7 +495,7 @@ test('Pickup combined list excludes cancelled and disabled orders even when a ta
 });
 
 
-test('Clear All Data also resets shared CFR1 and preserves historical/settings data',()=>{
+test('daily reset Clear All Data also resets shared CFR1 and preserves historical/settings data',()=>{
   const start=core.indexOf('$("clearData").onclick=async()=>{');
   const end=core.indexOf('\n};\n\n/*',start);
   assert.notEqual(start,-1,'Clear All Data handler exists');
