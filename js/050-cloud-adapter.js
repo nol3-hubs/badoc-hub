@@ -551,22 +551,37 @@
      owner whose lease expired cannot commit a late write after a new owner wins. */
   function cfr1Now() { return Date.now() + (window.__badocTime ? window.__badocTime.offset() : 0); }
   function claimCfr1Lease(owner, ttlMs) {
-    return getDb().then(function (db) {
-      var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), result = null;
-      return r.transaction(function (cur) {
-        cur = cur || {};
-        var lease = cur.lease || null;
-        if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
-        var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
-        var fence = sameLiveOwner ? Number(lease.fence || 0) : Number(cur.fenceCounter || 0) + 1;
-        result = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
-        return Object.assign({}, cur, { fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence), lease: result });
-      }, undefined, false).then(function (res) {
-        if (!res.committed) return null;
-        var saved = res.snapshot && res.snapshot.val();
-        var lease = saved && saved.lease;
-        return lease && lease.owner === owner ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) } : null;
-      });
+    return getDb().then(async function (db) {
+      var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), result = null, lastError = null;
+      // The CFR1 node is shared by every active device. Firebase may exhaust
+      // its internal transaction retries during a burst of concurrent polls.
+      // Re-claiming for this same owner is idempotent: it preserves the fence.
+      for (var attempt = 0; attempt < 4; attempt++) {
+        try {
+          var res = await r.transaction(function (cur) {
+            cur = cur || {};
+            var lease = cur.lease || null;
+            if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
+            var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
+            var fence = sameLiveOwner ? Number(lease.fence || 0) : Number(cur.fenceCounter || 0) + 1;
+            result = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
+            return Object.assign({}, cur, { fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence), lease: result });
+          }, undefined, false);
+          if (!res.committed) return null;
+          var saved = res.snapshot && res.snapshot.val();
+          var lease = saved && saved.lease;
+          return lease && lease.owner === owner ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) } : null;
+        } catch (error) {
+          lastError = error;
+          var message = String(error && (error.message || error.code) || error).toLowerCase();
+          var transient = /maxretry|disconnect|network|timeout|unavailable|connection/.test(message);
+          if (!transient || attempt === 3) throw error;
+          var delay = 250 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+          await new Promise(function (resolve) { setTimeout(resolve, delay); });
+          now = cfr1Now();
+        }
+      }
+      throw lastError || new Error("CFR1 lease could not be acquired");
     });
   }
   function releaseCfr1Lease(owner, fence) {
@@ -629,7 +644,10 @@
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), recovered = false;
       return r.transaction(function (cur) {
-        if (!cur || cur.resetPending !== true) return cur;
+        // Abort instead of committing a no-op. downloadLedger calls recovery
+        // during normal polling, so writing the unchanged node here creates
+        // avoidable contention with active CFR1 publishers and resetters.
+        if (!cur || cur.resetPending !== true) return;
         if (cur.lease && Number(cur.lease.until || 0) > now) return;
         var next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: now });
         delete next.lease; recovered = true; return next;
