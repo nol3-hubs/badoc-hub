@@ -789,7 +789,7 @@ test('daily reset CFR1 reset marker survives an initial null transaction cache a
   assert.equal(removedSnapshot,'cfr1LedgerSnapshots/snapshot-before-reset');
 });
 
-test('daily reset CFR1 reset marker rejects a changed fence without clearing the snapshot pointer',async()=>{
+test('daily reset CFR1 reset marker rejects a fence changed after preflight without clearing the snapshot pointer',async()=>{
   const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
   const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
   const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
@@ -798,7 +798,7 @@ test('daily reset CFR1 reset marker rejects a changed fence without clearing the
   const resetEnd=cloudAdapter.indexOf('function completeCfr1Reset',resetStart);
   const now=1765752737000;
   let remote={
-    schema:'snapshot-v1',fenceCounter:13,activeOwner:'device-test',activeFence:13,
+    schema:'snapshot-v1',fenceCounter:12,activeOwner:'device-test',activeFence:12,
     lease:{owner:'device-test',fence:12,until:now+90000},
     resetGeneration:4,resetPending:false,ledgerRevision:31,
     ledgerSnapshot:'snapshot-before-reset'
@@ -806,6 +806,9 @@ test('daily reset CFR1 reset marker rejects a changed fence without clearing the
   const controlRef={transaction:async update=>{
     const probe=update(null);
     assert.ok(probe && probe.resetPending===true);
+    // Simulate a competing control-node change after the fresh preflight read
+    // but before Firebase replays the transaction with its authoritative value.
+    remote={...remote,fenceCounter:13,activeFence:13};
     const next=update(remote);
     if(next===undefined)return {committed:false,snapshot:{val:()=>remote}};
     remote=next;
