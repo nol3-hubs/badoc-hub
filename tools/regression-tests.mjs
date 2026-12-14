@@ -683,12 +683,15 @@ test('daily reset CFR1 failure popup reports read-only compact and legacy lease 
 });
 
 
-test('daily reset Settings exposes a safe read-only CFR1 lock diagnostic action',()=>{
-  assert.match(core,/\$\("checkCfr1Lock"\)\.onclick=async\(\)=>\{/);
-  assert.match(core,/Checking CFR1 Lock/);
-  assert.match(core,/Read-only cloud inspection complete/);
-  assert.match(core,/no lock was removed/);
-  assert.match(readFileSync(resolve(root,'index.html'),'utf8'),/id="checkCfr1Lock"/);
+test('daily reset Settings removes the standalone CFR1 lock-check action but retains reset diagnostics',()=>{
+  const settingsHtml=readFileSync(resolve(root,'index.html'),'utf8');
+  assert.doesNotMatch(settingsHtml,/id="checkCfr1Lock"/);
+  assert.doesNotMatch(settingsHtml,/Check CFR1 Lock/);
+  assert.match(settingsHtml,/id="resetCfr1"/);
+  assert.doesNotMatch(core,/\$\("checkCfr1Lock"\)/);
+  assert.doesNotMatch(core,/Checking CFR1 Lock/);
+  assert.match(core,/async function badocCfr1LeaseDiagnosticRows\(\)/);
+  assert.match(core,/badocCfr1LeaseDiagnosticRows\(\):\[\]/);
 });
 
 
