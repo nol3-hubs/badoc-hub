@@ -681,3 +681,12 @@ test('daily reset CFR1 failure popup reports read-only compact and legacy lease 
   assert.match(core,/Compact lock expiry \(Manila\)/);
   assert.match(core,/no lock was forcibly removed/);
 });
+
+
+test('daily reset Settings exposes a safe read-only CFR1 lock diagnostic action',()=>{
+  assert.match(core,/\$\("checkCfr1Lock"\)\.onclick=async\(\)=>\{/);
+  assert.match(core,/Checking CFR1 Lock/);
+  assert.match(core,/Read-only cloud inspection complete/);
+  assert.match(core,/no lock was removed/);
+  assert.match(readFileSync(resolve(root,'index.html'),'utf8'),/id="checkCfr1Lock"/);
+});

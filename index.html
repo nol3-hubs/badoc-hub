@@ -7,7 +7,7 @@
 <title>Badoc Hub</title>
 <meta name="description" content="Badoc Hub parcel receiving dashboard with SPX Bridge sync.">
 <meta name="badoc-main-app" content="v2">
-<meta name="badoc-app-version" content="v175">
+<meta name="badoc-app-version" content="v176">
 <meta name="badoc-bridge-files" content="js/bridge-files.js?v=16b5c90b">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
@@ -763,7 +763,10 @@
     <h2>4. Maintenance &amp; Reset</h2>
     <div class="settings-maintenance-group">
       <div><strong>CFR1</strong><p class="hint">Rebuild today's CFR1 eligible-parcel list and 7:00 AM count freeze from the parcel data currently available on this device.</p></div>
-      <button class="btn danger" id="resetCfr1" type="button">Reset CFR1</button>
+      <div class="settings-maintenance-buttons">
+        <button class="btn" id="checkCfr1Lock" type="button">Check CFR1 Lock</button>
+        <button class="btn danger" id="resetCfr1" type="button">Reset CFR1</button>
+      </div>
     </div>
     <div id="cfr1CloudSyncStatus" class="hint settings-cfr1-status">CFR1 cloud sync initializes when cloud storage is available.</div>
     <div class="settings-danger-zone">

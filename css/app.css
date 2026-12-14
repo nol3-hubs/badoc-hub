@@ -1629,6 +1629,8 @@ html[data-theme="dark"] #dailyHistory .dh2-chart .dh2-pt.is-sel rect:not(.dh2-hi
 #settings .settings-toggle-row small{color:var(--muted);font-size:11px;line-height:1.35}
 #settings .settings-toggle-row input{width:19px;height:19px;flex:0 0 auto;accent-color:var(--blue)}
 #settings .settings-maintenance-group{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+#settings .settings-maintenance-buttons{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;flex:0 0 auto}
+@media(max-width:640px){#settings .settings-maintenance-group{align-items:flex-start;flex-direction:column}#settings .settings-maintenance-buttons{width:100%;justify-content:flex-start}}
 #settings .settings-maintenance-group>div{min-width:0}
 #settings .settings-maintenance-group p{margin:4px 0 0}
 #settings .settings-cfr1-status{margin:8px 0 12px}

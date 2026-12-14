@@ -4304,6 +4304,30 @@ $("resetCfr1").onclick=async()=>{
     if(clearBtn)clearBtn.disabled=!word||word.value.trim().toUpperCase()!=="CLEAR DATA";
   }
 };
+$("checkCfr1Lock").onclick=async()=>{
+  const checkBtn=$("checkCfr1Lock");
+  if(!checkBtn||checkBtn.disabled)return;
+  checkBtn.disabled=true;
+  window.__badocOperationModalStart?.("Checking CFR1 Lock","Reading the shared CFR1 control and legacy lease records. This check does not change or release any lock…");
+  try{
+    const rows=await badocCfr1LeaseDiagnosticRows();
+    window.__badocOperationModalFinish?.(
+      "CFR1 Lock Diagnostic",
+      "Read-only cloud inspection complete. No reset was attempted and no lock was removed. An active lease can remain after a browser closes until its expiry time.",
+      rows,
+      "info"
+    );
+  }catch(error){
+    window.__badocOperationModalFinish?.(
+      "CFR1 Lock Diagnostic Unavailable",
+      "The diagnostic could not read the CFR1 lock records. No data or lock was changed.",
+      [["Error",String(error?.message||error)]],
+      "error"
+    );
+  }finally{
+    checkBtn.disabled=false;
+  }
+};
 $("clearData").onclick=async()=>{
   if(badocMaintenanceActionRunning)return;
   const clearBtn=$("clearData"),resetBtn=$("resetCfr1");
