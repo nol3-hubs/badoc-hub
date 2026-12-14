@@ -254,22 +254,22 @@ test('daily reset preserves the Assigned Today ledger used by Actual Scanned by 
   const cloud=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
   const actual=readFileSync(resolve(root,'actual-scanned.js'),'utf8');
   const localStart=reset.indexOf('async function clearLocalWorkingData');
-  const localEnd=reset.indexOf('\\n  async function finishLocalDeviceReset',localStart);
+  const localEnd=reset.indexOf('\n  async function finishLocalDeviceReset',localStart);
   assert.notEqual(localStart,-1,'daily local working-data clear exists');
   assert.notEqual(localEnd,-1,'local clear block boundary exists');
   const localClear=reset.slice(localStart,localEnd);
   assert.doesNotMatch(localClear,/actualScannedAssignedLedger|badoc_actual_scanned_assigned|assigned-today/i);
 
   const sharedStart=cloud.indexOf('window.__badocClearAllSharedData=async function(){');
-  const sharedEnd=cloud.indexOf('\\n  async function clearShared',sharedStart);
+  const sharedEnd=cloud.indexOf('\n  async function clearShared',sharedStart);
   assert.notEqual(sharedStart,-1,'shared operational clear exists');
   assert.notEqual(sharedEnd,-1,'shared clear boundary exists');
   const sharedClear=cloud.slice(sharedStart,sharedEnd);
-  assert.match(sharedClear,/clearShared\\("upload"\\)/);
-  assert.match(sharedClear,/clearShared\\("linehaul"\\)/);
+  assert.match(sharedClear,/clearShared\("upload"\)/);
+  assert.match(sharedClear,/clearShared\("linehaul"\)/);
   assert.doesNotMatch(sharedClear,/assignedToday|assigned-today|ActualScanned/i);
-  assert.match(actual,/window\\.__badocActualScannedAssignedLedgerRows/);
-  assert.match(actual,/const rows=all\\.filter\\(r=>r\\.date===today\\)/);
+  assert.match(actual,/window\.__badocActualScannedAssignedLedgerRows/);
+  assert.match(actual,/const rows=all\.filter\(r=>r\.date===today\)/);
 });
 
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
