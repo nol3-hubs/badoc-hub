@@ -241,16 +241,10 @@
     } catch (_) { return new Set(); }
   }
   function saveLegacyKeys() {
-    // Keep the legacy TN-only list in sync for older dashboard modules while
-    // preserving the original tracking-number text and avoiding duplicates.
+    // This legacy list has no date field, so rebuild it only from the dated
+    // history records that survived the Manila daily-retention cleanup.
     try {
-      const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
       const saved = new Map();
-      (Array.isArray(raw) ? raw : []).forEach(value => {
-        const tn = String(value || "").trim();
-        const normalized = key(tn);
-        if (normalized && !saved.has(normalized)) saved.set(normalized, tn);
-      });
       historyByKey.forEach(record => {
         const tn = String(record?.tn || "").trim();
         const normalized = key(tn);
@@ -417,13 +411,61 @@
       recordedAt: Number(previous.recordedAt || record.recordedAt || 0)
     };
   }
+  function historyRecordDateKey(record) {
+    const fromFields=String(record?.onholdDate||record?.dateKey||"").trim();
+    if(fromFields)return fromFields.slice(0,10);
+    const fromKey=String(record?.key||"").split("|")[0].trim();
+    return /^\\d{4}-\\d{2}-\\d{2}$/.test(fromKey)?fromKey:"";
+  }
+  async function pruneLocalHistoryBeforeToday(today=todayManilaKey()) {
+    const db=await openDb();
+    const tx=db.transaction(STORE_NAME,"readwrite");
+    const store=tx.objectStore(STORE_NAME);
+    const request=store.getAll();
+    let removed=0;
+    request.onsuccess=()=>{
+      (Array.isArray(request.result)?request.result:[]).forEach(record=>{
+        const date=historyRecordDateKey(record);
+        if(date&&date<today){store.delete(record.key);removed++;}
+      });
+    };
+    await new Promise((resolve,reject)=>{
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error("Previous-day OnHold history cleanup failed"));
+      tx.onabort=()=>reject(tx.error||new Error("Previous-day OnHold history cleanup was aborted"));
+    });
+    for(const [recordKey,record] of historyByKey){
+      const date=historyRecordDateKey(record);
+      if(date&&date<today)historyByKey.delete(recordKey);
+    }
+    for(const [recordKey,record] of sharedHistoryByKey){
+      const date=historyRecordDateKey(record);
+      if(date&&date<today)sharedHistoryByKey.delete(recordKey);
+    }
+    pendingSharedHistoryRows=pendingSharedHistoryRows.filter(record=>{
+      const date=historyRecordDateKey(record);return !date||date>=today;
+    });
+    invalidateHistoryIndex();
+    if(historyReady)saveLegacyKeys();
+    window.__badocActualScannedOnholdHistoryCloudRows=[...sharedHistoryByKey.values()];
+    window.__badocActualScannedOnholdHistoryRows=[...historyByKey.values()];
+    window.__badocActualScannedOnholdHistoryReadiness={
+      ...(window.__badocActualScannedOnholdHistoryReadiness||{}),
+      localLoaded:true,count:historyByKey.size,prunedBefore:today,localRemoved:removed
+    };
+    return removed;
+  }
+
   function setHistoryCloudStatus(message, state = "") {
     window.__badocActualScannedOnholdHistoryCloudState = state || message;
     const node = document.getElementById("actualScannedHistoryCloudStatus");
     if (node) node.textContent = message;
   }
   function queueCloudHistorySync(records) {
-    if (!Array.isArray(records) || !records.length) return cloudWriteChain;
+    const currentRows=(Array.isArray(records)?records:[]).filter(record=>{
+      const date=historyRecordDateKey(record);return !date||date>=todayManilaKey();
+    });
+    if (!currentRows.length) return cloudWriteChain;
     cloudWriteChain = cloudWriteChain.then(async () => {
       const save = window.__badocCloudSaveActualScannedOnholdHistory;
       if (typeof save !== "function") {
@@ -432,7 +474,7 @@
       }
       setHistoryCloudStatus("OnHold history: syncing to shared cloud…", "syncing");
       try {
-        const result = await save(records);
+        const result = await save(currentRows);
         setHistoryCloudStatus("OnHold history: synced to shared cloud · " + Number(result?.historyCount || records.length).toLocaleString() + " events", "synced");
       } catch (error) {
         console.warn("BADOC Actual Scanned OnHold cloud sync failed; local history remains saved:", error);
@@ -446,6 +488,8 @@
     const changed = [];
     records.forEach(record => {
       if (!record?.key || !record?.tn) return;
+      const recordDate=historyRecordDateKey(record);
+      if(recordDate&&recordDate<todayManilaKey())return;
       const previous = historyByKey.get(record.key);
       const merged = mergeHistoryRecord(previous, record);
       const fields = ["riderId","riderName","atNumber","town","vehicle","area","orderId","onholdAt"];
@@ -519,7 +563,8 @@
   }
   function rememberSharedHistoryRows(rows) {
     (Array.isArray(rows) ? rows : []).forEach(row => {
-      if (row?.key && row?.tn) sharedHistoryByKey.set(row.key, row);
+      const date=historyRecordDateKey(row);
+      if (row?.key && row?.tn && (!date || date>=todayManilaKey())) sharedHistoryByKey.set(row.key, row);
     });
     window.__badocActualScannedOnholdHistoryCloudRows = [...sharedHistoryByKey.values()];
   }
@@ -581,6 +626,7 @@
   async function loadHistory() {
     let localLoaded=false,localError="";
     try {
+      await pruneLocalHistoryBeforeToday(todayManilaKey());
       const db = await openDb();
       const records = await new Promise((resolve, reject) => {
         const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAll();
@@ -648,6 +694,7 @@
       localLoaded,count:historyByKey.size,error:cloudError?String(cloudError.message||cloudError):localError
     };
     if (cloudError) window.__badocActualScannedOnholdHistoryCloudError = String(cloudError.message || cloudError);
+    if(localLoaded)saveLegacyKeys();
     window.__badocRenderActualScannedByRiders?.();
   }
   function historiesForTrackingNumber(tn) {
@@ -935,6 +982,10 @@
   }
 
   function patchedRender() {
+    const currentManilaDay=todayManilaKey();
+    if(lastDailyPruneDayKey&&lastDailyPruneDayKey!==currentManilaDay){
+      runDailyActualScannedPrune().catch(error=>console.warn("BADOC Actual Scanned date-change cleanup:",error));
+    }
     // Skip hidden-page work and coalesce bursts of cloud/data events into one frame.
     const actualPage = document.getElementById("actualScannedByRiders");
     if(!actualPage||!actualPage.classList.contains("active"))return;
@@ -1002,8 +1053,56 @@
   }
   if (baseRender) window.__badocRenderActualScannedByRiders = patchedRender;
 
-  // Load history first, then capture the currently available uploads/exports.
+  let lastDailyPruneDayKey="";
+  let dailyPruneTimer=null;
+  let dailyPruneRetryTimer=null;
+  async function runDailyActualScannedPrune(){
+    const today=todayManilaKey();
+    if(lastDailyPruneDayKey===today)return {today,alreadyPruned:true};
+    const results=await Promise.all([
+      pruneLocalHistoryBeforeToday(today),
+      (async()=>{
+        const prune=window.__badocCloudPruneActualScannedPreviousDays;
+        if(typeof prune!=="function")throw new Error("Shared Actual Scanned daily cleanup is not available yet.");
+        return prune(today);
+      })()
+    ]);
+    lastDailyPruneDayKey=today;
+    window.__badocActualScannedDailyPrune={date:today,localRemoved:results[0],cloud:results[1],completedAt:Date.now()};
+    window.__badocRenderActualScannedByRiders?.();
+    return window.__badocActualScannedDailyPrune;
+  }
+  function scheduleDailyActualScannedPrune(){
+    if(dailyPruneTimer)clearTimeout(dailyPruneTimer);
+    const now=Date.now();
+    // Manila does not observe daylight-saving time; calculate the next midnight
+    // using UTC arithmetic shifted by the fixed +08:00 offset.
+    const manilaNow=new Date(now+8*60*60*1000);
+    const nextMidnightUtc=Date.UTC(manilaNow.getUTCFullYear(),manilaNow.getUTCMonth(),manilaNow.getUTCDate()+1)-8*60*60*1000;
+    dailyPruneTimer=setTimeout(async()=>{
+      try{await runDailyActualScannedPrune();}
+      catch(error){
+        console.warn("BADOC Actual Scanned daily cleanup will retry:",error);
+        if(dailyPruneRetryTimer)clearTimeout(dailyPruneRetryTimer);
+        dailyPruneRetryTimer=setTimeout(()=>runDailyActualScannedPrune().catch(e=>console.warn("BADOC Actual Scanned daily cleanup retry:",e)),60000);
+      }finally{scheduleDailyActualScannedPrune();}
+    },Math.max(1000,nextMidnightUtc-now+250));
+  }
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden&&lastDailyPruneDayKey!==todayManilaKey()){
+      runDailyActualScannedPrune().catch(error=>console.warn("BADOC Actual Scanned date-change cleanup:",error));
+    }
+  });
+
+  // Load history first, prune older dates in both local IndexedDB and shared cloud,
+  // then capture only current-day evidence and keep today's records intact.
   loadHistory().then(async () => {
+    try{await runDailyActualScannedPrune();}
+    catch(error){
+      console.warn("BADOC Actual Scanned daily cleanup could not finish yet:",error);
+      if(dailyPruneRetryTimer)clearTimeout(dailyPruneRetryTimer);
+      dailyPruneRetryTimer=setTimeout(()=>runDailyActualScannedPrune().catch(e=>console.warn("BADOC Actual Scanned daily cleanup retry:",e)),60000);
+    }
     await captureCurrentState();
     // Migrate history captured by older builds from this device into the shared
     // cloud ledger. The cloud writer merges by date + TN, so this is idempotent.
@@ -1011,4 +1110,5 @@
     if (pendingRows.length) await queueCloudHistorySync(pendingRows);
   });
   Promise.resolve(window.__badocOnholdExportsReady).then(() => captureCurrentState()).catch(() => {});
+  scheduleDailyActualScannedPrune();
 })();
