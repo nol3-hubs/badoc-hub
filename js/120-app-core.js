@@ -4221,23 +4221,72 @@ $("exportValid").onclick=exportValidFiltered;$("exportMis").onclick=()=>current&
 $("addBadoc").onclick=()=>addTown("badoc");$("addPinili").onclick=()=>addTown("pinili");
 $("backup").onclick=()=>download("parcel-dashboard-backup.json",JSON.stringify({towns,batches},null,2),"application/json");
 $("restoreBtn").onclick=()=>$("restoreFile").click();$("restoreFile").onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);towns=x.towns;batches=x.batches;current=batches[0]||null;saveTownSettings();render();alert("Backup restored.")}catch(err){alert("Invalid backup file.")}};r.readAsText(f)};
-$("resetCfr1").onclick=async()=>{
-  if(!confirm("Reset today's CFR1 ledger and shared count freeze?\n\nThis clears the shared CFR1 ledger for all devices. CFR1 will rebuild from parcel data available in this browser. It does NOT delete uploaded files, change parcel statuses, reset other KPIs, or change town settings."))return;
-  try{
-    await window.__badocCfr1CloudSync?.resetCloud?.();
-    window.__badocCfr1LedgerMemory=null;
-    // Remove any legacy cache from older versions; current versions never write it.
-  }catch(e){
-    alert("CFR1 cloud reset failed. The local ledger was kept. Check cloud connectivity and try again.\n\n"+(e?.message||e));
-    return;
+let badocMaintenanceActionRunning=false;
+async function badocMaintenanceAsk(title,message,details,acceptLabel,fallbackText){
+  if(typeof window.__badocOperationModalConfirm==="function"){
+    return await window.__badocOperationModalConfirm(title,message,details,acceptLabel);
   }
-  alert("Shared CFR1 ledger reset. The page will reload and rebuild today's eligible parcel list from the data currently available in this browser.");
-  window.location.reload();
+  return window.confirm(fallbackText||message);
+}
+$("resetCfr1").onclick=async()=>{
+  if(badocMaintenanceActionRunning)return;
+  const resetBtn=$("resetCfr1"),clearBtn=$("clearData");
+  const confirmed=await badocMaintenanceAsk(
+    "Reset CFR1?",
+    "This resets today's shared CFR1 eligible-parcel ledger and 7:00 AM count freeze for all devices. CFR1 will rebuild from parcel data available in this browser. Uploaded files, parcel statuses, other KPIs, and town settings will not be cleared.",
+    [["Affects","Shared CFR1 ledger on all devices"],["Rebuild source","Parcel data available in this browser"],["Preserved","Uploads, parcel statuses, other KPIs, town settings"]],
+    "Reset CFR1",
+    "Reset today's CFR1 ledger and shared count freeze? This clears the shared CFR1 ledger for all devices. CFR1 will rebuild from parcel data available in this browser. It does NOT delete uploaded files, change parcel statuses, reset other KPIs, or change town settings."
+  );
+  if(!confirmed)return;
+  badocMaintenanceActionRunning=true;
+  if(resetBtn)resetBtn.disabled=true;
+  if(clearBtn)clearBtn.disabled=true;
+  window.__badocOperationModalStart?.("Resetting CFR1","Connecting to the shared CFR1 ledger and acquiring the protected cloud-write lock…");
+  try{
+    window.__badocOperationModalUpdate?.("Resetting the shared CFR1 ledger for all devices. Keep this page open until the operation finishes…");
+    const cfr1=window.__badocCfr1CloudSync;
+    if(!cfr1||typeof cfr1.resetCloud!=="function")throw new Error("CFR1 cloud reset service is unavailable.");
+    await cfr1.resetCloud();
+    window.__badocCfr1LedgerMemory=null;
+    window.__badocOperationModalFinish?.(
+      "CFR1 Reset Successful",
+      "The shared CFR1 reset was confirmed by the cloud. Today's eligible-parcel list and count freeze will rebuild from the parcel data available on this device after reload.",
+      [["Shared CFR1 ledger","Reset confirmed"],["Other operational data","Preserved"],["Next step","Reload to rebuild CFR1"]],
+      "success",
+      ()=>window.location.reload()
+    );
+  }catch(error){
+    console.error("CFR1 cloud reset failed:",error);
+    const message=String(error?.message||error||"Unknown CFR1 reset error");
+    window.__badocOperationModalFinish?.(
+      "CFR1 Reset Not Confirmed",
+      "The shared reset did not complete successfully. Do not treat CFR1 as reset; the cloud may need recovery before another attempt.",
+      [["Result","Not confirmed"],["Error",message],["Next step","Check cloud status before retrying"]],
+      "error"
+    );
+  }finally{
+    badocMaintenanceActionRunning=false;
+    if(resetBtn)resetBtn.disabled=false;
+    const word=$("settingsClearDataWord");
+    if(clearBtn)clearBtn.disabled=!word||word.value.trim().toUpperCase()!=="CLEAR DATA";
+  }
 };
 $("clearData").onclick=async()=>{
-  if(!confirm("Clear operational data from this device and shared cloud?\\n\\nThis removes Upload Exported parcel batches, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices.\\n\\nToday's shared CFR1 ledger will also be reset for all devices and rebuilt after this page reloads. Town/station settings, Riders Data, Daily History, dashboard preferences and historical cloud First Mile baseline files are kept.\\n\\nContinue?"))return;
-  const clearBtn=$("clearData");
+  if(badocMaintenanceActionRunning)return;
+  const clearBtn=$("clearData"),resetBtn=$("resetCfr1");
+  const confirmed=await badocMaintenanceAsk(
+    "Confirm Clear All Data",
+    "This is a destructive operation. It clears local and shared operational uploads, parcel working data, Linehaul, Pickup Orders and Tasks, Pickup Point names, Exemptions, and the shared CFR1 ledger. Town/station settings, Riders Data, Daily History, dashboard preferences, and historical cloud First Mile baseline files are kept.",
+    [["Will be cleared","Parcel uploads and working data"],["Will be cleared","Linehaul, Pickup Orders/Tasks, Exemptions"],["Will be reset","Shared CFR1 ledger on all devices"],["Will be kept","Town settings, Riders Data, Daily History, preferences, historical baselines"]],
+    "Clear All Data",
+    "Clear operational data from this device and shared cloud? This removes Upload Exported parcel batches, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices. Today's shared CFR1 ledger will also be reset for all devices. Town/station settings, Riders Data, Daily History, dashboard preferences and historical cloud First Mile baseline files are kept."
+  );
+  if(!confirmed)return;
+  badocMaintenanceActionRunning=true;
   if(clearBtn)clearBtn.disabled=true;
+  if(resetBtn)resetBtn.disabled=true;
+  window.__badocOperationModalStart?.("Clearing All Data","Step 1 of 4: clearing local parcel records and today's OnHold working data…");
   try{
     const db=await openDB();
     if(db)await new Promise((resolve,reject)=>{
@@ -4252,17 +4301,15 @@ $("clearData").onclick=async()=>{
     batches=[];
     current=null;
 
-    // Remove the Pickup menu's separately stored Orders and Tasks exports.
+    window.__badocOperationModalUpdate?.("Step 2 of 4: clearing local Pickup files, saved Pickup Point names, Linehaul records, and Exemptions…");
     if(typeof window.__badocClearLocalPickupData==="function")window.__badocClearLocalPickupData();
     else{
       ["badoc_first_mile_orders_csv_local_v1","badoc_first_mile_tasks_csv_local_v1"].forEach(k=>localStorage.removeItem(k));
       window.__badocRenderFirstMileCombined?.();
     }
-    // Settings > Clear all data also clears the saved Pickup Point ID/name directory.
     localStorage.removeItem("badoc_first_mile_point_names_v1");
     window.__badocRenderFirstMileCombined?.();
 
-    /* Linehaul Task uses localStorage, not the parcel IndexedDB store. */
     ["badoc_linehaul_tasks_town_v1","badoc_linehaul_packed_rows_v1","badoc_linehaul_blank_packed_rows_v1","badoc_linehaul_export_total_v1","badoc_linehaul_export_unique_v1"].forEach(k=>localStorage.removeItem(k));
     if(typeof linehaulTasks!=="undefined")linehaulTasks=[];
     const lhFile=document.getElementById("linehaulCsvFile");if(lhFile)lhFile.value="";
@@ -4272,7 +4319,6 @@ $("clearData").onclick=async()=>{
     const lhDoid=document.getElementById("lhKpiDoid");if(lhDoid)lhDoid.textContent="0";
     if(typeof renderLinehaul==="function")renderLinehaul();
 
-    // Clear exemption local state and synchronize the empty list to Dispatch/cloud.
     exceptionTrackingNumbers=[];
     saveExceptionTrackingNumbers();
     renderExceptionTracking();
@@ -4280,27 +4326,40 @@ $("clearData").onclick=async()=>{
     if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
     if(typeof updateRecordExportButton==="function")updateRecordExportButton();
 
-    if(typeof window.__badocClearAllSharedData==="function")await window.__badocClearAllSharedData({includePickupNames:true});
+    window.__badocOperationModalUpdate?.("Step 3 of 4: clearing shared cloud parcel, Linehaul, Pickup, and Exemption records…");
+    if(typeof window.__badocClearAllSharedData!=="function")throw new Error("Shared operational cloud-clear service is unavailable.");
+    await window.__badocClearAllSharedData({includePickupNames:true});
     if(typeof cloudExceptionWrite==="function")await cloudExceptionWrite("clear","");
 
-    // Match the Clear All Data operation with a fenced, shared CFR1 reset.
-    // This prevents another device from republishing its pre-clear ledger.
-    if(!window.__badocCfr1CloudSync||typeof window.__badocCfr1CloudSync.resetCloud!=="function"){
-      throw new Error("CFR1 cloud reset service is unavailable; parcel data was cleared but CFR1 was not reset.");
-    }
-    await window.__badocCfr1CloudSync.resetCloud();
+    window.__badocOperationModalUpdate?.("Step 4 of 4: resetting the shared CFR1 ledger with the protected cloud-write lock…");
+    const cfr1=window.__badocCfr1CloudSync;
+    if(!cfr1||typeof cfr1.resetCloud!=="function")throw new Error("CFR1 cloud reset service is unavailable; operational data was cleared but CFR1 was not reset.");
+    await cfr1.resetCloud();
     window.__badocCfr1LedgerMemory=null;
 
     render();
-    alert("All operational uploads, Linehaul, Pickup Orders/Tasks, Exemptions, and the shared CFR1 ledger have been cleared. Town/station settings, Riders Data, and Daily History were kept. The page will reload.");
-    window.location.reload();
-  }catch(err){
-    console.error("Clear local data failed:",err);
-    alert("Some data could not be cleared completely. Check the console, reconnect shared cloud storage, and try again.");
+    window.__badocOperationModalFinish?.(
+      "Clear All Data Successful",
+      "All requested local and shared operational data was cleared, and the shared CFR1 reset was confirmed. The protected settings and historical records listed below were retained.",
+      [["Parcel uploads / working data","Cleared"],["Linehaul / Pickup / Exemptions","Cleared"],["Shared CFR1 ledger","Reset confirmed"],["Protected data","Preserved"],["Next step","Reload dashboard"]],
+      "success",
+      ()=>window.location.reload()
+    );
+  }catch(error){
+    console.error("Clear all data did not complete:",error);
+    const message=String(error?.message||error||"Unknown clear-data error");
+    window.__badocOperationModalFinish?.(
+      "Clear All Data Incomplete",
+      "The operation did not finish successfully. Some local or shared data may already have been cleared, but completion of the shared CFR1 reset was not confirmed. Check the cloud status and verify the affected sections before trying again.",
+      [["Overall result","Incomplete — not confirmed"],["Error",message],["Important","Some earlier clear steps may already have succeeded"]],
+      "error"
+    );
   }finally{
-    const confirmWord=document.getElementById("settingsClearDataWord");
-    if(confirmWord)confirmWord.value="";
+    badocMaintenanceActionRunning=false;
+    const word=document.getElementById("settingsClearDataWord");
+    if(word)word.value="";
     if(clearBtn)clearBtn.disabled=true;
+    if(resetBtn)resetBtn.disabled=false;
   }
 };
 

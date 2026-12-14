@@ -1,5 +1,5 @@
 (function(){
-  let active=false, completed=false, confirmResolver=null;
+  let active=false, completed=false, confirmResolver=null, finishCloseAction=null;
   const get=id=>document.getElementById(id);
   const root=get("badocOperationModal");
   if(!root)return;
@@ -27,11 +27,11 @@
   function resolveConfirm(accepted){
     if(!confirmResolver)return false;
     const resolve=confirmResolver;confirmResolver=null;
-    active=false;completed=true;cancelBtn.hidden=true;
+    active=false;completed=true;cancelBtn.hidden=true;finishCloseAction=null;
     setVisible(false);resolve(!!accepted);return true;
   }
   window.__badocOperationModalStart=function(title,message){
-    active=true;completed=false;clearCopyAction();root.classList.remove("is-success","is-error","is-info","is-confirm","is-batch-search");
+    active=true;completed=false;finishCloseAction=null;clearCopyAction();root.classList.remove("is-success","is-error","is-info","is-confirm","is-batch-search");
     get("badocOpTitle").textContent=title||"Working…";get("badocOpMessage").textContent=message||"Working…";
     get("badocOpState").textContent="In progress";get("badocOpState").className="badoc-op-state busy";
     get("badocOpIcon").textContent="↻";closeBtn.textContent="Working…";closeBtn.disabled=true;cancelBtn.hidden=true;
@@ -53,7 +53,7 @@
     clearCopyAction();
     if(confirmResolver)resolveConfirm(false);
     return new Promise(resolve=>{
-      active=false;completed=false;confirmResolver=resolve;
+      active=false;completed=false;finishCloseAction=null;confirmResolver=resolve;
       root.classList.remove("is-success","is-error","is-info","is-confirm","is-batch-search");root.classList.add("is-confirm");
       get("badocOpTitle").textContent=title||"Confirm action";
       get("badocOpMessage").textContent=message||"Continue?";
@@ -62,7 +62,8 @@
       addDetails(details);setVisible(true);
     });
   };
-  window.__badocOperationModalFinish=function(title,message,details=[],state="success"){
+  window.__badocOperationModalFinish=function(title,message,details=[],state="success",onClose=null){
+    finishCloseAction=typeof onClose==="function"?onClose:null;
     active=false;completed=true;
     if(state!=="success"&&state!=="info")clearCopyAction();
     root.classList.remove("is-success","is-error","is-info","is-confirm","is-batch-search");
@@ -73,10 +74,10 @@
     get("badocOpState").textContent=state==="success"?"Completed":state==="error"?"Failed":"Notice";
     get("badocOpState").className="badoc-op-state "+(state==="error"?"failed":"done");
     get("badocOpIcon").textContent=state==="success"?"✓":state==="error"?"!":"i";
-    closeBtn.textContent="Close";closeBtn.disabled=false;cancelBtn.hidden=true;
+    closeBtn.textContent=finishCloseAction?"Reload Dashboard":"Close";closeBtn.disabled=false;cancelBtn.hidden=true;
     addDetails(details);setVisible(true);
   };
-  function close(){if(!completed)return;setVisible(false);}
+  function close(){if(!completed)return;setVisible(false);const action=finishCloseAction;finishCloseAction=null;if(action){try{action()}catch(error){console.error("BADOC operation modal close action failed:",error);}}}
   closeBtn.addEventListener("click",()=>{if(confirmResolver){resolveConfirm(true);return;}close();});
   copyBtn?.addEventListener("click",async()=>{
     if(typeof copyAction!=="function")return;

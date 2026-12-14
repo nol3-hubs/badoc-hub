@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
+const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
 const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
@@ -533,4 +534,30 @@ test('daily reset CFR1 lease acquisition retries transient maxretry contention w
   assert.match(claim,/maxretry/);
   assert.match(claim,/Math\.pow\(2, attempt\)/);
   assert.match(claim,/sameLiveOwner/);
+});
+
+
+test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, result and reload modal',()=>{
+  const resetStart=core.indexOf('$("resetCfr1").onclick=async()=>{');
+  const clearStart=core.indexOf('$("clearData").onclick=async()=>{',resetStart);
+  const clearEnd=core.indexOf('\n};\n\n/*\n V1.10 KPI CONNECTION',clearStart);
+  assert.notEqual(resetStart,-1,'Reset CFR1 handler exists');
+  assert.notEqual(clearStart,-1,'Clear All Data handler exists');
+  assert.notEqual(clearEnd,-1,'Clear All Data handler boundary exists');
+  const reset=core.slice(resetStart,clearStart);
+  const clear=core.slice(clearStart,clearEnd);
+  for(const handler of [reset,clear]){
+    assert.match(handler,/badocMaintenanceAsk\(/);
+    assert.match(handler,/__badocOperationModalStart/);
+    assert.match(handler,/__badocOperationModalUpdate/);
+    assert.match(handler,/__badocOperationModalFinish/);
+    assert.match(handler,/\\"success\\"/);
+    assert.match(handler,/\\"error\\"/);
+    assert.match(handler,/window\.location\.reload\(\)/);
+  }
+  assert.match(clear,/Step 1 of 4/);
+  assert.match(clear,/Step 4 of 4/);
+  assert.match(clear,/Some local or shared data may already have been cleared/);
+  assert.match(operationModal,/finishCloseAction/);
+  assert.match(operationModal,/Reload Dashboard/);
 });
