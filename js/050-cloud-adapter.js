@@ -593,6 +593,29 @@
     return snapshot;
   }
 
+  function cfr1BuildMissingCacheSeed(observed) {
+    // Realtime Database transactions may call their updater with null before
+    // the server's existing value has been loaded into this client's cache.
+    // This seed is only a probe: if the remote control node exists, the server
+    // rejects its null hash and re-runs the updater with the authoritative node.
+    // If the node is genuinely missing, fail closed: do not resurrect an older
+    // snapshot pointer and keep writes blocked until reset recovery completes.
+    const source = observed && typeof observed === "object" ? observed : {};
+    return {
+      schema: "snapshot-v1",
+      fenceCounter: Math.max(0, Number(source.fenceCounter || 0)),
+      activeOwner: "",
+      activeFence: Math.max(0, Number(source.activeFence || 0)),
+      resetGeneration: Math.max(0, Number(source.resetGeneration || 0)),
+      resetPending: true,
+      resetDate: String(source.resetDate || ""),
+      resetAt: cfr1Now(),
+      resetCompletedAt: Number(source.resetCompletedAt || 0),
+      ledgerRevision: Math.max(0, Number(source.ledgerRevision || 0)) + 1,
+      ledgerSnapshot: null
+    };
+  }
+
   function cfr1SnapshotKey(prefix) {
     return String(prefix || "ledger") + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
   }
@@ -768,9 +791,19 @@
             ownerHint + " until " + expiry + " (UTC).");
         }
 
+        let usedNullCacheSeed = false;
         const res = await cfr1TransactionWithRetry(r, function (cur) {
           const now = cfr1Now();
-          cur = cur || {};
+          if (cur == null) {
+            // Firebase can invoke a transaction updater with null even when
+            // the server has a control record. Return a fail-closed probe once
+            // so the server can reject the null hash and re-run with real data.
+            // If the record is truly absent, the probe deliberately carries no
+            // snapshot pointer and sets resetPending to prevent unsafe writes.
+            if (usedNullCacheSeed) return;
+            usedNullCacheSeed = true;
+            cur = cfr1BuildMissingCacheSeed(observed);
+          }
           if (cur.schema !== "snapshot-v1") return;
           const lease = cur.lease || null;
           // If another device wins after the preflight read, abort without
@@ -829,7 +862,7 @@
       if (latestLease && until > cfr1Now() && latestLease.owner !== owner) {
         throw new Error("The cloud confirms another CFR1 lease is active until " + new Date(until).toISOString() + " (UTC).");
       }
-      throw new Error("CFR1 lease was not granted after four fresh server-confirmed attempts; the latest cloud record shows no active competing lease. The atomic write did not commit, so no CFR1 reset was performed. This is a Firebase transaction/write-consistency failure, not proof another dashboard is open.");
+      throw new Error("CFR1 lease was not granted after four fresh server-confirmed attempts; the latest cloud record shows no active competing lease. The atomic write did not commit. The transaction callback did not accept the server-confirmed control record; no CFR1 reset was performed. This is a Firebase transaction/cache consistency failure, not proof another dashboard is open.");
     });
   }
 
