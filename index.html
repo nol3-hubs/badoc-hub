@@ -191,7 +191,7 @@
           <section class="dashboard-card-group delivery-status-group" aria-label="Parcel Overview">
             <div class="dashboard-card-group-head"><div><strong>Parcel Overview</strong><small>Backlogs and exception tracking</small></div></div>
             <div class="dashboard-status-grid">
-              <div class="dashboard-status-card backlogs" data-dashboard-detail="backlogs" role="button" tabindex="0" title="Click to view OIDs and statuses"><strong id="opBacklogs">0</strong><span>BACKLOGS</span></div>
+              <div class="dashboard-status-card backlogs" data-dashboard-detail="backlogs" role="button" tabindex="0" title="Click to view OIDs and statuses" style="display:none"><strong id="opBacklogs">0</strong><span>BACKLOGS</span></div>
               <div class="dashboard-status-card redelivery" data-dashboard-detail="redelivery" role="button" tabindex="0" title="Click to view OIDs and statuses"><strong id="opRedelivery">—</strong><span>REDELIVER</span></div>
               <div class="dashboard-status-card rts" data-dashboard-detail="rts" role="button" tabindex="0" title="Click to view OIDs and statuses"><strong id="opRts">—</strong><span>RTS</span><small></small></div>
               <div class="dashboard-status-card exemptions" data-dashboard-detail="exemptions" role="button" tabindex="0" title="Click to view OIDs and statuses"><strong id="opExemptions">0</strong><span>EXEMPTIONS</span></div>
@@ -1018,6 +1018,30 @@
 <script src="js/570-settings-center.js?v=4253aab6" id="badoc-settings-center-runtime" defer></script>
 <script src="actual-scanned.js?v=41c242d9" defer></script>
 <script src="js/580-actual-scanned-onhold-history.js?v=fcdce849" defer></script>
+
+<script id="dashboard-backlogs-time-visibility">
+(function(){
+  "use strict";
+  function syncBacklogsVisibility(){
+    var card=document.querySelector('.dashboard-status-card.backlogs[data-dashboard-detail="backlogs"]');
+    if(!card)return;
+    var now=window.__badocTime&&typeof window.__badocTime.manilaDate==="function"
+      ?window.__badocTime.manilaDate()
+      :new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Manila"}));
+    var minutes=now.getHours()*60+now.getMinutes();
+    card.style.display=minutes>=900?"":"none";
+  }
+  function init(){
+    syncBacklogsVisibility();
+    window.setInterval(syncBacklogsVisibility,10000);
+  }
+  if(document.readyState==="loading"){
+    document.addEventListener("DOMContentLoaded",init,{once:true});
+  }else{
+    init();
+  }
+})();
+</script>
 
 </body>
 </html>
