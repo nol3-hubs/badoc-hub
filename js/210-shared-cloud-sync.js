@@ -120,14 +120,14 @@
     return [...unique.values()];
   }
   function mergeAssignedTodayRiderLedger(previousRows,incomingRows){
-    const merged=new Map();
+    const merged=new Map(),today=assignedLedgerManilaToday();
     (Array.isArray(previousRows)?previousRows:[]).forEach(row=>{
       const date=String(row?.dateKey||"").trim(),tn=String(row?.trackingKey||row?.trackingNumber||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
-      if(date&&tn)merged.set(date+"|"+tn,{...row,dateKey:date,trackingKey:tn});
+      if(date&&date>=today&&tn)merged.set(date+"|"+tn,{...row,dateKey:date,trackingKey:tn});
     });
     (Array.isArray(incomingRows)?incomingRows:[]).forEach(row=>{
       const date=String(row?.dateKey||"").trim(),tn=String(row?.trackingKey||row?.trackingNumber||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
-      if(!date||!tn)return;
+      if(!date||date<today||!tn)return;
       const key=date+"|"+tn,old=merged.get(key);
       if(!old){merged.set(key,{...row,dateKey:date,trackingKey:tn});return;}
       const nextIsNewer=Number(row.assignedAtMs||0)&&Number(old.assignedAtMs||0)
@@ -156,7 +156,7 @@
       const tn=String(row.tn||row.trackingNumber||row["SPX TN"]||row["SLS Tracking Number"]||"").trim();
       const trackingKey=String(row.trackingKey||tn).toUpperCase().replace(/[^A-Z0-9]/g,"");
       const date=String(row.onholdDate||row.dateKey||"").trim();
-      if(!tn||!trackingKey||!date)return;
+      if(!tn||!trackingKey||!date||date<assignedLedgerManilaToday())return;
       const composite=date+"|"+trackingKey,old=merged.get(composite);
       if(!old){merged.set(composite,{...row,key:composite,tn,trackingKey,onholdDate:date});return;}
       const oldId=String(old.riderId||"").trim(),newId=String(row.riderId||"").trim();
@@ -613,8 +613,12 @@
     if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports"||!Array.isArray(record.rows))
       throw Error("Shared Assigned Today export has an invalid format.");
     if(window.__badocSyncAllInProgress)return 0;
-    const rows=badocSaveOnholdExportRows(record.rows);
-    window.__badocActualScannedAssignedLedgerRows=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||assignedLedgerManilaToday());
+    const today=assignedLedgerManilaToday();
+    const snapshotDate=assignedLedgerDateKey(record.todayDate,"");
+    const eligibleRows=snapshotDate&&snapshotDate<today?[]:record.rows;
+    const rows=badocSaveOnholdExportRows(eligibleRows);
+    const rawLedger=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:buildAssignedTodayRiderLedger(rows,record.todayDate||today);
+    window.__badocActualScannedAssignedLedgerRows=mergeAssignedTodayRiderLedger([],rawLedger);
     const cloudHistory=mergeOnholdHistoryLedger([],record.onholdHistory);
     setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,version,rowCount:rows.length,ledgerCount:window.__badocActualScannedAssignedLedgerRows.length,historyFieldPresent:Array.isArray(record.onholdHistory),historyCount:cloudHistory.length});
     window.__badocActualScannedOnholdHistoryCloudRows=cloudHistory;
@@ -776,6 +780,71 @@
     pullQueue=run;
     return run;
   }
+
+  window.__badocCloudPruneActualScannedPreviousDays=async function(requestedDate){
+    const deadline=Date.now()+20000;
+    while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    if(!started)throw Error("Shared cloud sync is not ready.");
+    const today=String(requestedDate||assignedLedgerManilaToday()).trim();
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(today))throw Error("Daily cleanup date is invalid.");
+    await window.__badocOnholdExportsReady;
+    let sharedWriterLease=false;
+    pendingCloudWrites.add("onholdExports");
+    try{
+      await acquireSharedFileWriterLease();sharedWriterLease=true;
+      const blob=await get(P.onholdExports);
+      if(!blob)return {available:false,today,removedAssignments:0,removedHistory:0,removedRows:0};
+      const record=JSON.parse(await blob.text());
+      if(!record||record.schemaVersion!==1||record.recordType!=="onhold-today-exports"||!Array.isArray(record.rows))
+        throw Error("Shared Assigned Today cloud record has an invalid format.");
+      const rawLedger=Array.isArray(record.assignedRiderLedger)?record.assignedRiderLedger:
+        buildAssignedTodayRiderLedger(record.rows,record.todayDate||today);
+      const ledger=mergeAssignedTodayRiderLedger([],rawLedger);
+      const localHistory=Array.isArray(window.__badocActualScannedOnholdHistoryRows)?window.__badocActualScannedOnholdHistoryRows:[];
+      const history=mergeOnholdHistoryLedger(record.onholdHistory,localHistory);
+      const snapshotDate=assignedLedgerDateKey(record.todayDate,"");
+      const rows=snapshotDate&&snapshotDate<today?[]:record.rows;
+      const removedAssignments=Math.max(0,rawLedger.length-ledger.length);
+      const rawHistory=Array.isArray(record.onholdHistory)?record.onholdHistory:[];
+      const removedHistory=Math.max(0,rawHistory.length-history.length);
+      const removedRows=Math.max(0,record.rows.length-rows.length);
+      const changed=removedAssignments>0||removedHistory>0||removedRows>0||String(record.dailyPrunedDayKey||"")!==today;
+      if(changed){
+        const currentState=await state();
+        const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
+        const payload={
+          ...record,rows,rowCount:rows.length,todayDate:today,
+          assignedRiderLedger:ledger,assignedRiderLedgerVersion:1,
+          onholdHistory:history,onholdHistoryCount:history.length,onholdHistoryVersion:1,
+          dailyPrunedDayKey:today,dailyPrunedAt:Date.now(),savedAt:Date.now(),savedBy:deviceId
+        };
+        await put(P.onholdExports,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
+        let stateError=null;
+        for(let attempt=0;attempt<3;attempt++){
+          try{await setState({onhold_exists:true,onhold_version:version});stateError=null;break;}
+          catch(error){stateError=error;await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));}
+        }
+        if(stateError)throw stateError;
+        seen.onholdExports=version;
+        await announce("onholdExports","daily-prune");
+      }
+      window.__badocOnholdExportRows=badocSaveOnholdExportRows(rows);
+      if(typeof badocPersistOnholdExportRows==="function")await badocPersistOnholdExportRows(rows);
+      window.__badocActualScannedAssignedLedgerRows=ledger;
+      window.__badocActualScannedOnholdHistoryCloudRows=history;
+      window.__badocActualScannedOnholdHistoryRows=mergeOnholdHistoryLedger(localHistory,history);
+      setEodCloudSource("assignedToday",{checked:true,loaded:true,found:true,pending:false,
+        version:Number(seen.onholdExports||0),rowCount:rows.length,ledgerCount:ledger.length,
+        historyFieldPresent:true,historyCount:history.length});
+      try{window.dispatchEvent(new CustomEvent("badoc:actual-scanned-onhold-history-updated",{detail:{rows:history,source:"daily-prune",count:history.length}}));}catch{}
+      try{window.dispatchEvent(new CustomEvent("badoc:assigned-today-ledger-updated",{detail:{count:ledger.length,source:"daily-prune"}}));}catch{}
+      return {available:true,today,removedAssignments,removedHistory,removedRows,
+        keptAssignments:ledger.length,keptHistory:history.length,keptRows:rows.length,changed};
+    }finally{
+      pendingCloudWrites.delete("onholdExports");
+      if(sharedWriterLease)await releaseSharedFileWriterLease();
+    }
+  };
 
   window.__badocCloudLoadActualScannedOnholdHistory=async function(){
     const deadline=Date.now()+20000;
@@ -979,9 +1048,9 @@
       const blob=await get(P.onholdExports);
       let record=null;
       if(blob){try{record=JSON.parse(await blob.text())}catch{record=null}}
-      const preservedLedger=Array.isArray(record?.assignedRiderLedger)
+      const preservedLedger=mergeAssignedTodayRiderLedger([],Array.isArray(record?.assignedRiderLedger)
         ?record.assignedRiderLedger
-        :(Array.isArray(window.__badocActualScannedAssignedLedgerRows)?window.__badocActualScannedAssignedLedgerRows:[]);
+        :(Array.isArray(window.__badocActualScannedAssignedLedgerRows)?window.__badocActualScannedAssignedLedgerRows:[]));
       const currentState=await state();
       const version=Math.max(Date.now(),Number(currentState?.onhold_version||0)+1);
       // Clear the OnHold Today snapshot without deleting the separate
