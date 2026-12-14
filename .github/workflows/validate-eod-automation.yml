@@ -5,6 +5,16 @@ on:
     branches: [main]
     paths:
       - 'tools/auto-reset.mjs'
+      - 'tools/regression-tests.mjs'
+      - 'js/360-daily-operational-reset.js'
+      - 'js/410-cloud-daily-history.js'
+      - '.github/workflows/auto-reset.yml'
+      - '.github/workflows/validate-eod-automation.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/auto-reset.mjs'
+      - 'tools/regression-tests.mjs'
       - 'js/360-daily-operational-reset.js'
       - 'js/410-cloud-daily-history.js'
       - '.github/workflows/auto-reset.yml'
@@ -14,7 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  syntax:
+  syntax-and-regression:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,3 +36,6 @@ jobs:
           node --check tools/auto-reset.mjs
           node --check js/360-daily-operational-reset.js
           node --check js/410-cloud-daily-history.js
+          node --check tools/regression-tests.mjs
+      - name: Run Badoc Hub regression tests
+        run: node tools/regression-tests.mjs
