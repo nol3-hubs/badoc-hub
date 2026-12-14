@@ -504,10 +504,10 @@ test('daily reset Clear All Data also resets shared CFR1 and preserves historica
   assert.notEqual(end,-1,'Clear All Data handler boundary exists');
   const handler=core.slice(start,end);
   assert.match(handler,/__badocClearAllSharedData/);
-  assert.match(handler,/__badocCfr1CloudSync\.resetCloud\(\)/);
+  assert.match(handler,/await cfr1\.resetCloud\(\)/);
   assert.match(handler,/window\.__badocCfr1LedgerMemory=null/);
   assert.match(handler,/window\.location\.reload\(\)/);
-  assert.match(handler,/CFR1 ledger will also be reset/);
+  assert.match(handler,/shared CFR1 ledger/);
   assert.match(handler,/Daily History.*kept/);
   assert.match(handler,/Town\/station settings.*kept/);
 });
@@ -551,8 +551,8 @@ test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, 
     assert.match(handler,/__badocOperationModalStart/);
     assert.match(handler,/__badocOperationModalUpdate/);
     assert.match(handler,/__badocOperationModalFinish/);
-    assert.match(handler,/\\"success\\"/);
-    assert.match(handler,/\\"error\\"/);
+    assert.match(handler,/"success"/);
+    assert.match(handler,/"error"/);
     assert.match(handler,/window\.location\.reload\(\)/);
   }
   assert.match(clear,/Step 1 of 4/);
