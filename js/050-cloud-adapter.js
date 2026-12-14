@@ -553,11 +553,27 @@
   // Retry Firebase's transaction-level maxretry errors for every write on the
   // shared CFR1 state node, not only lease acquisition. Use a fresh transaction
   // attempt with bounded exponential backoff; preserve non-transient errors.
-  async function cfr1TransactionWithRetry(reference, updater, label) {
+  async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {
     var lastError = null;
     for (var attempt = 0; attempt < 5; attempt++) {
+      // Reset this guard for each transport retry. A Firebase transaction may
+      // call the updater with null even when the remote node exists but is not
+      // yet cached locally. Return one fail-closed seed so the server can reject
+      // the null hash and replay the updater with the authoritative value.
+      var transactionUpdater = updater;
+      if (nullCacheSeed) {
+        var usedNullCacheSeed = false;
+        transactionUpdater = function (cur) {
+          if (cur == null) {
+            if (usedNullCacheSeed) return;
+            usedNullCacheSeed = true;
+            return nullCacheSeed;
+          }
+          return updater(cur);
+        };
+      }
       try {
-        var result = await reference.transaction(updater, undefined, false);
+        var result = await reference.transaction(transactionUpdater, undefined, false);
         rememberCloudSuccess();
         return result;
       } catch (error) {
@@ -791,20 +807,9 @@
             ownerHint + " until " + expiry + " (UTC).");
         }
 
-        let usedNullCacheSeed = false;
         const res = await cfr1TransactionWithRetry(r, function (cur) {
           const now = cfr1Now();
-          if (cur == null) {
-            // Firebase can invoke a transaction updater with null even when
-            // the server has a control record. Return a fail-closed probe once
-            // so the server can reject the null hash and re-run with real data.
-            // If the record is truly absent, the probe deliberately carries no
-            // snapshot pointer and sets resetPending to prevent unsafe writes.
-            if (usedNullCacheSeed) return;
-            usedNullCacheSeed = true;
-            cur = cfr1BuildMissingCacheSeed(observed);
-          }
-          if (cur.schema !== "snapshot-v1") return;
+          if (!cur || cur.schema !== "snapshot-v1") return;
           const lease = cur.lease || null;
           // If another device wins after the preflight read, abort without
           // changing its record. The server-confirmed read below identifies it.
@@ -822,7 +827,7 @@
             activeFence: fence,
             lease: nextLease
           });
-        }, "CFR1 control lease acquisition");
+        }, "CFR1 control lease acquisition", cfr1BuildMissingCacheSeed(observed));
 
         const saved = res.snapshot && res.snapshot.val() || {};
         const savedLease = saved.lease || null;
@@ -869,13 +874,18 @@
   async function renewCfr1Lease(owner, fence, ttlMs) {
     const db = await getDb();
     const r = ref(db, "cfr1LedgerLease");
+    const currentSnap = await readCfr1ServerSnapshot(r, "CFR1 control lease renewal preflight");
+    const current = currentSnap.val() || {};
+    if (current.schema !== "snapshot-v1" || !current.lease ||
+        current.lease.owner !== owner || Number(current.lease.fence) !== Number(fence) ||
+        current.activeOwner !== owner || Number(current.activeFence || 0) !== Number(fence)) return null;
     const res = await cfr1TransactionWithRetry(r, function (cur) {
       if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
           cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
           cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence)) return;
       const now = cfr1Now();
       return Object.assign({}, cur, { lease: Object.assign({}, cur.lease, { until: now + (ttlMs || 60000) }) });
-    }, "CFR1 control lease renewal");
+    }, "CFR1 control lease renewal", cfr1BuildMissingCacheSeed(current));
     if (!res.committed) return null;
     const saved = res.snapshot && res.snapshot.val();
     const lease = saved && saved.lease;
@@ -911,19 +921,24 @@
   }
 
   function releaseCfr1Lease(owner, fence) {
-    return getDb().then(function (db) {
+    return getDb().then(async function (db) {
       var r = ref(db, "cfr1LedgerLease");
-      return cfr1TransactionWithRetry(r, function (cur) {
+      const currentSnap = await readCfr1ServerSnapshot(r, "CFR1 control lease release preflight");
+      const current = currentSnap.val() || {};
+      if (current.schema !== "snapshot-v1" || !current.lease ||
+          current.lease.owner !== owner || Number(current.lease.fence) !== Number(fence)) return false;
+      const res = await cfr1TransactionWithRetry(r, function (cur) {
         if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
             cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence)) return;
         var next = Object.assign({}, cur); delete next.lease; return next;
-      }, "CFR1 control lease release").then(function (res) { return !!res.committed; });
+      }, "CFR1 control lease release", cfr1BuildMissingCacheSeed(current));
+      return !!res.committed;
     });
   }
   async function writeCfr1Ledger(owner, fence, ledger) {
     const db = await getDb();
     const controlRef = ref(db, "cfr1LedgerLease");
-    const beforeSnap = await controlRef.once("value");
+    const beforeSnap = await readCfr1ServerSnapshot(controlRef, "CFR1 fenced write preflight");
     const before = beforeSnap.val() || {};
     if (before.schema !== "snapshot-v1" || !before.lease ||
         before.lease.owner !== owner || Number(before.lease.fence) !== Number(fence) ||
@@ -941,6 +956,8 @@
     let previousSnapshot = null;
     let committed = false;
     const res = await cfr1TransactionWithRetry(controlRef, function (cur) {
+      committed = false;
+      previousSnapshot = null;
       const now = cfr1Now();
       if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
           cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
@@ -955,7 +972,7 @@
         ledgerRevision: Number(cur.ledgerRevision || 0) + 1,
         ledgerUpdatedAt: now
       });
-    }, "CFR1 snapshot-pointer publish");
+    }, "CFR1 snapshot-pointer publish", cfr1BuildMissingCacheSeed(before));
     if (!res.committed || !committed) {
       try { await ref(db, "cfr1LedgerSnapshots/" + snapshotKey).remove(); } catch (error) {}
       throw new Error("CFR1 fenced publish rejected: lease, fence, or reset generation changed before the snapshot pointer committed");
@@ -970,13 +987,35 @@
   async function resetCfr1Ledger(owner, fence, resetDate) {
     const db = await getDb();
     const controlRef = ref(db, "cfr1LedgerLease");
+    const observedSnap = await readCfr1ServerSnapshot(controlRef, "CFR1 reset-marker preflight");
+    const observed = observedSnap.val() || {};
+    const observedLease = observed.lease || null;
+    const observedUntil = Number(observedLease && observedLease.until || 0);
+    const now = cfr1Now();
+    if (observed.schema !== "snapshot-v1" || !observedLease ||
+        observedLease.owner !== owner || Number(observedLease.fence) !== Number(fence) ||
+        observedUntil <= now || observed.activeOwner !== owner ||
+        Number(observed.activeFence || 0) !== Number(fence)) {
+      throw new Error("CFR1 reset preflight rejected: expected this browser's active lease/fence " +
+        String(fence) + "; cloud lease owner=" + String(observedLease && observedLease.owner || "none") +
+        ", lease fence=" + String(observedLease && observedLease.fence || "none") +
+        ", active owner=" + String(observed.activeOwner || "none") +
+        ", active fence=" + String(observed.activeFence || 0) +
+        ", lease expiry=" + (observedUntil ? new Date(observedUntil).toISOString() : "none") + ".");
+    }
+
     let oldSnapshot = null;
     let committed = false;
     const res = await cfr1TransactionWithRetry(controlRef, function (cur) {
-      const now = cfr1Now();
+      // The callback may run first with null from the local cache. The common
+      // transaction wrapper submits a fail-closed seed in that case; Firebase
+      // must then rerun this updater with the real server record.
+      committed = false;
+      oldSnapshot = null;
+      const currentTime = cfr1Now();
       if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
           cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
-          Number(cur.lease.until || 0) <= now ||
+          Number(cur.lease.until || 0) <= currentTime ||
           cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence)) return;
       oldSnapshot = cur.ledgerSnapshot || null;
       committed = true;
@@ -985,12 +1024,22 @@
         resetPending: true,
         resetGeneration: Number(cur.resetGeneration || 0) + 1,
         resetDate: String(resetDate || ""),
-        resetAt: now,
+        resetAt: currentTime,
         ledgerRevision: Number(cur.ledgerRevision || 0) + 1
       });
-    }, "CFR1 reset marker on compact control node");
+    }, "CFR1 reset marker on compact control node", cfr1BuildMissingCacheSeed(observed));
     if (!res.committed || !committed) {
-      throw new Error("CFR1 reset rejected: compact control lease or active fence changed");
+      const latestSnap = await readCfr1ServerSnapshot(controlRef, "CFR1 reset-marker failure diagnostics");
+      const latest = latestSnap.val() || {};
+      const latestLease = latest.lease || null;
+      const latestUntil = Number(latestLease && latestLease.until || 0);
+      throw new Error("CFR1 reset rejected: expected owner/fence " + String(owner) + "/" + String(fence) +
+        "; cloud lease owner/fence=" + String(latestLease && latestLease.owner || "none") + "/" +
+        String(latestLease && latestLease.fence || "none") +
+        "; active owner/fence=" + String(latest.activeOwner || "none") + "/" +
+        String(latest.activeFence || 0) +
+        "; lease remaining=" + Math.max(0, Math.round((latestUntil - cfr1Now()) / 1000)) +
+        "s. The fenced reset marker was not committed.");
     }
     if (oldSnapshot) {
       try { await ref(db, "cfr1LedgerSnapshots/" + oldSnapshot).remove(); }
@@ -999,9 +1048,13 @@
     return res.snapshot && res.snapshot.val() || null;
   }
   function completeCfr1Reset(owner, fence) {
-    return getDb().then(function (db) {
-      var r = ref(db, "cfr1LedgerLease"), committed = false;
-      return cfr1TransactionWithRetry(r, function (cur) {
+    return getDb().then(async function (db) {
+      var r = ref(db, "cfr1LedgerLease");
+      const observedSnap = await readCfr1ServerSnapshot(r, "CFR1 reset finalization preflight");
+      const observed = observedSnap.val() || {};
+      let committed = false;
+      const res = await cfr1TransactionWithRetry(r, function (cur) {
+        committed = false;
         var now = cfr1Now();
         if (!cur || cur.schema !== "snapshot-v1" || !cur.lease ||
             cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) ||
@@ -1010,27 +1063,37 @@
             cur.resetPending !== true) return;
         committed = true;
         return Object.assign({}, cur, { resetPending: false, resetCompletedAt: now });
-      }, "CFR1 reset finalization on compact control node").then(function (res) {
-        if (!res.committed || !committed) throw new Error("CFR1 reset completion rejected: compact control lease or active fence changed");
-        return res.snapshot && res.snapshot.val() || null;
-      });
+      }, "CFR1 reset finalization on compact control node", cfr1BuildMissingCacheSeed(observed));
+      if (!res.committed || !committed) {
+        const latestSnap = await readCfr1ServerSnapshot(r, "CFR1 reset finalization failure diagnostics");
+        const latest = latestSnap.val() || {};
+        const lease = latest.lease || null;
+        throw new Error("CFR1 reset completion rejected: expected owner/fence " + String(owner) + "/" + String(fence) +
+          "; cloud lease owner/fence=" + String(lease && lease.owner || "none") + "/" +
+          String(lease && lease.fence || "none") + "; active owner/fence=" +
+          String(latest.activeOwner || "none") + "/" + String(latest.activeFence || 0) +
+          "; resetPending=" + String(latest.resetPending === true) + ".");
+      }
+      return res.snapshot && res.snapshot.val() || null;
     });
   }
 
-  async function recoverCfr1Reset() {
+async function recoverCfr1Reset() {
     const db = await getDb();
     const controlRef = ref(db, "cfr1LedgerLease");
-    let control = (await controlRef.once("value")).val() || {};
+    let control = (await readCfr1ServerSnapshot(controlRef, "CFR1 interrupted-reset recovery preflight")).val() || {};
     if (control.schema !== "snapshot-v1") {
       // Reads can migrate a legacy ledger, but do not force a reset recovery
       // unless there is actually an interrupted legacy reset to recover.
       const legacy = (await ref(db, "cfr1LedgerState").once("value")).val() || {};
       if (legacy.resetPending !== true) return false;
       control = await ensureCfr1Control(db, control);
+      control = (await readCfr1ServerSnapshot(controlRef, "CFR1 migrated reset-recovery preflight")).val() || {};
     }
-    if (control.resetPending !== true) return false;
+    if (control.schema !== "snapshot-v1" || control.resetPending !== true) return false;
     let recovered = false;
     const res = await cfr1TransactionWithRetry(controlRef, function (cur) {
+      recovered = false;
       const now = cfr1Now();
       if (!cur || cur.schema !== "snapshot-v1" || cur.resetPending !== true) return;
       if (cur.lease && Number(cur.lease.until || 0) > now) return;
@@ -1038,12 +1101,12 @@
       delete next.lease;
       recovered = true;
       return next;
-    }, "CFR1 interrupted-reset recovery on compact control node");
+    }, "CFR1 interrupted-reset recovery on compact control node", cfr1BuildMissingCacheSeed(control));
     if (!res.committed) return false;
     return !res.snapshot.val()?.resetPending || recovered;
   }
 
-  window.BadocCloud = {
+window.BadocCloud = {
     health: function () { return Object.assign({}, health, { offset: window.__badocTime ? window.__badocTime.offset() : 0 }); },
     getConnectionDiagnostics: getConnectionDiagnostics,
     claim: claim,
