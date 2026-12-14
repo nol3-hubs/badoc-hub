@@ -687,6 +687,38 @@
       .then(function (snap) { return snap.val() || {}; });
   }
 
+  async function getCfr1LeaseDiagnostics(owner) {
+    const db = await getDb();
+    const pair = await Promise.all([
+      ref(db, "cfr1LedgerLease").once("value"),
+      ref(db, "cfr1LedgerState").once("value")
+    ]);
+    const control = pair[0].val() || {};
+    const legacy = pair[1].val() || {};
+    const now = cfr1Now();
+    const controlLease = control.lease || null;
+    const legacyLease = legacy.lease && legacy.lease.schema !== "split-v1" ? legacy.lease : null;
+    const controlUntil = Number(controlLease && controlLease.until || 0);
+    const legacyUntil = Number(legacyLease && legacyLease.until || 0);
+    return {
+      controlSchema: String(control.schema || "missing"),
+      controlLeasePresent: !!controlLease,
+      controlLeaseActive: !!controlLease && controlUntil > now,
+      controlLeaseExpired: !!controlLease && controlUntil <= now,
+      controlLeaseUntil: controlUntil,
+      controlLeaseRemainingMs: controlUntil - now,
+      controlLeaseOwnerMatches: !!owner && !!controlLease && controlLease.owner === owner,
+      controlLeaseFence: Number(controlLease && controlLease.fence || 0),
+      legacyLeasePresent: !!legacyLease,
+      legacyLeaseActive: !!legacyLease && legacyUntil > now,
+      legacyLeaseExpired: !!legacyLease && legacyUntil <= now,
+      legacyLeaseUntil: legacyUntil,
+      legacyLeaseOwnerMatches: !!owner && !!legacyLease && legacyLease.owner === owner,
+      checkedAt: now,
+      resetPending: control.resetPending === true || legacy.resetPending === true
+    };
+  }
+
   function claimCfr1Lease(owner, ttlMs) {
     return getDb().then(async function (db) {
       await assertNoLegacyCfr1Writer(db, owner);
@@ -908,6 +940,7 @@
     releaseCfr1Lease: releaseCfr1Lease,
     readCfr1LedgerState: readCfr1LedgerState,
     readCfr1LeaseState: readCfr1LeaseState,
+    getCfr1LeaseDiagnostics: getCfr1LeaseDiagnostics,
     claimCfr1Lease: claimCfr1Lease,
     renewCfr1Lease: renewCfr1Lease,
     activateCfr1Lease: activateCfr1Lease,

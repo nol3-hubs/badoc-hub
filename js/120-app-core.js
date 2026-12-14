@@ -4228,6 +4228,37 @@ async function badocMaintenanceAsk(title,message,details,acceptLabel,fallbackTex
   }
   return window.confirm(fallbackText||message);
 }
+async function badocCfr1LeaseDiagnosticRows(){
+  const api=window.BadocCloud||{};
+  if(typeof api.getCfr1LeaseDiagnostics!=="function"){
+    return [["CFR1 lock diagnostics","Unavailable in this dashboard build"]];
+  }
+  try{
+    const info=await api.getCfr1LeaseDiagnostics(window.__badocDeviceId||"");
+    const fmt=value=>Number(value)>0
+      ?new Intl.DateTimeFormat("en-PH",{timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"medium"}).format(new Date(Number(value)))
+      :"Not recorded";
+    const remaining=Math.max(0,Math.ceil(Number(info.controlLeaseRemainingMs||0)/1000));
+    const controlStatus=info.controlLeaseActive
+      ?(info.controlLeaseOwnerMatches?"Active — owned by this browser session":"Active — owner differs from this browser session")
+      :(info.controlLeaseExpired?"Expired — safe to reclaim":"No active compact lock");
+    const legacyStatus=info.legacyLeaseActive
+      ?(info.legacyLeaseOwnerMatches?"Active legacy lease — this session":"Active legacy lease — older client or session")
+      :(info.legacyLeaseExpired?"Expired legacy lease":"No active legacy lease");
+    return [
+      ["CFR1 control schema",String(info.controlSchema||"Unknown")],
+      ["Compact lock status",controlStatus],
+      ["Compact lock expiry (Manila)",fmt(info.controlLeaseUntil)],
+      ["Compact lock time remaining",info.controlLeaseActive?remaining+" seconds":"0 seconds"],
+      ["Legacy lock status",legacyStatus],
+      ["Legacy lock expiry (Manila)",fmt(info.legacyLeaseUntil)],
+      ["Reset marker",info.resetPending?"Pending recovery":"Not pending"],
+      ["Diagnostics checked (Manila)",fmt(info.checkedAt)]
+    ];
+  }catch(error){
+    return [["CFR1 lock diagnostics","Read failed: "+String(error?.message||error)]];
+  }
+}
 $("resetCfr1").onclick=async()=>{
   if(badocMaintenanceActionRunning)return;
   const resetBtn=$("resetCfr1"),clearBtn=$("clearData");
@@ -4259,10 +4290,11 @@ $("resetCfr1").onclick=async()=>{
   }catch(error){
     console.error("CFR1 cloud reset failed:",error);
     const message=String(error?.message||error||"Unknown CFR1 reset error");
+    const diagnosticRows=await badocCfr1LeaseDiagnosticRows();
     window.__badocOperationModalFinish?.(
       "CFR1 Reset Not Confirmed",
-      "The shared reset did not complete successfully. Do not treat CFR1 as reset; the cloud may need recovery before another attempt.",
-      [["Result","Not confirmed"],["Error",message],["Next step","Check cloud status before retrying"]],
+      "The shared reset did not complete successfully. Do not treat CFR1 as reset. The read-only lock diagnostics below show whether a lease is active and when it expires; no lock was forcibly removed.",
+      [["Result","Not confirmed"],["Error",message],...diagnosticRows,["Next step","Use the reported expiry and lock status before retrying"]],
       "error"
     );
   }finally{
@@ -4348,10 +4380,11 @@ $("clearData").onclick=async()=>{
   }catch(error){
     console.error("Clear all data did not complete:",error);
     const message=String(error?.message||error||"Unknown clear-data error");
+    const diagnosticRows=/CFR1|lease|another device/i.test(message)?await badocCfr1LeaseDiagnosticRows():[];
     window.__badocOperationModalFinish?.(
       "Clear All Data Incomplete",
       "The operation did not finish successfully. Some local or shared data may already have been cleared, but completion of the shared CFR1 reset was not confirmed. Check the cloud status and verify the affected sections before trying again.",
-      [["Overall result","Incomplete — not confirmed"],["Error",message],["Important","Some earlier clear steps may already have succeeded"]],
+      [["Overall result","Incomplete — not confirmed"],["Error",message],...diagnosticRows,["Important","Some earlier clear steps may already have succeeded"]],
       "error"
     );
   }finally{

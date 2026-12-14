@@ -670,3 +670,14 @@ test('daily reset CFR1 snapshot reader verifies pointer and revision before retu
   assert.match(reader,/ledgerRevision/);
   assert.match(reader,/verifySnap/);
 });
+
+
+test('daily reset CFR1 failure popup reports read-only compact and legacy lease diagnostics',()=>{
+  assert.match(cloudAdapter,/async function getCfr1LeaseDiagnostics\(owner\)/);
+  assert.match(cloudAdapter,/controlLeaseRemainingMs/);
+  assert.match(cloudAdapter,/legacyLeaseUntil/);
+  assert.match(cloudAdapter,/getCfr1LeaseDiagnostics: getCfr1LeaseDiagnostics/);
+  assert.match(core,/badocCfr1LeaseDiagnosticRows/);
+  assert.match(core,/Compact lock expiry \(Manila\)/);
+  assert.match(core,/no lock was forcibly removed/);
+});
