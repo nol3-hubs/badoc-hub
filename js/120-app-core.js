@@ -4321,6 +4321,7 @@ $("clearData").onclick=async()=>{
   if(resetBtn)resetBtn.disabled=true;
   window.__badocOperationModalStart?.("Clearing All Data","Step 1 of 4: clearing local parcel records and today's OnHold working data…");
   try{
+    const performClear=async()=>{
     const db=await openDB();
     if(db)await new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,"readwrite");
@@ -4369,12 +4370,19 @@ $("clearData").onclick=async()=>{
     if(!cfr1||typeof cfr1.resetCloud!=="function")throw new Error("CFR1 cloud reset service is unavailable; operational data was cleared but CFR1 was not reset.");
     await cfr1.resetCloud();
     window.__badocCfr1LedgerMemory=null;
+    };
+    if(window.__BADOC_GITHUB_AUTOMATION_SETTINGS_CLEAR===true){
+      if(typeof window.__badocWithSettingsDailyResetLock!=="function")throw new Error("Protected Settings daily-reset lock is unavailable; no scheduled clear was run.");
+      await window.__badocWithSettingsDailyResetLock(performClear);
+    }else{
+      await performClear();
+    }
 
     render();
     window.__badocOperationModalFinish?.(
       "Clear All Data Successful",
       "All requested local and shared operational data was cleared, and the shared CFR1 reset was confirmed. The protected settings and historical records listed below were retained.",
-      [["Parcel uploads / working data","Cleared"],["Daily volume snapshot","Cleared from shared cloud and this device"],["Linehaul / Pickup / Exemptions","Cleared"],["Shared CFR1 ledger","Reset confirmed"],["Protected data","Preserved"],["Next step","Reload dashboard"]],
+      [["Parcel uploads / working data","Cleared"],["Daily volume snapshot","Cleared from shared cloud and this device"],["Linehaul / Pickup / Exemptions","Cleared"],["Pickup Point ID/name directory","Cleared locally and from shared cloud"],["Shared CFR1 ledger","Reset confirmed"],["Daily reset marker","Verified"],["Town settings, Riders Data, Daily History, preferences","Preserved"],["Next step","Reload dashboard"]],
       "success",
       ()=>window.location.reload()
     );
