@@ -4235,7 +4235,7 @@ $("resetCfr1").onclick=async()=>{
   window.location.reload();
 };
 $("clearData").onclick=async()=>{
-  if(!confirm("Clear operational data from this device and shared cloud?\\n\\nThis removes Upload Exported parcel batches, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices.\\n\\nTown/station settings, Riders Data, Daily History, dashboard preferences and CFR1 are kept. Historical cloud First Mile baseline files are retained.\\n\\nContinue?"))return;
+  if(!confirm("Clear operational data from this device and shared cloud?\\n\\nThis removes Upload Exported parcel batches, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices.\\n\\nToday's shared CFR1 ledger will also be reset for all devices and rebuilt after this page reloads. Town/station settings, Riders Data, Daily History, dashboard preferences and historical cloud First Mile baseline files are kept.\\n\\nContinue?"))return;
   const clearBtn=$("clearData");
   if(clearBtn)clearBtn.disabled=true;
   try{
@@ -4282,8 +4282,18 @@ $("clearData").onclick=async()=>{
 
     if(typeof window.__badocClearAllSharedData==="function")await window.__badocClearAllSharedData({includePickupNames:true});
     if(typeof cloudExceptionWrite==="function")await cloudExceptionWrite("clear","");
+
+    // Match the Clear All Data operation with a fenced, shared CFR1 reset.
+    // This prevents another device from republishing its pre-clear ledger.
+    if(!window.__badocCfr1CloudSync||typeof window.__badocCfr1CloudSync.resetCloud!=="function"){
+      throw new Error("CFR1 cloud reset service is unavailable; parcel data was cleared but CFR1 was not reset.");
+    }
+    await window.__badocCfr1CloudSync.resetCloud();
+    window.__badocCfr1LedgerMemory=null;
+
     render();
-    alert("All uploaded parcel and linehaul data, Exemptions, and saved Pickup Orders/Tasks have been cleared. Town/station settings were kept.");
+    alert("All operational uploads, Linehaul, Pickup Orders/Tasks, Exemptions, and the shared CFR1 ledger have been cleared. Town/station settings, Riders Data, and Daily History were kept. The page will reload.");
+    window.location.reload();
   }catch(err){
     console.error("Clear local data failed:",err);
     alert("Some data could not be cleared completely. Check the console, reconnect shared cloud storage, and try again.");
