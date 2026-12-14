@@ -592,8 +592,8 @@ test('daily reset CFR1 fence activation and ledger mutations require the active 
     assert.match(body,/cur\.activeOwner !== owner/);
     assert.match(body,/cur\.activeFence \|\| 0/);
   }
-  assert.match(sync,/activateCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
-  assert.match(sync,/renewCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
+  assert.match(cfr1Sync,/activateCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
+  assert.match(cfr1Sync,/renewCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
 });
 
 test('daily reset CFR1 keeps a legacy lease mirror to block older app clients during migration',()=>{
