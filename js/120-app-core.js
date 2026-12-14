@@ -4247,6 +4247,7 @@ async function badocCfr1LeaseDiagnosticRows(){
       :(info.legacyLeaseExpired?"Expired legacy lease":"No active legacy lease");
     return [
       ["CFR1 control schema",String(info.controlSchema||"Unknown")],
+      ["Compact lease owner",info.controlLeaseActive?(info.controlLeaseOwnerMatches?"This browser session":"Different browser/session"):"No active owner"],
       ["Compact lock status",controlStatus],
       ["Compact lock expiry (Manila)",fmt(info.controlLeaseUntil)],
       ["Compact lock time remaining",info.controlLeaseActive?remaining+" seconds":"0 seconds"],

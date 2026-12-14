@@ -690,3 +690,22 @@ test('daily reset Settings exposes a safe read-only CFR1 lock diagnostic action'
   assert.match(core,/no lock was removed/);
   assert.match(readFileSync(resolve(root,'index.html'),'utf8'),/id="checkCfr1Lock"/);
 });
+
+
+test('daily reset CFR1 lease acquisition server-validates stale cached conflicts instead of aborting locally',()=>{
+  const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
+  const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
+  const claim=cloudAdapter.slice(start,end);
+  assert.match(claim,/for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
+  assert.match(claim,/await r\.once\("value"\)/);
+  assert.match(claim,/return cur; \/\/ server-validate the conflict instead of locally aborting/);
+  assert.match(claim,/const freshSnap = await r\.once\("value"\)/);
+  assert.match(claim,/latest cloud record shows no active competing lease/);
+  assert.match(claim,/until \+ " \(UTC\)/);
+});
+
+test('daily reset CFR1 diagnostics identify whether a compact lease belongs to this browser session',()=>{
+  assert.match(core,/Compact lease owner/);
+  assert.match(core,/This browser session/);
+  assert.match(core,/Different browser\/session/);
+});

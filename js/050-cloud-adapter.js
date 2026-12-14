@@ -722,35 +722,76 @@
   function claimCfr1Lease(owner, ttlMs) {
     return getDb().then(async function (db) {
       await assertNoLegacyCfr1Writer(db, owner);
-      let currentSnap = await ref(db, "cfr1LedgerLease").once("value");
+      const r = ref(db, "cfr1LedgerLease");
+      let currentSnap = await r.once("value");
       let current = currentSnap.val() || {};
       if (current.schema !== "snapshot-v1") current = await ensureCfr1Control(db, current, owner);
-      const r = ref(db, "cfr1LedgerLease");
-      const res = await cfr1TransactionWithRetry(r, function (cur) {
-        const now = cfr1Now();
-        cur = cur || {};
-        if (cur.schema !== "snapshot-v1") return;
-        const lease = cur.lease || null;
-        if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
-        const sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
-        const fence = sameLiveOwner ? Number(lease.fence || 0) :
-          Math.max(Number(cur.fenceCounter || 0), Number(cur.activeFence || 0)) + 1;
-        const nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
-        // Claim and activate the fencing token atomically on this small control node.
-        return Object.assign({}, cur, {
-          fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence),
-          activeOwner: owner,
-          activeFence: fence,
-          lease: nextLease
-        });
-      }, "CFR1 control lease acquisition");
-      if (!res.committed) return null;
-      const saved = res.snapshot && res.snapshot.val();
-      const lease = saved && saved.lease;
-      return lease && lease.owner === owner && saved.activeOwner === owner &&
-        Number(saved.activeFence || 0) === Number(lease.fence)
-        ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) }
-        : null;
+
+      // A Firebase transaction updater that returns undefined aborts locally.
+      // If this browser has a cached, expired lease, that can prevent the SDK
+      // from checking the authoritative server value. Return the unchanged
+      // compact node for a competing live lease instead; the server then
+      // resolves the transaction against its latest value and reruns the
+      // updater when the cached value is stale.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await r.once("value"); // refresh the local RTDB view before each claim
+        const res = await cfr1TransactionWithRetry(r, function (cur) {
+          const now = cfr1Now();
+          cur = cur || {};
+          if (cur.schema !== "snapshot-v1") return;
+          const lease = cur.lease || null;
+          if (lease && Number(lease.until || 0) > now && lease.owner !== owner) {
+            return cur; // server-validate the conflict instead of locally aborting
+          }
+          const sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
+          const fence = sameLiveOwner ? Number(lease.fence || 0) :
+            Math.max(Number(cur.fenceCounter || 0), Number(cur.activeFence || 0)) + 1;
+          const nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
+          // Claim and activate the fencing token atomically on this small control node.
+          return Object.assign({}, cur, {
+            fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence),
+            activeOwner: owner,
+            activeFence: fence,
+            lease: nextLease
+          });
+        }, "CFR1 control lease acquisition");
+
+        const saved = res.snapshot && res.snapshot.val() || {};
+        const savedLease = saved.lease || null;
+        if (res.committed && savedLease && savedLease.owner === owner &&
+            saved.activeOwner === owner && Number(saved.activeFence || 0) === Number(savedLease.fence)) {
+          return { owner: owner, fence: Number(savedLease.fence || 0), until: Number(savedLease.until || 0) };
+        }
+
+        // Do not trust the transaction's cached abort/conflict result alone.
+        // Re-read the authoritative node and distinguish a live peer from a
+        // stale local view that was already expired on the server.
+        const freshSnap = await r.once("value");
+        const fresh = freshSnap.val() || {};
+        const freshLease = fresh.lease || null;
+        const freshUntil = Number(freshLease && freshLease.until || 0);
+        const freshActive = !!freshLease && freshUntil > cfr1Now() && freshLease.owner !== owner;
+        if (freshActive) {
+          const expiry = new Date(freshUntil).toISOString();
+          const ownerHint = String(freshLease.owner || "").slice(0, 8) || "unknown";
+          throw new Error("The cloud currently confirms an active CFR1 lease owned by " +
+            ownerHint + " until " + expiry + " (UTC).");
+        }
+        if (fresh.schema !== "snapshot-v1") {
+          current = await ensureCfr1Control(db, fresh, owner);
+        }
+        if (attempt < 3) {
+          await new Promise(function (resolve) { setTimeout(resolve, 200 * Math.pow(2, attempt)); });
+        }
+      }
+
+      const latest = (await r.once("value")).val() || {};
+      const latestLease = latest.lease || null;
+      const until = Number(latestLease && latestLease.until || 0);
+      if (latestLease && until > cfr1Now() && latestLease.owner !== owner) {
+        throw new Error("The cloud confirms another CFR1 lease is active until " + new Date(until).toISOString() + " (UTC).");
+      }
+      throw new Error("CFR1 lease was not granted after four server-validated attempts; the latest cloud record shows no active competing lease. This is a transaction-consistency failure, not proof another dashboard is open.");
     });
   }
 

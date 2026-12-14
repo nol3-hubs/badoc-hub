@@ -68,7 +68,7 @@
     }catch(error){
       throw Error("Could not acquire the shared CFR1 write lock: "+String(error?.message||error));
     }
-    if(!lease)throw Error("Another device is updating the CFR1 ledger; this write will retry on the next sync");
+    if(!lease)throw Error("CFR1 lease was not returned or ownership could not be confirmed. Check the CFR1 Lock diagnostic before retrying.");
     let lost=false,renewing=false,timer=null;
     const assertLease=()=>{if(lost)throw Error("CFR1 cloud-write lease was lost; refusing to overwrite the ledger")};
     assertLease.fence=lease.fence;
