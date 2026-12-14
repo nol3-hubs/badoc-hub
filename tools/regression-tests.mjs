@@ -521,7 +521,7 @@ test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-
   assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
   const recovery=cloudAdapter.slice(start,end);
   assert.match(recovery,/if \(!cur \|\| cur\.resetPending !== true\) return;/);
-  assert.match(recovery,/if \(cur\.lease && Number\(cur\.lease\.until \|\| 0\) > now\) return;/);
+  assert.match(recovery,/if \(cur\.lease && Number\(cur\.lease\.until \|\| 0\) > transactionNow\) return;/);
   assert.doesNotMatch(recovery,/return cur;/);
 });
 
@@ -531,9 +531,11 @@ test('daily reset CFR1 lease acquisition retries transient maxretry contention w
   assert.notEqual(start,-1,'CFR1 lease claim function exists');
   assert.notEqual(end,-1,'CFR1 lease release boundary exists');
   const claim=cloudAdapter.slice(start,end);
-  assert.match(claim,/attempt < 4/);
-  assert.match(claim,/maxretry/);
-  assert.match(claim,/Math\.pow\(2, attempt\)/);
+  assert.match(claim,/cfr1TransactionWithRetry/);
+  assert.match(claim,/CFR1 lease acquisition/);
+  assert.match(cloudAdapter,/attempt < 5/);
+  assert.match(cloudAdapter,/maxretry/);
+  assert.match(cloudAdapter,/Math\.pow\(2, attempt\)/);
   assert.match(claim,/sameLiveOwner/);
 });
 
