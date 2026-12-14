@@ -415,7 +415,7 @@
     const fromFields=String(record?.onholdDate||record?.dateKey||"").trim();
     if(fromFields)return fromFields.slice(0,10);
     const fromKey=String(record?.key||"").split("|")[0].trim();
-    return /^\\d{4}-\\d{2}-\\d{2}$/.test(fromKey)?fromKey:"";
+    return /^\d{4}-\d{2}-\d{2}$/.test(fromKey)?fromKey:"";
   }
   async function pruneLocalHistoryBeforeToday(today=todayManilaKey()) {
     const db=await openDb();
@@ -475,7 +475,7 @@
       setHistoryCloudStatus("OnHold history: syncing to shared cloud…", "syncing");
       try {
         const result = await save(currentRows);
-        setHistoryCloudStatus("OnHold history: synced to shared cloud · " + Number(result?.historyCount || records.length).toLocaleString() + " events", "synced");
+        setHistoryCloudStatus("OnHold history: synced to shared cloud · " + Number(result?.historyCount || currentRows.length).toLocaleString() + " events", "synced");
       } catch (error) {
         console.warn("BADOC Actual Scanned OnHold cloud sync failed; local history remains saved:", error);
         setHistoryCloudStatus("OnHold history: cloud sync failed; saved locally and will retry on a later update", "error");
