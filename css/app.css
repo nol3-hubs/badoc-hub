@@ -1639,8 +1639,8 @@ html[data-theme="dark"] #dailyHistory .dh2-chart .dh2-pt.is-sel rect:not(.dh2-hi
 #settings .settings-danger-zone p{margin:7px 0;font-size:12px}
 #settings .settings-danger-zone ul{margin:7px 0;padding-left:20px;color:var(--text);font-size:11px;line-height:1.6}
 #settings .settings-danger-zone .hint{color:var(--muted)}
-#settings .settings-clear-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
-#settings .settings-clear-confirm button:disabled{opacity:.45;cursor:not-allowed}
+#settings .settings-maintenance-buttons button{white-space:nowrap}
+#settings .settings-maintenance-buttons button:disabled{opacity:.45;cursor:not-allowed}
 #settings .settings-info-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 #settings .settings-info-grid>div{display:flex;flex-direction:column;gap:5px}
 #settings .settings-info-grid>div>strong{margin-top:0;font-size:13px}

@@ -7,7 +7,7 @@
 <title>Badoc Hub</title>
 <meta name="description" content="Badoc Hub parcel receiving dashboard with SPX Bridge sync.">
 <meta name="badoc-main-app" content="v2">
-<meta name="badoc-app-version" content="v180">
+<meta name="badoc-app-version" content="v181">
 <meta name="badoc-bridge-files" content="js/bridge-files.js?v=16b5c90b">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
@@ -765,6 +765,7 @@
       <div><strong>CFR1</strong><p class="hint">Rebuild today's CFR1 eligible-parcel list and 7:00 AM count freeze from the parcel data currently available on this device.</p></div>
       <div class="settings-maintenance-buttons">
         <button class="btn danger" id="resetCfr1" type="button">Reset CFR1</button>
+        <button class="btn danger" id="clearData" type="button">Clear All Data</button>
       </div>
     </div>
     <div id="cfr1CloudSyncStatus" class="hint settings-cfr1-status">CFR1 cloud sync initializes when cloud storage is available.</div>
@@ -778,9 +779,6 @@
         <li>Exemptions from this device and shared cloud.</li>
       </ul>
       <p class="hint">It keeps town/station settings, Riders Data, Daily History, and dashboard preferences. The shared CFR1 ledger is also reset for all devices and rebuilt after this page reloads. Historical cloud First Mile baseline files are retained.</p>
-      <div class="settings-clear-confirm">
-        <button class="btn danger" id="clearData" type="button">Clear all data</button>
-      </div>
     </div>
     <span id="backup" style="display:none"></span><span id="restoreBtn" style="display:none"></span><input id="restoreFile" type="file" accept=".json" style="display:none">
   </div>

@@ -590,6 +590,22 @@ test('daily reset Clear All Data removes the separate daily volume snapshot befo
   assert.ok(apply.includes('localStorage.removeItem("badoc_daily_volume_snapshot_v1")'));
 });
 
+test('Reset CFR1 and Clear All Data buttons are displayed side by side in the maintenance row',()=>{
+  const panelStart=indexHtml.indexOf('<div class="section settings-panel" id="settingsMaintenancePanel">');
+  const panelEnd=indexHtml.indexOf('<div class="section settings-panel" id="settingsAppInfoPanel">',panelStart);
+  assert.notEqual(panelStart,-1,'maintenance panel exists');
+  assert.notEqual(panelEnd,-1,'maintenance panel boundary exists');
+  const panel=indexHtml.slice(panelStart,panelEnd);
+  const rowStart=panel.indexOf('<div class="settings-maintenance-buttons">');
+  const rowEnd=panel.indexOf('</div>',rowStart);
+  assert.notEqual(rowStart,-1,'maintenance button row exists');
+  const buttons=panel.slice(rowStart,rowEnd);
+  assert.ok(buttons.indexOf('id="resetCfr1"')!==-1,'Reset CFR1 button is in the row');
+  assert.ok(buttons.indexOf('id="clearData"')!==-1,'Clear All Data button is in the same row');
+  assert.ok(buttons.indexOf('id="resetCfr1"')<buttons.indexOf('id="clearData"'),'Reset CFR1 appears first');
+  assert.equal((panel.match(/id="clearData"/g)||[]).length,1,'Clear All Data button appears only once');
+});
+
 test('Clear All Data requires only a popup confirmation, not a typed phrase',()=>{
   const start=core.indexOf('$("clearData").onclick=async()=>{');
   const end=core.indexOf("V1.10 KPI CONNECTION",start);
