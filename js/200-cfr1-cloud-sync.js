@@ -283,20 +283,11 @@
     busy=true;
     const status=document.getElementById("cfr1CloudSyncStatus");
     try{
-      await withPriorityResetLease(async assertLease=>{
+      await withPriorityResetLease(async (assertLease,lease)=>{
         assertLease();
-        const resetState={
-          resetGeneration:Number(window.__badocCfr1ResetGeneration||0)
-        };
-        // beginCfr1Reset has already atomically advanced the fence, marked
-        // resetPending, and removed the compact snapshot pointer.
-        const confirmed=await window.BadocCloud.readCfr1LeaseState();
-        const control=confirmed&&typeof confirmed.val==="function"?confirmed.val():confirmed||{};
-        if(control.resetPending!==true||control.resetOwner!==writeOwner||
-           Number(control.resetFence||0)!==Number(assertLease.fence))
-          throw Error("Priority reset marker is not owned by this browser session");
-        resetState.resetGeneration=Number(control.resetGeneration||0);
-        window.__badocCfr1ResetGeneration=resetState.resetGeneration;
+        // beginCfr1Reset returns only after the fenced reset marker committed.
+        // Its returned generation is the transaction result, not a cached read.
+        window.__badocCfr1ResetGeneration=Number(lease.resetGeneration||0);
 
         // Remove the legacy object as a migration cleanup. The compact RTDB
         // marker is authoritative even if this old object cleanup is deferred.
