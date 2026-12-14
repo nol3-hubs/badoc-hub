@@ -111,6 +111,55 @@
     }
   }
 
+  // Run Settings > Clear All Data under the cross-device daily-reset lock.
+  // The paired EOD capture must already be saved and verified before this callback runs.
+  window.__badocWithSettingsDailyResetLock=async function(operation){
+    if(typeof operation!=="function")throw Error("Settings clear callback is unavailable");
+    const now=__badocTime.manilaDate(),resetDay=resetDayFor(now);
+    const operationalDate=shiftDay(resetDay,-1);
+    activeResetDay=resetDay;
+    if(!resetClearStartOpen(resetDay,now))throw Error("Settings clear must start before 1:30 AM Manila and finish before 2:00 AM; no clear was started");
+    if(!(await hasVerifiedEod(operationalDate)))throw Error("Daily History and CFR summary are not verified for "+operationalDate+"; Clear All Data was blocked");
+    await ensureCloudReady();
+    const client=cloudClient();
+    const lockName="daily-reset-"+resetDay,owner=resetOwner();
+    let lockClaimed=false,leaseLost=false,renewTimer=null,renewing=false;
+    const assertLease=()=>{if(leaseLost)throw Error("Daily reset lock lease was lost; Settings clear cannot be committed")};
+    const markerBefore=await getCloudResetDate(client);
+    if(markerBefore===resetDay)throw Error("The shared daily reset is already marked complete for "+resetDay);
+    if(markerBefore&&markerBefore>operationalDate)throw Error("Shared reset marker "+markerBefore+" is newer than the EOD date "+operationalDate+"; clear was blocked");
+    if(typeof window.BadocCloud?.claim!=="function"||typeof window.BadocCloud?.release!=="function")throw Error("Atomic daily reset lock is unavailable");
+    if(!(await window.BadocCloud.claim(lockName,owner,RESET_LOCK_TTL_MS)))throw Error("Another device owns the daily reset lock; Settings clear was not started");
+    lockClaimed=true;
+    renewTimer=setInterval(async()=>{
+      if(renewing||leaseLost)return;
+      renewing=true;
+      try{const renewed=await window.BadocCloud.claim(lockName,owner,RESET_LOCK_TTL_MS);if(!renewed)leaseLost=true}
+      catch(error){leaseLost=true;console.warn("Settings daily-reset lock renewal failed:",error)}
+      finally{renewing=false}
+    },RESET_LOCK_RENEW_MS);
+    try{
+      assertBeforeResetCutoff(resetDay,"Settings clear start");
+      const lockedMarker=await getCloudResetDate(client);
+      if(lockedMarker===resetDay)throw Error("Another device completed the daily reset before Settings clear started");
+      if(lockedMarker&&lockedMarker>operationalDate)throw Error("Shared reset marker changed to a newer date; Settings clear was blocked");
+      if(!resetClearStartOpen(resetDay,__badocTime.manilaDate()))throw Error("Settings clear must begin before 1:30 AM Manila; operational data was preserved");
+      assertLease();
+      const result=await operation();
+      assertLease();
+      assertBeforeResetCutoff(resetDay,"Settings clear completion");
+      if(!(await hasVerifiedEod(operationalDate)))throw Error("EOD pair verification failed after Settings clear; completion marker was not written");
+      await markCloudReset(client,resetDay);
+      assertBeforeResetCutoff(resetDay,"shared reset marker verification");
+      const persisted=rememberLocalReset(resetDay);
+      setResetStatus("done",{method:"settings-clear-all-data",operationalDate:operationalDate,localMarkerPersisted:persisted});
+      return {result:result,resetDay:resetDay,operationalDate:operationalDate,markerVerified:true,localMarkerPersisted:persisted};
+    }finally{
+      if(renewTimer)clearInterval(renewTimer);
+      if(lockClaimed){try{await window.BadocCloud.release(lockName,owner)}catch(error){console.warn("Settings daily-reset lock release failed:",error)}}
+    }
+  };
+
   // A FINAL snapshot (written by a reset attempt) must never be overwritten by live data that
   // may already be partly cleared. Provisional autosave/manual snapshots do not count.
   async function hasFinalEod(date){
@@ -186,7 +235,7 @@
     ["batches","currentBatch","current",
      "badoc_linehaul_tasks_town_v1","badoc_linehaul_packed_rows_v1",
      "badoc_linehaul_blank_packed_rows_v1","badoc_linehaul_export_total_v1",
-     "badoc_linehaul_export_unique_v1"].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
+     "badoc_linehaul_export_unique_v1","badoc_first_mile_point_names_v1"].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
     await clearLocalExemptions({syncCloud:syncCloudExemptions});
     const lf=document.getElementById("linehaulCsvFile");if(lf)lf.value="";
     if(typeof renderLinehaul==="function")renderLinehaul();

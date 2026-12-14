@@ -1549,7 +1549,8 @@
       const old=captureBtn.textContent;
       captureBtn.disabled=true;
       captureBtn.textContent="Preparing preview…";
-      const d=todayDate();
+      const automationDate=String(window.__BADOC_GITHUB_AUTOMATION_EOD_DATE||"").trim();
+      const d=isDate(automationDate)?automationDate:todayDate();
       try{
         const preview=await window.__badocPreviewDailyCapture(d);
         const approved=await showCaptureDialog({
@@ -1569,7 +1570,8 @@
         });
         if(!approved){captureBtn.textContent=old;captureBtn.title="Capture cancelled. No save was started.";return;}
         captureBtn.textContent="Saving EOD snapshot + CFR summary…";
-        const saved=await window.__badocCaptureDailyEod("manual",d);
+        const captureReason=window.__BADOC_GITHUB_AUTOMATION_CAPTURE===true?"github-cloud-automation":"manual";
+        const saved=await window.__badocCaptureDailyEod(captureReason,d);
         const verified=await window.__badocEodStatus(d);
         if(!verified||verified.exists!==true||verified.captureId!==saved.captureId){
           throw new Error("Daily History and CFR summary did not pass the final paired cloud verification.");
