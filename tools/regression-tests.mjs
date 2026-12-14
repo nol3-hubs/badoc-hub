@@ -716,10 +716,117 @@ test('daily reset CFR1 null-cache seed is fail-closed and never resurrects a pri
   const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
   const claim=cloudAdapter.slice(start,end);
   assert.match(claim,/let usedNullCacheSeed = false/);
-  assert.match(claim,/if \(cur == null\)/);
+  assert.match(claim,/cfr1BuildMissingCacheSeed\(observed\)/);
   assert.match(claim,/if \(usedNullCacheSeed\) return;/);
   assert.match(claim,/cur = cfr1BuildMissingCacheSeed\(observed\)/);
   assert.match(claim,/server-confirmed attempts/);
+});
+
+
+
+test('daily reset CFR1 reset marker survives an initial null transaction cache and commits against the remote lease',async()=>{
+  const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
+  const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
+  const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
+  const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
+  const resetStart=cloudAdapter.indexOf('async function resetCfr1Ledger(owner, fence, resetDate) {');
+  const resetEnd=cloudAdapter.indexOf('function completeCfr1Reset',resetStart);
+  assert.notEqual(retryStart,-1,'null-cache transaction wrapper exists');
+  assert.notEqual(retryEnd,-1,'server-read helper boundary exists');
+  assert.notEqual(seedStart,-1,'fail-closed seed helper exists');
+  assert.notEqual(seedEnd,-1,'snapshot key helper boundary exists');
+  assert.notEqual(resetStart,-1,'CFR1 reset marker function exists');
+  assert.notEqual(resetEnd,-1,'reset completion boundary exists');
+
+  const now=1765752737000;
+  let remote={
+    schema:'snapshot-v1',fenceCounter:12,activeOwner:'device-test',activeFence:12,
+    lease:{owner:'device-test',fence:12,until:now+90000},
+    resetGeneration:4,resetPending:false,ledgerRevision:31,
+    ledgerSnapshot:'snapshot-before-reset'
+  };
+  let transactionCalls=0, updaterCalls=0, removedSnapshot='';
+  const controlRef={
+    transaction:async update=>{
+      transactionCalls++;
+      // Model the compat SDK's first local callback before its server value is cached.
+      let next=update(null);updaterCalls++;
+      assert.ok(next && next.schema==='snapshot-v1','null callback must submit a probe seed');
+      // The server rejects the null hash because the remote node already exists,
+      // then replays the updater with its actual value.
+      next=update(remote);updaterCalls++;
+      if(next===undefined)return {committed:false,snapshot:{val:()=>remote}};
+      remote=next;
+      return {committed:true,snapshot:{val:()=>remote}};
+    },
+    get:async()=>({val:()=>remote})
+  };
+  const sandbox={
+    cfr1Now:()=>now,
+    getDb:async()=>({}),
+    ref:(_db,path)=>path==='cfr1LedgerLease'?controlRef:{remove:async()=>{removedSnapshot=path;}},
+    waitForConnection:async()=>true,
+    withTimeout:promise=>promise,
+    rememberCloudSuccess:()=>{},
+    rememberCloudError:()=>{},
+    readCfr1ServerSnapshot:async()=>({val:()=>remote}),
+    console
+  };
+  vm.createContext(sandbox);
+  const code=cloudAdapter.slice(retryStart,retryEnd)+
+    cloudAdapter.slice(seedStart,seedEnd)+
+    cloudAdapter.slice(resetStart,resetEnd)+
+    '\nthis.runReset=resetCfr1Ledger;';
+  vm.runInContext(code,sandbox);
+  const result=await sandbox.runReset('device-test',12,'2026-12-14');
+  assert.equal(transactionCalls,1);
+  assert.equal(updaterCalls,2);
+  assert.equal(result.resetPending,true);
+  assert.equal(result.resetGeneration,5);
+  assert.equal(result.ledgerSnapshot,null);
+  assert.equal(remote.activeOwner,'device-test');
+  assert.equal(remote.activeFence,12);
+  assert.equal(removedSnapshot,'cfr1LedgerSnapshots/snapshot-before-reset');
+});
+
+test('daily reset CFR1 reset marker rejects a changed fence without clearing the snapshot pointer',async()=>{
+  const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
+  const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
+  const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
+  const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
+  const resetStart=cloudAdapter.indexOf('async function resetCfr1Ledger(owner, fence, resetDate) {');
+  const resetEnd=cloudAdapter.indexOf('function completeCfr1Reset',resetStart);
+  const now=1765752737000;
+  let remote={
+    schema:'snapshot-v1',fenceCounter:13,activeOwner:'device-test',activeFence:13,
+    lease:{owner:'device-test',fence:12,until:now+90000},
+    resetGeneration:4,resetPending:false,ledgerRevision:31,
+    ledgerSnapshot:'snapshot-before-reset'
+  };
+  const controlRef={transaction:async update=>{
+    const probe=update(null);
+    assert.ok(probe && probe.resetPending===true);
+    const next=update(remote);
+    if(next===undefined)return {committed:false,snapshot:{val:()=>remote}};
+    remote=next;
+    return {committed:true,snapshot:{val:()=>remote}};
+  },get:async()=>({val:()=>remote})};
+  const sandbox={
+    cfr1Now:()=>now,getDb:async()=>({}),
+    ref:(_db,path)=>path==='cfr1LedgerLease'?controlRef:{remove:async()=>{}},
+    waitForConnection:async()=>true,withTimeout:promise=>promise,
+    rememberCloudSuccess:()=>{},rememberCloudError:()=>{},
+    readCfr1ServerSnapshot:async()=>({val:()=>remote}),console
+  };
+  vm.createContext(sandbox);
+  const code=cloudAdapter.slice(retryStart,retryEnd)+
+    cloudAdapter.slice(seedStart,seedEnd)+
+    cloudAdapter.slice(resetStart,resetEnd)+
+    '\nthis.runReset=resetCfr1Ledger;';
+  vm.runInContext(code,sandbox);
+  await assert.rejects(()=>sandbox.runReset('device-test',12,'2026-12-14'),/cloud lease owner\/fence/);
+  assert.equal(remote.ledgerSnapshot,'snapshot-before-reset');
+  assert.equal(remote.resetGeneration,4);
 });
 
 test('daily reset CFR1 diagnostics identify whether a compact lease belongs to this browser session',()=>{
