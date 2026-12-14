@@ -573,6 +573,26 @@
     var detail = String(lastError && (lastError.message || lastError.code) || lastError || "Unknown transaction error");
     throw new Error((label || "CFR1 cloud transaction") + " failed after bounded retries: " + detail);
   }
+  async function readCfr1ServerSnapshot(reference, label) {
+    // Reference.once("value") can resolve from the browser's local RTDB cache.
+    // A cached, expired lease is not enough to authorize a destructive reset.
+    // Require a live connection and a server-backed get before claiming a fence.
+    await waitForConnection(FIREBASE_READ_TIMEOUT_MS);
+    if (!reference || typeof reference.get !== "function") {
+      throw new Error("Firebase does not support server-confirmed CFR1 control reads; reload BADOC Hub before retrying the reset.");
+    }
+    const snapshot = await withTimeout(
+      reference.get(),
+      FIREBASE_READ_TIMEOUT_MS,
+      label || "CFR1 server-confirmed control read"
+    );
+    if (!snapshot || typeof snapshot.val !== "function") {
+      throw new Error("CFR1 server-confirmed control read returned no snapshot.");
+    }
+    rememberCloudSuccess();
+    return snapshot;
+  }
+
   function cfr1SnapshotKey(prefix) {
     return String(prefix || "ledger") + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
   }
@@ -721,33 +741,48 @@
 
   function claimCfr1Lease(owner, ttlMs) {
     return getDb().then(async function (db) {
+      if (typeof owner !== "string" || !owner.trim()) {
+        throw new Error("CFR1 lease owner identifier is missing; the reset was not started.");
+      }
       await assertNoLegacyCfr1Writer(db, owner);
       const r = ref(db, "cfr1LedgerLease");
-      let currentSnap = await r.once("value");
-      let current = currentSnap.val() || {};
-      if (current.schema !== "snapshot-v1") current = await ensureCfr1Control(db, current, owner);
 
-      // A Firebase transaction updater that returns undefined aborts locally.
-      // If this browser has a cached, expired lease, that can prevent the SDK
-      // from checking the authoritative server value. Return the unchanged
-      // compact node for a competing live lease instead; the server then
-      // resolves the transaction against its latest value and reruns the
-      // updater when the cached value is stale.
+      // Read from Firebase before entering the transaction. A local cached value
+      // may still show a competing lease that has already expired in the cloud.
+      // Do not try to force server validation by writing the unchanged cached
+      // record: abort locally on a real conflict and verify it with a fresh read.
       for (let attempt = 0; attempt < 4; attempt++) {
-        await r.once("value"); // refresh the local RTDB view before each claim
+        const observedSnap = await readCfr1ServerSnapshot(r, "CFR1 lease preflight");
+        let observed = observedSnap.val() || {};
+        if (observed.schema !== "snapshot-v1") {
+          await ensureCfr1Control(db, observed, owner);
+          continue;
+        }
+
+        const observedLease = observed.lease || null;
+        const observedUntil = Number(observedLease && observedLease.until || 0);
+        if (observedLease && observedUntil > cfr1Now() && observedLease.owner !== owner) {
+          const expiry = new Date(observedUntil).toISOString();
+          const ownerHint = String(observedLease.owner || "").slice(0, 8) || "unknown";
+          throw new Error("The cloud confirms an active CFR1 lease owned by " +
+            ownerHint + " until " + expiry + " (UTC).");
+        }
+
         const res = await cfr1TransactionWithRetry(r, function (cur) {
           const now = cfr1Now();
           cur = cur || {};
           if (cur.schema !== "snapshot-v1") return;
           const lease = cur.lease || null;
-          if (lease && Number(lease.until || 0) > now && lease.owner !== owner) {
-            return cur; // server-validate the conflict instead of locally aborting
-          }
+          // If another device wins after the preflight read, abort without
+          // changing its record. The server-confirmed read below identifies it.
+          if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
+
           const sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
           const fence = sameLiveOwner ? Number(lease.fence || 0) :
             Math.max(Number(cur.fenceCounter || 0), Number(cur.activeFence || 0)) + 1;
           const nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
-          // Claim and activate the fencing token atomically on this small control node.
+
+          // Claim and activate the fencing token atomically on the compact node.
           return Object.assign({}, cur, {
             fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence),
             activeOwner: owner,
@@ -759,39 +794,42 @@
         const saved = res.snapshot && res.snapshot.val() || {};
         const savedLease = saved.lease || null;
         if (res.committed && savedLease && savedLease.owner === owner &&
-            saved.activeOwner === owner && Number(saved.activeFence || 0) === Number(savedLease.fence)) {
+            saved.activeOwner === owner && Number(saved.activeFence || 0) === Number(savedLease.fence) &&
+            Number(savedLease.until || 0) > cfr1Now()) {
           return { owner: owner, fence: Number(savedLease.fence || 0), until: Number(savedLease.until || 0) };
         }
 
-        // Do not trust the transaction's cached abort/conflict result alone.
-        // Re-read the authoritative node and distinguish a live peer from a
-        // stale local view that was already expired on the server.
-        const freshSnap = await r.once("value");
+        // A failed/no-op transaction is not proof that a peer owns the lock.
+        // Re-read from the server; retry only when that read confirms the lease
+        // is absent or expired. A live competing lease is never overwritten.
+        const freshSnap = await readCfr1ServerSnapshot(r, "CFR1 lease conflict verification");
         const fresh = freshSnap.val() || {};
         const freshLease = fresh.lease || null;
         const freshUntil = Number(freshLease && freshLease.until || 0);
-        const freshActive = !!freshLease && freshUntil > cfr1Now() && freshLease.owner !== owner;
-        if (freshActive) {
+        if (fresh.schema !== "snapshot-v1") {
+          await ensureCfr1Control(db, fresh, owner);
+          continue;
+        }
+        if (freshLease && freshUntil > cfr1Now() && freshLease.owner !== owner) {
           const expiry = new Date(freshUntil).toISOString();
           const ownerHint = String(freshLease.owner || "").slice(0, 8) || "unknown";
-          throw new Error("The cloud currently confirms an active CFR1 lease owned by " +
+          throw new Error("The cloud confirms an active CFR1 lease owned by " +
             ownerHint + " until " + expiry + " (UTC).");
         }
-        if (fresh.schema !== "snapshot-v1") {
-          current = await ensureCfr1Control(db, fresh, owner);
-        }
+
         if (attempt < 3) {
           await new Promise(function (resolve) { setTimeout(resolve, 200 * Math.pow(2, attempt)); });
         }
       }
 
-      const latest = (await r.once("value")).val() || {};
+      const latestSnap = await readCfr1ServerSnapshot(r, "CFR1 final lease verification");
+      const latest = latestSnap.val() || {};
       const latestLease = latest.lease || null;
       const until = Number(latestLease && latestLease.until || 0);
       if (latestLease && until > cfr1Now() && latestLease.owner !== owner) {
         throw new Error("The cloud confirms another CFR1 lease is active until " + new Date(until).toISOString() + " (UTC).");
       }
-      throw new Error("CFR1 lease was not granted after four server-validated attempts; the latest cloud record shows no active competing lease. This is a transaction-consistency failure, not proof another dashboard is open.");
+      throw new Error("CFR1 lease was not granted after four fresh server-confirmed attempts; the latest cloud record shows no active competing lease. The atomic write did not commit, so no CFR1 reset was performed. This is a Firebase transaction/write-consistency failure, not proof another dashboard is open.");
     });
   }
 
