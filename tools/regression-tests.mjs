@@ -521,7 +521,7 @@ test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-
   assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
   const recovery=cloudAdapter.slice(start,end);
   assert.match(recovery,/if \(!cur \|\| cur\.resetPending !== true\) return;/);
-  assert.match(recovery,/if \(cur\.lease && Number\(cur\.lease\.until \|\| 0\) > transactionNow\) return;/);
+  assert.match(recovery,/if \(cur\.lease && cur\.lease\.schema !== "split-v1"/);
   assert.doesNotMatch(recovery,/return cur;/);
 });
 
@@ -532,7 +532,7 @@ test('daily reset CFR1 lease acquisition retries transient maxretry contention w
   assert.notEqual(end,-1,'CFR1 lease release boundary exists');
   const claim=cloudAdapter.slice(start,end);
   assert.match(claim,/cfr1TransactionWithRetry/);
-  assert.match(claim,/CFR1 lease acquisition/);
+  assert.match(claim,/CFR1 separate lease acquisition/);
   assert.match(cloudAdapter,/attempt < 5/);
   assert.match(cloudAdapter,/maxretry/);
   assert.match(cloudAdapter,/Math\.pow\(2, attempt\)/);
@@ -563,4 +563,41 @@ test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, 
   assert.match(clear,/Some local or shared data may already have been cleared/);
   assert.match(operationModal,/finishCloseAction/);
   assert.match(operationModal,/Reload Dashboard/);
+});
+
+
+test('daily reset CFR1 lease is isolated from the frequently updated ledger node',()=>{
+  const claimStart=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
+  const claimEnd=cloudAdapter.indexOf('async function renewCfr1Lease',claimStart);
+  assert.notEqual(claimStart,-1);assert.notEqual(claimEnd,-1);
+  const claim=cloudAdapter.slice(claimStart,claimEnd);
+  assert.match(claim,/cfr1LedgerLease/);
+  assert.match(claim,/CFR1 separate lease acquisition/);
+  const renewStart=cloudAdapter.indexOf('async function renewCfr1Lease');
+  const renewEnd=cloudAdapter.indexOf('async function activateCfr1Lease',renewStart);
+  const renew=cloudAdapter.slice(renewStart,renewEnd);
+  assert.match(renew,/cfr1LedgerLease/);
+  assert.doesNotMatch(renew,/cfr1LedgerState/);
+});
+
+test('daily reset CFR1 fence activation and ledger mutations require the active monotonic fence',()=>{
+  assert.match(cloudAdapter,/async function activateCfr1Lease/);
+  assert.match(cloudAdapter,/activeOwner: owner/);
+  assert.match(cloudAdapter,/activeFence: Number\(fence\)/);
+  for(const name of ['writeCfr1Ledger','resetCfr1Ledger','completeCfr1Reset']){
+    const start=cloudAdapter.indexOf('function '+name+'(');
+    const end=cloudAdapter.indexOf('\n  function ',start+12);
+    assert.notEqual(start,-1,name+' exists');
+    const body=cloudAdapter.slice(start,end<0?cloudAdapter.length:end);
+    assert.match(body,/cur\.activeOwner !== owner/);
+    assert.match(body,/cur\.activeFence \|\| 0/);
+  }
+  assert.match(sync,/activateCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
+  assert.match(sync,/renewCfr1Lease\(writeOwner,lease\.fence,WRITE_LOCK_TTL\)/);
+});
+
+test('daily reset CFR1 keeps a legacy lease mirror to block older app clients during migration',()=>{
+  assert.match(cloudAdapter,/schema: "split-v1"/);
+  assert.match(cloudAdapter,/legacyLease\.schema !== "split-v1"/);
+  assert.match(cloudAdapter,/30 \* 24 \* 60 \* 60 \* 1000/);
 });

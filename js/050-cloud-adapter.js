@@ -573,49 +573,120 @@
     var detail = String(lastError && (lastError.message || lastError.code) || lastError || "Unknown transaction error");
     throw new Error((label || "CFR1 cloud transaction") + " failed after bounded retries: " + detail);
   }
+  function readCfr1LedgerState() {
+    return getDb().then(function (db) { return ref(db, "cfr1LedgerState").once("value"); })
+      .then(function (snap) { return snap.val() || {}; });
+  }
+  function readCfr1LeaseState() {
+    return getDb().then(function (db) { return ref(db, "cfr1LedgerLease").once("value"); })
+      .then(function (snap) { return snap.val() || {}; });
+  }
+
+  // Keep the high-churn lease in its own small node. The CFR1 ledger node can
+  // be large and changes whenever parcel membership changes; coupling the lock
+  // to that node made lock transactions compete with every ledger publication.
   function claimCfr1Lease(owner, ttlMs) {
     return getDb().then(async function (db) {
-      var r = ref(db, "cfr1LedgerState");
-      // Re-claiming for this same owner is idempotent: it preserves the fence.
+      var stateSnap = await ref(db, "cfr1LedgerState").once("value");
+      var legacyState = stateSnap.val() || {};
+      var legacyLease = legacyState.lease || null;
+      var now = cfr1Now();
+      if (legacyLease && legacyLease.schema !== "split-v1" &&
+          Number(legacyLease.until || 0) > now && legacyLease.owner !== owner) {
+        throw new Error("A legacy CFR1 writer is still active until " + new Date(Number(legacyLease.until)).toISOString() + ". Close older BADOC Hub tabs and retry after its lease expires.");
+      }
+      var r = ref(db, "cfr1LedgerLease");
+      var seedFence = Math.max(
+        Number(legacyState.fenceCounter || 0),
+        Number(legacyState.activeFence || 0),
+        Number(legacyLease && legacyLease.fence || 0)
+      );
       var res = await cfr1TransactionWithRetry(r, function (cur) {
-        var now = cfr1Now();
+        var transactionNow = cfr1Now();
         cur = cur || {};
         var lease = cur.lease || null;
-        if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
-        var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
-        var fence = sameLiveOwner ? Number(lease.fence || 0) : Number(cur.fenceCounter || 0) + 1;
-        var nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
+        if (lease && Number(lease.until || 0) > transactionNow && lease.owner !== owner) return;
+        var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > transactionNow);
+        var fence = sameLiveOwner ? Number(lease.fence || 0) : Math.max(Number(cur.fenceCounter || 0), seedFence) + 1;
+        var nextLease = { owner: owner, fence: fence, until: transactionNow + (ttlMs || 60000) };
         return Object.assign({}, cur, { fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence), lease: nextLease });
-      }, "CFR1 lease acquisition");
+      }, "CFR1 separate lease acquisition");
       if (!res.committed) return null;
       var saved = res.snapshot && res.snapshot.val();
       var lease = saved && saved.lease;
       return lease && lease.owner === owner ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) } : null;
     });
   }
+
+  async function renewCfr1Lease(owner, fence, ttlMs) {
+    const db = await getDb();
+    const r = ref(db, "cfr1LedgerLease");
+    const res = await cfr1TransactionWithRetry(r, function (cur) {
+      if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence)) return;
+      const now = cfr1Now();
+      return Object.assign({}, cur, { lease: Object.assign({}, cur.lease, { until: now + (ttlMs || 60000) }) });
+    }, "CFR1 separate lease renewal");
+    if (!res.committed) return null;
+    const lease = res.snapshot && res.snapshot.val() && res.snapshot.val().lease;
+    return lease && lease.owner === owner && Number(lease.fence) === Number(fence)
+      ? { owner: owner, fence: Number(fence), until: Number(lease.until || 0) }
+      : null;
+  }
+
+  async function activateCfr1Lease(owner, fence, ttlMs) {
+    const db = await getDb();
+    const lockSnap = await ref(db, "cfr1LedgerLease").once("value");
+    const live = lockSnap.val() && lockSnap.val().lease;
+    const now = cfr1Now();
+    if (!live || live.owner !== owner || Number(live.fence) !== Number(fence) || Number(live.until || 0) <= now) {
+      throw new Error("The separate CFR1 lease expired or changed before activation.");
+    }
+    const r = ref(db, "cfr1LedgerState");
+    const mirrorUntil = now + 30 * 24 * 60 * 60 * 1000;
+    const res = await cfr1TransactionWithRetry(r, function (cur) {
+      const transactionNow = cfr1Now();
+      cur = cur || {};
+      const oldLease = cur.lease || null;
+      if (oldLease && oldLease.schema !== "split-v1" &&
+          Number(oldLease.until || 0) > transactionNow && oldLease.owner !== owner) return;
+      const activeFence = Number(cur.activeFence || 0);
+      if (activeFence > Number(fence)) return;
+      if (activeFence === Number(fence) && cur.activeOwner && cur.activeOwner !== owner) return;
+      return Object.assign({}, cur, {
+        fenceCounter: Math.max(Number(cur.fenceCounter || 0), Number(fence)),
+        activeOwner: owner,
+        activeFence: Number(fence),
+        // Compatibility tombstone: older app builds see a live lease here and
+        // will not start a legacy writer against the same CFR1 ledger node.
+        lease: { owner: owner, fence: Number(fence), until: Math.max(mirrorUntil, transactionNow + (ttlMs || 60000)), schema: "split-v1" }
+      });
+    }, "CFR1 ledger fence activation");
+    const saved = res.snapshot && res.snapshot.val();
+    if (!res.committed || !saved || saved.activeOwner !== owner || Number(saved.activeFence) !== Number(fence)) {
+      throw new Error("CFR1 lease activation was rejected because a newer writer fence is already active or an older app still holds the legacy lock.");
+    }
+    return { owner: owner, fence: Number(fence), active: true };
+  }
+
   function releaseCfr1Lease(owner, fence) {
     return getDb().then(function (db) {
-      var r = ref(db, "cfr1LedgerState");
+      var r = ref(db, "cfr1LedgerLease");
       return cfr1TransactionWithRetry(r, function (cur) {
         if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence)) return;
         var next = Object.assign({}, cur); delete next.lease; return next;
-      }, "CFR1 lease release").then(function (res) { return !!res.committed; });
+      }, "CFR1 separate lease release").then(function (res) { return !!res.committed; });
     });
-  }
-  function readCfr1LedgerState() {
-    return getDb().then(function (db) { return ref(db, "cfr1LedgerState").once("value"); })
-      .then(function (snap) { return snap.val() || {}; });
   }
   function writeCfr1Ledger(owner, fence, ledger) {
     return getDb().then(function (db) {
-      var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
+      var r = ref(db, "cfr1LedgerState"), committed = false;
       return cfr1TransactionWithRetry(r, function (cur) {
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= cfr1Now()) return;
+        if (!cur || cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence)) return;
         if (cur.resetPending === true || Number(ledger && ledger._resetGeneration || 0) !== Number(cur.resetGeneration || 0)) return;
         committed = true;
         return Object.assign({}, cur, { ledger: ledger, ledgerRevision: Number(cur.ledgerRevision || 0) + 1 });
       }, "CFR1 ledger publish").then(function (res) {
-        if (!res.committed || !committed) throw new Error("CFR1 fenced write rejected: lease expired, ownership changed, or reset generation is stale");
+        if (!res.committed || !committed) throw new Error("CFR1 fenced write rejected: active writer fence changed or reset generation is stale");
         return res.snapshot && res.snapshot.val() || null;
       });
     });
@@ -625,11 +696,11 @@
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
       return cfr1TransactionWithRetry(r, function (cur) {
         var transactionNow = cfr1Now();
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= transactionNow) return;
+        if (!cur || cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence)) return;
         committed = true;
         return Object.assign({}, cur, { ledger: null, resetPending: true, resetGeneration: Number(cur.resetGeneration || 0) + 1, resetDate: String(resetDate || ""), resetAt: transactionNow, ledgerRevision: Number(cur.ledgerRevision || 0) + 1 });
       }, "CFR1 reset marker transaction").then(function (res) {
-        if (!res.committed || !committed) throw new Error("CFR1 reset rejected: write lease expired or ownership changed");
+        if (!res.committed || !committed) throw new Error("CFR1 reset rejected: active writer fence changed or ownership changed");
         return res.snapshot && res.snapshot.val() || null;
       });
     });
@@ -639,11 +710,11 @@
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
       return cfr1TransactionWithRetry(r, function (cur) {
         var transactionNow = cfr1Now();
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= transactionNow || cur.resetPending !== true) return;
+        if (!cur || cur.activeOwner !== owner || Number(cur.activeFence || 0) !== Number(fence) || cur.resetPending !== true) return;
         committed = true;
         return Object.assign({}, cur, { resetPending: false, resetCompletedAt: transactionNow });
       }, "CFR1 reset finalization transaction").then(function (res) {
-        if (!res.committed || !committed) throw new Error("CFR1 reset completion rejected: lease expired or ownership changed");
+        if (!res.committed || !committed) throw new Error("CFR1 reset completion rejected: active writer fence changed or ownership changed");
         return res.snapshot && res.snapshot.val() || null;
       });
     });
@@ -651,23 +722,32 @@
   // A reset owner can close after the shared reset marker was committed but
   // before clearing resetPending. A peer may recover only after that owner's
   // fenced lease is absent or expired; an active owner is never bypassed.
-  function recoverCfr1Reset() {
-    return getDb().then(function (db) {
-      var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), recovered = false;
-      return cfr1TransactionWithRetry(r, function (cur) {
-        // Abort instead of committing a no-op. downloadLedger calls recovery
-        // during normal polling, so writing the unchanged node here creates
-        // avoidable contention with active CFR1 publishers and resetters.
-        var transactionNow = cfr1Now();
-        if (!cur || cur.resetPending !== true) return;
-        if (cur.lease && Number(cur.lease.until || 0) > transactionNow) return;
-        var next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: transactionNow });
-        delete next.lease; recovered = true; return next;
-      }, "CFR1 interrupted-reset recovery").then(function (res) {
-        if (!res.committed) return false;
-        return !res.snapshot.val()?.resetPending || recovered;
-      });
-    });
+  async function recoverCfr1Reset() {
+    const db = await getDb();
+    const stateRef = ref(db, "cfr1LedgerState");
+    const lockRef = ref(db, "cfr1LedgerLease");
+    const pair = await Promise.all([stateRef.once("value"), lockRef.once("value")]);
+    const state = pair[0].val() || {};
+    const lock = pair[1].val() || {};
+    const now = cfr1Now();
+    if (state.resetPending !== true) return false;
+    const liveLease = lock.lease || null;
+    if (liveLease && Number(liveLease.until || 0) > now) return false;
+    const legacyLease = state.lease || null;
+    if (legacyLease && legacyLease.schema !== "split-v1" && Number(legacyLease.until || 0) > now) return false;
+    const observedFence = Number(state.activeFence || 0);
+    let recovered = false;
+    const res = await cfr1TransactionWithRetry(stateRef, function (cur) {
+      const transactionNow = cfr1Now();
+      if (!cur || cur.resetPending !== true) return;
+      if (Number(cur.activeFence || 0) !== observedFence) return;
+      if (cur.lease && cur.lease.schema !== "split-v1" && Number(cur.lease.until || 0) > transactionNow) return;
+      const next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: transactionNow });
+      recovered = true;
+      return next;
+    }, "CFR1 interrupted-reset recovery");
+    if (!res.committed) return false;
+    return !res.snapshot.val()?.resetPending || recovered;
   }
 
   window.BadocCloud = {
@@ -678,6 +758,11 @@
     claimCfr1Lease: claimCfr1Lease,
     releaseCfr1Lease: releaseCfr1Lease,
     readCfr1LedgerState: readCfr1LedgerState,
+    readCfr1LeaseState: readCfr1LeaseState,
+    claimCfr1Lease: claimCfr1Lease,
+    renewCfr1Lease: renewCfr1Lease,
+    activateCfr1Lease: activateCfr1Lease,
+    releaseCfr1Lease: releaseCfr1Lease,
     writeCfr1Ledger: writeCfr1Ledger,
     resetCfr1Ledger: resetCfr1Ledger,
     completeCfr1Reset: completeCfr1Reset,

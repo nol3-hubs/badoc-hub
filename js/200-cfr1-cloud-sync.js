@@ -59,8 +59,9 @@
   }
   async function withLedgerWriteLease(task){
     const api=window.BadocCloud||{};
-    if(typeof api.claimCfr1Lease!=="function"||typeof api.releaseCfr1Lease!=="function")
-      throw Error("Fenced CFR1 cloud-write lock is unavailable; ledger write was stopped");
+    if(typeof api.claimCfr1Lease!=="function"||typeof api.renewCfr1Lease!=="function"||
+       typeof api.activateCfr1Lease!=="function"||typeof api.releaseCfr1Lease!=="function")
+      throw Error("Isolated fenced CFR1 cloud-write lock is unavailable; ledger write was stopped");
     let lease;
     try{
       lease=await api.claimCfr1Lease(writeOwner,WRITE_LOCK_TTL);
@@ -68,24 +69,29 @@
       throw Error("Could not acquire the shared CFR1 write lock: "+String(error?.message||error));
     }
     if(!lease)throw Error("Another device is updating the CFR1 ledger; this write will retry on the next sync");
-    let lost=false,renewing=false;
+    let lost=false,renewing=false,timer=null;
     const assertLease=()=>{if(lost)throw Error("CFR1 cloud-write lease was lost; refusing to overwrite the ledger")};
     assertLease.fence=lease.fence;
-    const timer=setInterval(async()=>{
-      if(renewing||lost)return;
-      renewing=true;
-      try{
-        const renewed=await api.claimCfr1Lease(writeOwner,WRITE_LOCK_TTL);
-        if(!renewed||Number(renewed.fence)!==Number(lease.fence))lost=true;
-      }catch(e){lost=true;console.warn("CFR1 cloud-write lease renewal failed:",e)}
-      finally{renewing=false}
-    },WRITE_LOCK_RENEW);
     try{
+      try{
+        await api.activateCfr1Lease(writeOwner,lease.fence,WRITE_LOCK_TTL);
+      }catch(error){
+        throw Error("Could not activate the isolated CFR1 writer fence: "+String(error?.message||error));
+      }
+      timer=setInterval(async()=>{
+        if(renewing||lost)return;
+        renewing=true;
+        try{
+          const renewed=await api.renewCfr1Lease(writeOwner,lease.fence,WRITE_LOCK_TTL);
+          if(!renewed||Number(renewed.fence)!==Number(lease.fence))lost=true;
+        }catch(e){lost=true;console.warn("CFR1 cloud-write lease renewal failed:",e)}
+        finally{renewing=false}
+      },WRITE_LOCK_RENEW);
       const result=await task(assertLease);
       assertLease();
       return result;
     }finally{
-      clearInterval(timer);
+      if(timer)clearInterval(timer);
       try{await api.releaseCfr1Lease(writeOwner,lease.fence)}catch(e){console.warn("CFR1 cloud-write lease release failed:",e)}
     }
   }
