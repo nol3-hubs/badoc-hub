@@ -12,6 +12,7 @@ const indexHtml=readFileSync(resolve(root,'index.html'),'utf8');
 const settingsCenter=readFileSync(resolve(root,'js/570-settings-center.js'),'utf8');
 const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
 const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
+const cloudSync=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
@@ -567,6 +568,27 @@ test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, 
   assert.match(operationModal,/Reload Dashboard/);
 });
 
+
+test('Clear All Data removes the separate daily volume snapshot before publishing the cleared parcel version',()=>{
+  const start=cloudSync.indexOf('async function clearShared(kind){');
+  const end=cloudSync.indexOf('// Capture phase makes sure this layer sees the user\'s action',start);
+  assert.notEqual(start,-1,'shared clear function exists');
+  assert.notEqual(end,-1,'shared clear function boundary exists');
+  const clear=cloudSync.slice(start,end);
+  const uploadDelete=clear.indexOf('await remove(path);');
+  const snapshotDelete=clear.indexOf('await remove(P.volumeSnapshot);');
+  const publish=clear.indexOf('await setState({[field+"_exists"]:false,[field+"_version"]:version});');
+  assert.ok(uploadDelete!==-1&&snapshotDelete>uploadDelete,'daily volume snapshot is removed after the parcel upload');
+  assert.ok(publish>snapshotDelete,'the cleared parcel version is published only after the snapshot is removed');
+  assert.ok(clear.includes('window.__badocVolumeSnapshot=null;'),'the in-memory snapshot is cleared');
+  assert.ok(clear.includes('localStorage.removeItem("badoc_daily_volume_snapshot_v1")'),'the local snapshot cache is cleared');
+  const applyStart=cloudSync.indexOf('async function applyVolumeSnapshot(){');
+  const applyEnd=cloudSync.indexOf('async function applyOnholdExports',applyStart);
+  const apply=cloudSync.slice(applyStart,applyEnd);
+  assert.ok(apply.includes('if(!b){'));
+  assert.ok(apply.includes('window.__badocVolumeSnapshot=null;'));
+  assert.ok(apply.includes('localStorage.removeItem("badoc_daily_volume_snapshot_v1")'));
+});
 
 test('Clear All Data requires only a popup confirmation, not a typed phrase',()=>{
   const start=core.indexOf('$("clearData").onclick=async()=>{');

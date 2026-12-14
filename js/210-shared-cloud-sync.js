@@ -1299,10 +1299,18 @@
         try{localStorage.removeItem("badoc_linehaul_dirty_v1");localStorage.removeItem("badoc_linehaul_pending_version_v1")}catch{}
       }
       await remove(path);
+      if(kind==="upload"){
+        // The daily volume snapshot is a separate cloud object. Remove it
+        // before publishing the new upload_version so a reload/realtime pull
+        // cannot restore yesterday's frozen dashboard totals after Clear All Data.
+        await remove(P.volumeSnapshot);
+        window.__badocVolumeSnapshot=null;
+        try{localStorage.removeItem("badoc_daily_volume_snapshot_v1")}catch{}
+      }
       if(kind==="linehaul")await remove(P.linehaulArrivalFlags);
       await setState({[field+"_exists"]:false,[field+"_version"]:version});
       await announce(kind,"clear");
-      status((kind==="upload"?"Upload":"Linehaul")+" cleared on all devices");
+      status((kind==="upload"?"Upload and daily volume snapshot":"Linehaul")+" cleared on all devices");
     }finally{
       pendingCloudWrites.delete(kind);
       if(sharedWriterLease)await releaseSharedFileWriterLease();
