@@ -4,7 +4,7 @@
 (function(){
   const KEY="badoc_cfr1_ledger_v5_cagayan_lh_total";
   const PATH="current/cfr1-ledger.json";
-  let client=null, busy=false, lastCloudStamp="";
+  let client=null, busy=false, resetRequested=false, resetInProgress=false, lastCloudStamp="";
   const WRITE_LOCK_TTL=90000;
   const WRITE_LOCK_RENEW=20000;
   const writeOwner=window.__badocDeviceId||(window.__badocDeviceId="cfr1-"+Math.random().toString(36).slice(2,10));
@@ -70,7 +70,7 @@
     }
     if(!lease)throw Error("CFR1 lease was not returned or ownership could not be confirmed. Check the CFR1 Lock diagnostic before retrying.");
     let lost=false,renewing=false,timer=null;
-    const assertLease=()=>{if(lost)throw Error("CFR1 cloud-write lease was lost; refusing to overwrite the ledger")};
+    const assertLease=()=>{if(resetRequested||resetInProgress)throw Error("CFR1 reset is taking priority; ordinary cloud publishing was stopped");if(lost)throw Error("CFR1 cloud-write lease was lost; refusing to overwrite the ledger")};
     assertLease.fence=lease.fence;
     try{
       try{
@@ -93,6 +93,47 @@
     }finally{
       if(timer)clearInterval(timer);
       try{await api.releaseCfr1Lease(writeOwner,lease.fence)}catch(e){console.warn("CFR1 cloud-write lease release failed:",e)}
+    }
+  }
+  async function withPriorityResetLease(task){
+    const api=window.BadocCloud||{};
+    if(typeof api.beginCfr1Reset!=="function"||typeof api.renewCfr1Lease!=="function"||
+       typeof api.releaseCfr1Lease!=="function")
+      throw Error("CFR1 reset-priority lease service is unavailable; reset was stopped");
+    let lease;
+    try{
+      lease=await api.beginCfr1Reset(writeOwner,__badocTime.dayKey(),WRITE_LOCK_TTL);
+    }catch(error){
+      throw Error("Could not begin the priority CFR1 reset: "+String(error?.message||error));
+    }
+    if(!lease||!Number.isFinite(Number(lease.fence)))
+      throw Error("CFR1 reset marker and priority fencing token were not confirmed");
+    let lost=false,renewing=false,timer=null;
+    const assertLease=()=>{
+      if(lost)throw Error("CFR1 reset-priority lease was lost; refusing to continue reset");
+    };
+    assertLease.fence=Number(lease.fence);
+    timer=setInterval(async()=>{
+      if(renewing||lost)return;
+      renewing=true;
+      try{
+        const renewed=await api.renewCfr1Lease(writeOwner,lease.fence,WRITE_LOCK_TTL);
+        if(!renewed||Number(renewed.fence)!==Number(lease.fence))lost=true;
+      }catch(error){
+        lost=true;
+        console.warn("CFR1 reset-priority lease renewal failed:",error);
+      }finally{renewing=false;}
+    },WRITE_LOCK_RENEW);
+    try{
+      const result=await task(assertLease,lease);
+      assertLease();
+      return result;
+    }finally{
+      if(timer)clearInterval(timer);
+      // A failed/incomplete reset intentionally retains resetPending and its
+      // lease until expiry so no ordinary writer can republish during recovery.
+      try{await api.releaseCfr1Lease(writeOwner,lease.fence);}
+      catch(error){console.warn("CFR1 reset-priority lease release deferred:",error);}
     }
   }
   async function downloadLedger(){
@@ -181,7 +222,7 @@
     }finally{busy=false}
   }
   async function poll(){
-    if(busy)return false;
+    if(busy||resetRequested||resetInProgress)return false;
     busy=true;
     let loaded=false;
     try{
@@ -232,23 +273,24 @@
     return await poll();
   }
   async function resetCloud(afterDelete){
-    // Serialize reset with any in-flight poll/publish so an older ledger is not
-    // accidentally uploaded while the shared object is being removed.
-    while(busy) await new Promise(resolve=>setTimeout(resolve,100));
+    // Signal local background sync to stop at its next safe checkpoint. The
+    // reset then atomically preempts ordinary writer leases in Firebase, so
+    // another tab/device cannot hold the reset behind its 90-second write TTL.
+    if(resetInProgress)throw Error("A CFR1 reset is already running in this browser");
+    resetInProgress=true;
+    resetRequested=true;
+    while(busy) await new Promise(resolve=>setTimeout(resolve,50));
     busy=true;
     const status=document.getElementById("cfr1CloudSyncStatus");
     try{
-      await withLedgerWriteLease(async assertLease=>{
+      await withPriorityResetLease(async (assertLease,lease)=>{
         assertLease();
-        let resetState;
-        try{
-          resetState=await window.BadocCloud.resetCfr1Ledger(writeOwner,assertLease.fence,__badocTime.dayKey());
-        }catch(error){
-          throw Error("Could not commit the shared CFR1 reset marker: "+String(error?.message||error));
-        }
-        window.__badocCfr1ResetGeneration=Number(resetState?.resetGeneration||0);
-        // Remove the legacy object as a migration cleanup. New versions never
-        // read it after resetGeneration becomes non-zero.
+        // beginCfr1Reset returns only after the fenced reset marker committed.
+        // Its returned generation is the transaction result, not a cached read.
+        window.__badocCfr1ResetGeneration=Number(lease.resetGeneration||0);
+
+        // Remove the legacy object as a migration cleanup. The compact RTDB
+        // marker is authoritative even if this old object cleanup is deferred.
         const r=await getClient().storage.from("exported-files").remove([PATH]);
         if(r.error)console.warn("Legacy CFR1 object cleanup deferred; fenced ledger reset is already authoritative:",r.error.message||r.error);
         assertLease();
@@ -256,6 +298,7 @@
         lastPublishedSourceSignature="";
         window.__badocCfr1LedgerMemory=null;
         if(typeof afterDelete==="function")await afterDelete();
+        assertLease();
         try{
           await window.BadocCloud.completeCfr1Reset(writeOwner,assertLease.fence);
         }catch(error){
@@ -267,7 +310,11 @@
     }catch(e){
       if(status)status.textContent="CFR1 cloud reset did not complete; check the daily reset status";
       throw e;
-    }finally{busy=false}
+    }finally{
+      busy=false;
+      resetRequested=false;
+      resetInProgress=false;
+    }
   }
   window.__badocCfr1CloudSync={publish,resetCloud,ensureLoaded};
   window.addEventListener("load",()=>{poll();__badocEvery(poll,15000)});

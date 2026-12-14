@@ -840,6 +840,144 @@ test('daily reset CFR1 reset marker rejects a fence changed after preflight with
   assert.equal(remote.resetGeneration,4);
 });
 
+
+
+test('daily reset priority atomically preempts an active ordinary CFR1 writer and fences it out',async()=>{
+  const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
+  const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
+  const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
+  const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
+  const beginStart=cloudAdapter.indexOf('async function beginCfr1Reset(owner, resetDate, ttlMs) {');
+  const beginEnd=cloudAdapter.indexOf('async function resetCfr1Ledger',beginStart);
+  assert.notEqual(retryStart,-1);assert.notEqual(retryEnd,-1);
+  assert.notEqual(seedStart,-1);assert.notEqual(seedEnd,-1);
+  assert.notEqual(beginStart,-1);assert.notEqual(beginEnd,-1);
+
+  const now=1765752930000;
+  let remote={
+    schema:'snapshot-v1',fenceCounter:22,activeOwner:'cfr1-dvp',activeFence:22,
+    lease:{owner:'cfr1-dvp',fence:22,until:now+71000,purpose:'write'},
+    resetGeneration:8,resetPending:false,ledgerRevision:44,
+    ledgerSnapshot:'current-cfr1-snapshot'
+  };
+  let transactionCalls=0,updaterCalls=0,removed='';
+  const controlRef={
+    get:async()=>({val:()=>remote}),
+    transaction:async update=>{
+      transactionCalls++;
+      const probe=update(null);updaterCalls++;
+      assert.ok(probe&&probe.resetPending===true,'null-cache probe must fail closed');
+      const next=update(remote);updaterCalls++;
+      if(next===undefined)return {committed:false,snapshot:{val:()=>remote}};
+      remote=next;
+      return {committed:true,snapshot:{val:()=>remote}};
+    }
+  };
+  const sandbox={
+    cfr1Now:()=>now,getDb:async()=>({}),
+    ref:(_db,path)=>path==='cfr1LedgerLease'?controlRef:{remove:async()=>{removed=path;}},
+    waitForConnection:async()=>true,withTimeout:promise=>promise,
+    rememberCloudSuccess:()=>{},rememberCloudError:()=>{},
+    readCfr1ServerSnapshot:async()=>({val:()=>remote}),
+    ensureCfr1Control:async()=>remote,
+    console
+  };
+  vm.createContext(sandbox);
+  const code=cloudAdapter.slice(retryStart,retryEnd)+
+    cloudAdapter.slice(seedStart,seedEnd)+
+    cloudAdapter.slice(beginStart,beginEnd)+
+    '\nthis.begin=beginCfr1Reset;';
+  vm.runInContext(code,sandbox);
+  const lease=await sandbox.begin('cfr1-reset-owner','2026-12-14',90000);
+  assert.equal(transactionCalls,1);
+  assert.equal(updaterCalls,2);
+  assert.equal(lease.fence,23);
+  assert.equal(lease.resetGeneration,9);
+  assert.equal(remote.lease.owner,'cfr1-reset-owner');
+  assert.equal(remote.lease.purpose,'reset');
+  assert.equal(remote.activeOwner,'cfr1-reset-owner');
+  assert.equal(remote.activeFence,23);
+  assert.equal(remote.resetOwner,'cfr1-reset-owner');
+  assert.equal(remote.resetFence,23);
+  assert.equal(remote.resetPending,true);
+  assert.equal(remote.ledgerSnapshot,null);
+  assert.equal(removed,'cfr1LedgerSnapshots/current-cfr1-snapshot');
+});
+
+test('daily reset priority refuses to preempt another active reset owner',async()=>{
+  const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
+  const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
+  const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
+  const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
+  const beginStart=cloudAdapter.indexOf('async function beginCfr1Reset(owner, resetDate, ttlMs) {');
+  const beginEnd=cloudAdapter.indexOf('async function resetCfr1Ledger',beginStart);
+  const now=1765752930000;
+  let remote={
+    schema:'snapshot-v1',fenceCounter:23,activeOwner:'other-reset',activeFence:23,
+    lease:{owner:'other-reset',fence:23,until:now+50000,purpose:'reset'},
+    resetGeneration:9,resetPending:true,resetOwner:'other-reset',resetFence:23,
+    ledgerRevision:45,ledgerSnapshot:null
+  };
+  const controlRef={
+    get:async()=>({val:()=>remote}),
+    transaction:async update=>{
+      const probe=update(null);assert.ok(probe&&probe.resetPending===true);
+      const next=update(remote);
+      if(next===undefined)return {committed:false,snapshot:{val:()=>remote}};
+      remote=next;return {committed:true,snapshot:{val:()=>remote}};
+    }
+  };
+  const sandbox={
+    cfr1Now:()=>now,getDb:async()=>({}),
+    ref:(_db,path)=>path==='cfr1LedgerLease'?controlRef:{remove:async()=>{}},
+    waitForConnection:async()=>true,withTimeout:promise=>promise,
+    rememberCloudSuccess:()=>{},rememberCloudError:()=>{},
+    readCfr1ServerSnapshot:async()=>({val:()=>remote}),
+    ensureCfr1Control:async()=>remote,console
+  };
+  vm.createContext(sandbox);
+  const code=cloudAdapter.slice(retryStart,retryEnd)+
+    cloudAdapter.slice(seedStart,seedEnd)+
+    cloudAdapter.slice(beginStart,beginEnd)+
+    '\nthis.begin=beginCfr1Reset;';
+  vm.runInContext(code,sandbox);
+  await assert.rejects(()=>sandbox.begin('new-reset','2026-12-14',90000),/Another CFR1 reset is already active/);
+  assert.equal(remote.lease.owner,'other-reset');
+  assert.equal(remote.resetOwner,'other-reset');
+  assert.equal(remote.resetPending,true);
+  assert.equal(remote.ledgerSnapshot,null);
+});
+
+test('ordinary CFR1 claims, renewals and activation stop while a priority reset marker is pending',()=>{
+  const claimStart=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
+  const claimEnd=cloudAdapter.indexOf('async function renewCfr1Lease',claimStart);
+  const claim=cloudAdapter.slice(claimStart,claimEnd);
+  const renewStart=cloudAdapter.indexOf('async function renewCfr1Lease');
+  const activateStart=cloudAdapter.indexOf('async function activateCfr1Lease',renewStart);
+  const renew=cloudAdapter.slice(renewStart,activateStart);
+  const activateEnd=cloudAdapter.indexOf('function releaseCfr1Lease',activateStart);
+  const activate=cloudAdapter.slice(activateStart,activateEnd);
+  assert.match(claim,/observed\.resetPending === true/);
+  assert.match(claim,/cur\.resetPending === true/);
+  assert.match(claim,/purpose: "write"/);
+  assert.match(renew,/cur\.resetPending === true/);
+  assert.match(activate,/state\.resetPending === true/);
+  assert.match(activate,/lease\.purpose === "reset"/);
+});
+
+test('CFR1 resetCloud uses reset-priority acquisition instead of waiting for an ordinary writer lease',()=>{
+  assert.match(cfr1Sync,/async function withPriorityResetLease/);
+  assert.match(cfr1Sync,/api\.beginCfr1Reset\(writeOwner,__badocTime\.dayKey\(\),WRITE_LOCK_TTL\)/);
+  const start=cfr1Sync.indexOf('async function resetCloud(afterDelete)');
+  const end=cfr1Sync.indexOf('window\.__badocCfr1CloudSync=',start);
+  const reset=cfr1Sync.slice(start,end);
+  assert.match(reset,/await withPriorityResetLease/);
+  assert.doesNotMatch(reset,/await withLedgerWriteLease/);
+  assert.match(reset,/resetRequested=true/);
+  assert.match(reset,/while\(busy\)/);
+  assert.match(cfr1Sync,/if\(busy\|\|resetRequested\|\|resetInProgress\)return false/);
+});
+
 test('daily reset CFR1 diagnostics identify whether a compact lease belongs to this browser session',()=>{
   assert.match(core,/Compact lease owner/);
   assert.match(core,/This browser session/);
