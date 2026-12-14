@@ -358,38 +358,77 @@
     window.__badocDailyHistoryIndex=rows;
     return rows;
   }
+  function eodWriteDeadline(date){
+    if(!isDate(date))throw new Error("EOD save date must use YYYY-MM-DD.");
+    // An operational date may be saved through 1:59:59 AM Manila the next day.
+    return Date.parse(date+"T00:00:00+08:00")+26*60*60*1000;
+  }
+  function assertEodWriteOpen(date){
+    if(Date.now()>=eodWriteDeadline(date)){
+      throw new Error("The 2:00 AM Manila EOD save cutoff has passed for "+date+". No further save retries were started.");
+    }
+  }
+  async function retryEodWrite(label,date,operation){
+    const delays=[700,1400,2800];
+    let lastError=null;
+    for(let attempt=0;attempt<=delays.length;attempt++){
+      assertEodWriteOpen(date);
+      try{return await operation(attempt+1);}
+      catch(error){
+        lastError=error;
+        if(attempt>=delays.length)break;
+        assertEodWriteOpen(date);
+        console.warn(label+" attempt "+(attempt+1)+" failed; retrying:",error);
+        await new Promise(resolve=>setTimeout(resolve,delays[attempt]));
+      }
+    }
+    throw new Error(label+" failed after "+(delays.length+1)+" attempts: "+String(lastError?.message||lastError||"Unknown cloud error"));
+  }
   async function saveSnapshot(snapshot,markFinal=false){
     if(!snapshot||!isDate(snapshot.date))throw new Error("Daily History snapshot is missing its date.");
     if(!snapshot.metrics||typeof snapshot.metrics!=="object")throw new Error("Daily History snapshot has no metrics object.");
-    const blob=new Blob([JSON.stringify(snapshot)],{type:"application/json"});
-    const up=await storage().upload(PREFIX+snapshot.date+".json",blob,{contentType:"application/json",upsert:true});
-    if(up.error)throw new Error(up.error.message||"Daily History cloud save failed");
-    let indexError=null;
-    for(let attempt=0;attempt<3;attempt++){
-      const ix=await client().from(INDEX_TABLE).upsert(indexRow(snapshot),{onConflict:"id"});
-      if(!ix.error){indexError=null;break;}
-      indexError=ix.error;await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
-    }
-    if(indexError)throw new Error("Daily History snapshot file saved, but its index could not be verified: "+String(indexError.message||indexError));
-    // Verify the exact date row as well as the snapshot blob. A successful
-    // upload alone is not enough: without this index row Refresh cannot find
-    // the saved day on other devices.
-    const indexCheck=await client().from(INDEX_TABLE).select("*").eq("id",snapshot.date).maybeSingle();
-    if(indexCheck.error)throw new Error("Daily History snapshot file saved, but index read-back failed: "+String(indexCheck.error.message||indexCheck.error));
-    const savedIndex=indexCheck.data;
-    const expectedIndex=indexRow(snapshot);
-    if(!savedIndex||clean(savedIndex.id)!==snapshot.date||clean(savedIndex.date)!==snapshot.date){
-      throw new Error("Daily History snapshot file saved, but the "+snapshot.date+" index row is missing after upload.");
-    }
-    ["totalVolume","delivered","onHold","successRate","deliveryPerformance","cfr1Total","cfr1Scanned"].forEach(key=>{
-      if(Number(savedIndex[key]||0)!==Number(expectedIndex[key]||0)){
-        throw new Error("Daily History index verification mismatch for "+snapshot.date+" ("+key+").");
+    return retryEodWrite("Daily History cloud save",snapshot.date,async()=>{
+      const blob=new Blob([JSON.stringify(snapshot)],{type:"application/json"});
+      const up=await storage().upload(PREFIX+snapshot.date+".json",blob,{contentType:"application/json",upsert:true});
+      if(up.error)throw new Error(up.error.message||"Daily History cloud save failed");
+
+      const expectedIndex=indexRow(snapshot);
+      const ix=await client().from(INDEX_TABLE).upsert(expectedIndex,{onConflict:"id"});
+      if(ix.error)throw new Error("Daily History snapshot file saved, but index upsert failed: "+String(ix.error.message||ix.error));
+
+      // Verify the exact date row as well as the blob; the date index powers
+      // Daily History on other devices and must not point at an older save.
+      const indexCheck=await client().from(INDEX_TABLE).select("*").eq("id",snapshot.date).maybeSingle();
+      if(indexCheck.error)throw new Error("Daily History index read-back failed: "+String(indexCheck.error.message||indexCheck.error));
+      const savedIndex=indexCheck.data;
+      if(!savedIndex||clean(savedIndex.id)!==snapshot.date||clean(savedIndex.date)!==snapshot.date){
+        throw new Error("Daily History index row is missing after upload for "+snapshot.date+".");
       }
+      ["capturedAt","totalVolume","delivered","onHold","redelivery","rts","successRate","deliveryPerformance","totalRiders","cfr1Total","cfr1Scanned"].forEach(key=>{
+        const expected=expectedIndex[key],actual=savedIndex[key];
+        if(String(actual??"")!==String(expected??"")){
+          throw new Error("Daily History index verification mismatch for "+snapshot.date+" ("+key+").");
+        }
+      });
+
+      const verified=await loadSnapshot(snapshot.date);
+      if(!verified||verified.date!==snapshot.date||!verified.metrics){
+        throw new Error("Daily History read-back verification failed for "+snapshot.date);
+      }
+      if(clean(verified.capturedAt)!==clean(snapshot.capturedAt)){
+        throw new Error("Daily History read-back returned an older capture for "+snapshot.date+".");
+      }
+      if(snapshot.captureId&&clean(verified.captureId)!==clean(snapshot.captureId)){
+        throw new Error("Daily History capture ID verification failed for "+snapshot.date+".");
+      }
+      ["totalVolume","delivered","onHold","redelivery","rts","successRate","deliveryPerformance","totalRiders","cfr1Total","cfr1Scanned"].forEach(key=>{
+        if(Number(verified.metrics[key]||0)!==Number(snapshot.metrics[key]||0)){
+          throw new Error("Daily History blob verification mismatch for "+snapshot.date+" ("+key+").");
+        }
+      });
+      if(markFinal){try{localStorage.setItem("badoc_daily_history_last_saved_v210",snapshot.date)}catch(e){}}
+      return true;
     });
-    const verified=await loadSnapshot(snapshot.date);
-    if(!verified||verified.date!==snapshot.date||!verified.metrics)throw new Error("Daily History read-back verification failed for "+snapshot.date);
-    if(markFinal){try{localStorage.setItem("badoc_daily_history_last_saved_v210",snapshot.date)}catch(e){}}
-    return true;
   }
   async function listSnapshots(){
     let dates=[];
@@ -1068,19 +1107,73 @@
     }
     return JSON.parse(await r.data.text());
   };
+  async function saveCfrSummary(summary){
+    if(!summary||!isDate(summary.date))throw new Error("CFR summary has an invalid operational date.");
+    return retryEodWrite("CFR summary cloud save",summary.date,async()=>{
+      const blob=new Blob([JSON.stringify(summary)],{type:"application/json"});
+      const uploaded=await storage().upload(CFR_PREFIX+summary.date+".json",blob,{contentType:"application/json",upsert:true});
+      if(uploaded.error)throw new Error(uploaded.error.message||"CFR summary cloud save failed");
+      const verify=await window.__badocLoadCfrSummary(summary.date);
+      if(!verify||verify.date!==summary.date)throw new Error("CFR summary read-back verification failed for "+summary.date);
+      if(clean(verify.capturedAt)!==clean(summary.capturedAt))throw new Error("CFR summary read-back returned an older capture for "+summary.date+".");
+      if(summary.captureId&&clean(verify.captureId)!==clean(summary.captureId))throw new Error("CFR summary capture ID verification failed for "+summary.date+".");
+      ["asOf4am","from4to11","from11to3","redelivery","backlogs","cfrRate","totalVolume","clearedParcels","unclearedParcels"].forEach(key=>{
+        if(Number(verify[key]||0)!==Number(summary[key]||0)){
+          throw new Error("CFR summary read-back verification mismatch for "+summary.date+" ("+key+").");
+        }
+      });
+      return true;
+    });
+  }
   window.__badocCaptureCfrSummary=async function(date=dayKey(),reason="final"){
     const readiness=await requireEodReadiness(date);
     const summary=buildCfrDailySummary(date);
     if(!summary||!isDate(summary.date))throw new Error("CFR summary has an invalid operational date.");
     summary.captureReason=reason;
     summary.eodReadiness=readiness;
-    const blob=new Blob([JSON.stringify(summary)],{type:"application/json"});
-    const r=await storage().upload(CFR_PREFIX+summary.date+".json",blob,{contentType:"application/json",upsert:true});
-    if(r.error)throw new Error(r.error.message||"CFR summary cloud save failed");
-    const verify=await window.__badocLoadCfrSummary(summary.date);
-    if(!verify||verify.date!==summary.date)throw new Error("CFR summary read-back verification failed for "+summary.date);
+    await saveCfrSummary(summary);
     console.log("BADOC CFR Daily Summary saved:",summary.date);
     return summary;
+  };
+
+  // One coordinated save owns both date-specific files. Both files carry the
+  // same captureId, so a fresh Daily History snapshot can never be paired with
+  // an older CFR summary and reported as a complete EOD save.
+  let dailyEodCaptureInFlight=null;
+  window.__badocCaptureDailyEod=async function(reason="manual",date=dayKey()){
+    if(dailyEodCaptureInFlight)return dailyEodCaptureInFlight;
+    const run=(async()=>{
+      const readiness=await requireEodReadiness(date);
+      const captureId=date+"-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+      const snapshot=buildSnapshot(date,reason!=="manual",readiness);
+      snapshot.captureReason=reason;
+      snapshot.captureId=captureId;
+      const summary=buildCfrDailySummary(date);
+      summary.captureReason=reason;
+      summary.captureId=captureId;
+      summary.eodReadiness=readiness;
+
+      const finalReason=["pre-reset","pre-reset-recovery","github-cloud-automation"].includes(reason);
+      await saveSnapshot(snapshot,finalReason);
+      await saveCfrSummary(summary);
+
+      const status=await window.__badocEodStatus(date);
+      if(!status||status.exists!==true||status.captureId!==captureId){
+        throw new Error("The Daily History and CFR files were written, but their shared EOD capture could not be verified for "+date+".");
+      }
+      snapshot.__saved=true;
+      snapCache.set(date,snapshot);
+      curDate=date;
+      lastHtml="";
+      const input=document.getElementById("dailyHistoryDate");
+      if(input)input.value=date;
+      if(reason!=="autosave")renderSnapshot(snapshot,date);
+      console.log("BADOC complete EOD save verified:",date,captureId);
+      return {date,captureId,capturedAt:snapshot.capturedAt,historySaved:true,cfrSaved:true,status};
+    })();
+    dailyEodCaptureInFlight=run;
+    try{return await run}
+    finally{dailyEodCaptureInFlight=null}
   };
 
   // ───────── EOD finality + provisional autosave ─────────
@@ -1095,11 +1188,16 @@
   window.__badocEodStatus=async function(date){
     const [h,c]=await Promise.all([loadSnapshot(date),window.__badocLoadCfrSummary(date)]);
     const hasHistory=!!(h&&h.date===date&&h.metrics),hasCfr=!!(c&&c.date===date);
-    const readinessVerified=hasHistory&&hasCfr&&h.eodReadiness?.complete===true&&c.eodReadiness?.complete===true&&
+    const idsPresent=!!(clean(h?.captureId)||clean(c?.captureId));
+    const capturePairMatches=idsPresent
+      ?!!clean(h?.captureId)&&clean(h.captureId)===clean(c?.captureId)
+      :true; // Legacy snapshots created before coordinated capture remain readable.
+    const readinessVerified=hasHistory&&hasCfr&&capturePairMatches&&h.eodReadiness?.complete===true&&c.eodReadiness?.complete===true&&
       h.eodReadiness?.date===date&&c.eodReadiness?.date===date;
     const historyFinal=readinessVerified&&FINAL_HISTORY_REASONS.has(clean(h.captureReason));
     const cfrFinal=readinessVerified&&!PROVISIONAL_CFR_REASONS.has(clean(c.captureReason));
     return {date,exists:readinessVerified,final:historyFinal&&cfrFinal,readinessVerified,
+      captureId:capturePairMatches?clean(h?.captureId):"",
       readiness:h?.eodReadiness||null,
       historyCapturedAt:hasHistory?clean(h.capturedAt):"",cfrCapturedAt:hasCfr?clean(c.capturedAt):"",
       historyReason:hasHistory?clean(h.captureReason):"",cfrReason:hasCfr?clean(c.captureReason):""};
@@ -1134,12 +1232,8 @@
       if(!(await window.BadocCloud.claim("eod-autosave-"+date,autosaveOwner(),AUTOSAVE_LOCK_TTL_MS)))return false;
       const existing=await loadSnapshot(date);
       if(existing&&FINAL_HISTORY_REASONS.has(clean(existing.captureReason)))return false;
-      const readiness=await requireEodReadiness(date);
-      const snapshot=buildSnapshot(date,true,readiness);
-      snapshot.captureReason="autosave";
-      await saveSnapshot(snapshot,false);
-      await window.__badocCaptureCfrSummary(date,"autosave");
-      window.__badocEodAutosaveLast={date,at:Date.now(),ok:true};
+      const saved=await window.__badocCaptureDailyEod("autosave",date);
+      window.__badocEodAutosaveLast={date,at:Date.now(),ok:true,captureId:saved.captureId};
       return true;
     }catch(e){
       window.__badocEodAutosaveLast={at:Date.now(),ok:false,error:String(e&&e.message||e)};
@@ -1457,24 +1551,21 @@
         });
         if(!approved){captureBtn.textContent=old;captureBtn.title="Capture cancelled. No save was started.";return;}
         captureBtn.textContent="Saving EOD snapshot + CFR summary…";
-        const outcomes=await Promise.allSettled([
-          window.__badocCaptureDailyHistory("manual",d),
-          window.__badocCaptureCfrSummary(d,"manual")
-        ]);
-        const [snap,cfr]=outcomes,ok=o=>o.status==="fulfilled";
-        const line=(label,o,f)=>label+": "+(ok(o)?(f?f(o.value):"SAVED"):"FAILED — "+String(o.reason&&o.reason.message||o.reason||"Unknown error"));
+        const saved=await window.__badocCaptureDailyEod("manual",d);
+        const verified=await window.__badocEodStatus(d);
+        if(!verified||verified.exists!==true||verified.captureId!==saved.captureId){
+          throw new Error("Daily History and CFR summary did not pass the final paired cloud verification.");
+        }
         const detail=[
           "Capture result for "+d,
-          line("EOD cloud snapshot",snap,v=>"SAVED · "+(v.capturedAt||"timestamp recorded")),
-          line("CFR daily summary cloud file",cfr,v=>"SAVED · "+(v.capturedAt||"timestamp recorded"))
+          "Daily History snapshot + date index: SAVED and verified",
+          "CFR daily summary: SAVED and verified",
+          "Shared capture ID: "+saved.captureId,
+          "Captured at: "+(saved.capturedAt||"timestamp recorded")
         ].join("\n");
-        if(ok(snap)&&ok(cfr)){
-          captureBtn.textContent="✓ EOD Captured";captureBtn.title="Cloud snapshot, date index, read-back, and CFR summary were verified. "+detail;
-          await showCaptureDialog({title:"Capture Confirmed",subtitle:"Both cloud save steps completed.",tone:"success",message:detail});
-        }else{
-          captureBtn.textContent=(ok(snap)||ok(cfr))?"⚠ PARTIAL — CHECK DETAILS":"✕ CAPTURE FAILED";captureBtn.title="Capture was not fully verified. "+detail;
-          await showCaptureDialog({title:"Capture Needs Attention",subtitle:"At least one cloud save step failed.",tone:"error",message:detail+"\n\nDo not treat the capture as complete unless both the EOD snapshot and CFR summary show SAVED. Review the failure detail before retrying."});
-        }
+        captureBtn.textContent="✓ EOD Captured";
+        captureBtn.title="Daily History and CFR files share the same verified capture ID. "+detail;
+        await showCaptureDialog({title:"Capture Confirmed",subtitle:"Both EOD files were saved and verified as one capture.",tone:"success",message:detail});
         snapCache.delete(d);
         liveEodStatusDate="";liveEodStatusAt=0;
         await refreshLiveEodStatus(d,true);
