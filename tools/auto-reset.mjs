@@ -157,6 +157,7 @@ try {
     typeof window.__badocEodStatus === 'function' &&
     typeof window.__badocCheckEodReadiness === 'function' &&
     typeof window.__badocRunDailyReset === 'function' &&
+    typeof window.__badocWithSettingsDailyResetLock === 'function' &&
     !!window.BadocCloud,
     60000, 'Badoc Hub automation functions'
   );
@@ -331,11 +332,15 @@ try {
   if(refreshState.warning || /Partial Refresh|Refresh Failed|Not Captured/.test(refreshState.label)) {
     throw new Error("EOD Data menu did not finish loading cleanly: "+(refreshState.warning||refreshState.label));
   }
-  await waitForPageCondition(async date => {
-    const readiness=await window.__badocCheckEodReadiness(date);
-    return !!(readiness && readiness.complete===true);
-  }, 60000, "EOD Data page sources to become ready", operationalDate);
-  console.log("EOD Data page finished loading and its required sources passed readiness checks.");
+  if(shouldCapture) {
+    await waitForPageCondition(async date => {
+      const readiness=await window.__badocCheckEodReadiness(date);
+      return !!(readiness && readiness.complete===true);
+    }, 60000, "EOD Data page sources to become ready", operationalDate);
+    console.log("EOD Data page finished loading and its required sources passed readiness checks.");
+  } else {
+    console.log("EOD Data page loaded; the existing cloud-verified EOD pair will be reused without rebuilding it from the new day.");
+  }
 
   if (shouldCapture) {
     assertBeforeHardCutoff("Capture Now menu save");
@@ -359,7 +364,7 @@ try {
       }
       return {date:date,captureId:status.captureId,final:status.final,verified:status.readinessVerified};
     }, operationalDate, "verify final EOD menu capture");
-    console.log("EOD Data > Capture Now saved and verified: "+JSON.stringify(saved));
+    console.log("Paired EOD capture verified through EOD Data > Capture Now: "+JSON.stringify(saved));
   } else {
     const kept=await pageEvalBeforeCutoff(async date => {
       const status=await window.__badocEodStatus(date);
@@ -371,6 +376,7 @@ try {
     console.log("Using existing verified EOD pair without recapturing: "+JSON.stringify(kept));
   }
 
+  // Clear only after both cloud snapshots have been saved and read back through EOD Data > Capture Now.
   // Only after the EOD pair is verified, navigate to Settings and use its real Clear All Data button.
   assertBeforeHardCutoff("Settings Clear All Data start");
   if (!clearStartWindowOpen(manilaNow())) {
