@@ -4301,8 +4301,7 @@ $("resetCfr1").onclick=async()=>{
   }finally{
     badocMaintenanceActionRunning=false;
     if(resetBtn)resetBtn.disabled=false;
-    const word=$("settingsClearDataWord");
-    if(clearBtn)clearBtn.disabled=!word||word.value.trim().toUpperCase()!=="CLEAR DATA";
+    if(clearBtn)clearBtn.disabled=false;
   }
 };
 
@@ -4391,9 +4390,7 @@ $("clearData").onclick=async()=>{
     );
   }finally{
     badocMaintenanceActionRunning=false;
-    const word=document.getElementById("settingsClearDataWord");
-    if(word)word.value="";
-    if(clearBtn)clearBtn.disabled=true;
+    if(clearBtn)clearBtn.disabled=false;
     if(resetBtn)resetBtn.disabled=false;
   }
 };

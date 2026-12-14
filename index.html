@@ -7,7 +7,7 @@
 <title>Badoc Hub</title>
 <meta name="description" content="Badoc Hub parcel receiving dashboard with SPX Bridge sync.">
 <meta name="badoc-main-app" content="v2">
-<meta name="badoc-app-version" content="v178">
+<meta name="badoc-app-version" content="v179">
 <meta name="badoc-bridge-files" content="js/bridge-files.js?v=16b5c90b">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
@@ -779,9 +779,7 @@
       </ul>
       <p class="hint">It keeps town/station settings, Riders Data, Daily History, and dashboard preferences. The shared CFR1 ledger is also reset for all devices and rebuilt after this page reloads. Historical cloud First Mile baseline files are retained.</p>
       <div class="settings-clear-confirm">
-        <label for="settingsClearDataWord">Type <strong>CLEAR DATA</strong> to enable this action.</label>
-        <input id="settingsClearDataWord" type="text" autocomplete="off" spellcheck="false" placeholder="Type CLEAR DATA">
-        <button class="btn danger" id="clearData" type="button" disabled>Clear all data</button>
+        <button class="btn danger" id="clearData" type="button">Clear all data</button>
       </div>
     </div>
     <span id="backup" style="display:none"></span><span id="restoreBtn" style="display:none"></span><input id="restoreFile" type="file" accept=".json" style="display:none">

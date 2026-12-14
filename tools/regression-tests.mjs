@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
+const indexHtml=readFileSync(resolve(root,'index.html'),'utf8');
+const settingsCenter=readFileSync(resolve(root,'js/570-settings-center.js'),'utf8');
 const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
 const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
@@ -565,6 +567,22 @@ test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, 
   assert.match(operationModal,/Reload Dashboard/);
 });
 
+
+test('Clear All Data requires only a popup confirmation, not a typed phrase',()=>{
+  const start=core.indexOf('$("clearData").onclick=async()=>{');
+  const end=core.indexOf('\\n};\\n\\n/*\\n V1.10 KPI CONNECTION',start);
+  assert.notEqual(start,-1,'Clear All Data handler exists');
+  assert.notEqual(end,-1,'Clear All Data handler boundary exists');
+  const handler=core.slice(start,end);
+  assert.doesNotMatch(indexHtml,/settingsClearDataWord|Type <strong>CLEAR DATA|placeholder="Type CLEAR DATA"/);
+  assert.match(indexHtml,/<button class="btn danger" id="clearData" type="button">Clear all data<\\/button>/);
+  assert.doesNotMatch(settingsCenter,/settingsClearDataWord/);
+  assert.doesNotMatch(core,/settingsClearDataWord/);
+  assert.match(handler,/badocMaintenanceAsk\\(/);
+  assert.match(handler,/__badocOperationModalStart/);
+  assert.match(handler,/__badocOperationModalFinish/);
+  assert.match(handler,/if\\(clearBtn\\)clearBtn\\.disabled=false/);
+});
 
 test('daily reset CFR1 lease is isolated from the frequently updated ledger node',()=>{
   const claimStart=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
