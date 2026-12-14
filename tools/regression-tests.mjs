@@ -520,8 +520,8 @@ test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-
   assert.notEqual(start,-1,'CFR1 recovery function exists');
   assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
   const recovery=cloudAdapter.slice(start,end);
-  assert.match(recovery,/if \(!cur \|\| cur\.resetPending !== true\) return;/);
-  assert.match(recovery,/if \(cur\.lease && cur\.lease\.schema !== "split-v1"/);
+  assert.match(recovery,/if \(!cur \|\| cur\.schema !== "snapshot-v1" \|\| cur\.resetPending !== true\) return;/);
+  assert.match(recovery,/if \(cur\.lease && Number\(cur\.lease\.until \|\| 0\) > now\) return;/);
   assert.doesNotMatch(recovery,/return cur;/);
 });
 
@@ -532,7 +532,7 @@ test('daily reset CFR1 lease acquisition retries transient maxretry contention w
   assert.notEqual(end,-1,'CFR1 lease release boundary exists');
   const claim=cloudAdapter.slice(start,end);
   assert.match(claim,/cfr1TransactionWithRetry/);
-  assert.match(claim,/CFR1 separate lease acquisition/);
+  assert.match(claim,/CFR1 control lease acquisition/);
   assert.match(cloudAdapter,/attempt < 5/);
   assert.match(cloudAdapter,/maxretry/);
   assert.match(cloudAdapter,/Math\.pow\(2, attempt\)/);
@@ -572,7 +572,7 @@ test('daily reset CFR1 lease is isolated from the frequently updated ledger node
   assert.notEqual(claimStart,-1);assert.notEqual(claimEnd,-1);
   const claim=cloudAdapter.slice(claimStart,claimEnd);
   assert.match(claim,/cfr1LedgerLease/);
-  assert.match(claim,/CFR1 separate lease acquisition/);
+  assert.match(claim,/CFR1 control lease acquisition/);
   const renewStart=cloudAdapter.indexOf('async function renewCfr1Lease');
   const renewEnd=cloudAdapter.indexOf('async function activateCfr1Lease',renewStart);
   const renew=cloudAdapter.slice(renewStart,renewEnd);
@@ -600,4 +600,73 @@ test('daily reset CFR1 keeps a legacy lease mirror to block older app clients du
   assert.match(cloudAdapter,/schema: "split-v1"/);
   assert.match(cloudAdapter,/legacyLease\.schema !== "split-v1"/);
   assert.match(cloudAdapter,/30 \* 24 \* 60 \* 60 \* 1000/);
+});
+
+
+test('daily reset CFR1 stores only a snapshot pointer in its compact control node',()=>{
+  assert.match(cloudAdapter,/cfr1LedgerSnapshots/);
+  assert.match(cloudAdapter,/schema: "snapshot-v1"/);
+  assert.match(cloudAdapter,/ledgerSnapshot: snapshotKey/);
+  assert.match(cloudAdapter,/CFR1 snapshot-pointer publish/);
+  assert.match(cloudAdapter,/CFR1 reset marker on compact control node/);
+  assert.match(cloudAdapter,/CFR1 reset finalization on compact control node/);
+});
+
+test('daily reset CFR1 control transactions no longer activate or mutate the legacy large ledger node',()=>{
+  const activateStart=cloudAdapter.indexOf('async function activateCfr1Lease');
+  const activateEnd=cloudAdapter.indexOf('function releaseCfr1Lease',activateStart);
+  assert.notEqual(activateStart,-1);assert.notEqual(activateEnd,-1);
+  const activate=cloudAdapter.slice(activateStart,activateEnd);
+  assert.match(activate,/cfr1LedgerLease/);
+  assert.doesNotMatch(activate,/cfr1TransactionWithRetry/);
+  assert.match(activate,/cfr1LedgerState\/lease/);
+  const resetStart=cloudAdapter.indexOf('async function resetCfr1Ledger');
+  const resetEnd=cloudAdapter.indexOf('function completeCfr1Reset',resetStart);
+  const reset=cloudAdapter.slice(resetStart,resetEnd);
+  assert.match(reset,/ref\(db, "cfr1LedgerLease"\)/);
+  assert.doesNotMatch(reset,/ref\(db, "cfr1LedgerState"\)/);
+});
+
+test('daily reset CFR1 read verifies snapshot pointer and revision before returning payload',()=>{
+  const start=cloudAdapter.indexOf('async function readCfr1LedgerState');
+  const end=cloudAdapter.indexOf('async function ensureCfr1Control',start);
+  const reader=cloudAdapter.slice(start,end);
+  assert.match(reader,/cfr1LedgerSnapshots/);
+  assert.match(reader,/ledgerSnapshot/);
+  assert.match(reader,/ledgerRevision/);
+  assert.match(reader,/verifySnap/);
+});
+
+test('daily reset CFR1 stores ledger payload outside the compact fenced control node',()=>{
+  assert.match(cloudAdapter,/cfr1LedgerSnapshots/);
+  assert.match(cloudAdapter,/schema: "snapshot-v1"/);
+  assert.match(cloudAdapter,/ledgerSnapshot: snapshotKey/);
+  assert.match(cloudAdapter,/CFR1 snapshot-pointer publish/);
+  assert.match(cloudAdapter,/CFR1 reset marker on compact control node/);
+  assert.match(cloudAdapter,/CFR1 reset finalization on compact control node/);
+});
+
+test('daily reset CFR1 reset and publish transactions operate only on the compact control node',()=>{
+  const resetStart=cloudAdapter.indexOf('async function resetCfr1Ledger');
+  const resetEnd=cloudAdapter.indexOf('function completeCfr1Reset',resetStart);
+  assert.notEqual(resetStart,-1);assert.notEqual(resetEnd,-1);
+  const reset=cloudAdapter.slice(resetStart,resetEnd);
+  assert.match(reset,/ref\(db, "cfr1LedgerLease"\)/);
+  assert.doesNotMatch(reset,/ref\(db, "cfr1LedgerState"\)/);
+  const writeStart=cloudAdapter.indexOf('async function writeCfr1Ledger');
+  const writeEnd=cloudAdapter.indexOf('async function resetCfr1Ledger',writeStart);
+  const write=cloudAdapter.slice(writeStart,writeEnd);
+  assert.match(write,/cfr1LedgerSnapshots/);
+  assert.match(write,/ref\(db, "cfr1LedgerLease"\)/);
+  assert.doesNotMatch(write,/ref\(db, "cfr1LedgerState"\)/);
+});
+
+test('daily reset CFR1 snapshot reader verifies pointer and revision before returning payload',()=>{
+  const start=cloudAdapter.indexOf('async function readCfr1LedgerState');
+  const end=cloudAdapter.indexOf('async function ensureCfr1Control',start);
+  const reader=cloudAdapter.slice(start,end);
+  assert.match(reader,/cfr1LedgerSnapshots/);
+  assert.match(reader,/ledgerSnapshot/);
+  assert.match(reader,/ledgerRevision/);
+  assert.match(reader,/verifySnap/);
 });

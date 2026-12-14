@@ -1,6 +1,6 @@
-/* CFR1 daily ledger sync. The authoritative ledger and fenced lease live in
-   one Firebase Realtime Database transaction node. The old Storage object is
-   read-only migration input for pre-fence deployments. */
+/* CFR1 daily ledger sync. A compact Firebase control node holds the fenced
+   lease, reset generation and active snapshot pointer. Immutable parcel-ledger
+   payloads live separately so large membership updates do not contend with lock transactions. */
 (function(){
   const KEY="badoc_cfr1_ledger_v5_cagayan_lh_total";
   const PATH="current/cfr1-ledger.json";
