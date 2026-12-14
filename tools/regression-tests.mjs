@@ -10,6 +10,7 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
 const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
 const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
+const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
   const end=core.indexOf(endMarker,start);assert.notEqual(end,-1,`missing ${endMarker}`);

@@ -61,7 +61,12 @@
     const api=window.BadocCloud||{};
     if(typeof api.claimCfr1Lease!=="function"||typeof api.releaseCfr1Lease!=="function")
       throw Error("Fenced CFR1 cloud-write lock is unavailable; ledger write was stopped");
-    const lease=await api.claimCfr1Lease(writeOwner,WRITE_LOCK_TTL);
+    let lease;
+    try{
+      lease=await api.claimCfr1Lease(writeOwner,WRITE_LOCK_TTL);
+    }catch(error){
+      throw Error("Could not acquire the shared CFR1 write lock: "+String(error?.message||error));
+    }
     if(!lease)throw Error("Another device is updating the CFR1 ledger; this write will retry on the next sync");
     let lost=false,renewing=false;
     const assertLease=()=>{if(lost)throw Error("CFR1 cloud-write lease was lost; refusing to overwrite the ledger")};
@@ -229,7 +234,12 @@
     try{
       await withLedgerWriteLease(async assertLease=>{
         assertLease();
-        const resetState=await window.BadocCloud.resetCfr1Ledger(writeOwner,assertLease.fence,__badocTime.dayKey());
+        let resetState;
+        try{
+          resetState=await window.BadocCloud.resetCfr1Ledger(writeOwner,assertLease.fence,__badocTime.dayKey());
+        }catch(error){
+          throw Error("Could not commit the shared CFR1 reset marker: "+String(error?.message||error));
+        }
         window.__badocCfr1ResetGeneration=Number(resetState?.resetGeneration||0);
         // Remove the legacy object as a migration cleanup. New versions never
         // read it after resetGeneration becomes non-zero.
@@ -240,7 +250,11 @@
         lastPublishedSourceSignature="";
         window.__badocCfr1LedgerMemory=null;
         if(typeof afterDelete==="function")await afterDelete();
-        await window.BadocCloud.completeCfr1Reset(writeOwner,assertLease.fence);
+        try{
+          await window.BadocCloud.completeCfr1Reset(writeOwner,assertLease.fence);
+        }catch(error){
+          throw Error("The CFR1 reset marker was written, but reset finalization failed: "+String(error?.message||error));
+        }
       });
       if(status)status.textContent="CFR1 cloud ledger reset; rebuilding from this device's available parcel data";
       return true;

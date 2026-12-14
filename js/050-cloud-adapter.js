@@ -550,47 +550,56 @@
      This is stronger than a Storage upload guarded by a separate lock: an old
      owner whose lease expired cannot commit a late write after a new owner wins. */
   function cfr1Now() { return Date.now() + (window.__badocTime ? window.__badocTime.offset() : 0); }
+  // Retry Firebase's transaction-level maxretry errors for every write on the
+  // shared CFR1 state node, not only lease acquisition. Use a fresh transaction
+  // attempt with bounded exponential backoff; preserve non-transient errors.
+  async function cfr1TransactionWithRetry(reference, updater, label) {
+    var lastError = null;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      try {
+        var result = await reference.transaction(updater, undefined, false);
+        rememberCloudSuccess();
+        return result;
+      } catch (error) {
+        lastError = error;
+        rememberCloudError(error);
+        var message = String(error && (error.message || error.code) || error).toLowerCase();
+        var transient = /maxretry|disconnect|network|timeout|unavailable|connection/.test(message);
+        if (!transient || attempt === 4) break;
+        var delay = 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
+        await new Promise(function (resolve) { setTimeout(resolve, delay); });
+      }
+    }
+    var detail = String(lastError && (lastError.message || lastError.code) || lastError || "Unknown transaction error");
+    throw new Error((label || "CFR1 cloud transaction") + " failed after bounded retries: " + detail);
+  }
   function claimCfr1Lease(owner, ttlMs) {
     return getDb().then(async function (db) {
-      var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), result = null, lastError = null;
-      // The CFR1 node is shared by every active device. Firebase may exhaust
-      // its internal transaction retries during a burst of concurrent polls.
+      var r = ref(db, "cfr1LedgerState");
       // Re-claiming for this same owner is idempotent: it preserves the fence.
-      for (var attempt = 0; attempt < 4; attempt++) {
-        try {
-          var res = await r.transaction(function (cur) {
-            cur = cur || {};
-            var lease = cur.lease || null;
-            if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
-            var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
-            var fence = sameLiveOwner ? Number(lease.fence || 0) : Number(cur.fenceCounter || 0) + 1;
-            result = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
-            return Object.assign({}, cur, { fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence), lease: result });
-          }, undefined, false);
-          if (!res.committed) return null;
-          var saved = res.snapshot && res.snapshot.val();
-          var lease = saved && saved.lease;
-          return lease && lease.owner === owner ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) } : null;
-        } catch (error) {
-          lastError = error;
-          var message = String(error && (error.message || error.code) || error).toLowerCase();
-          var transient = /maxretry|disconnect|network|timeout|unavailable|connection/.test(message);
-          if (!transient || attempt === 3) throw error;
-          var delay = 250 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
-          await new Promise(function (resolve) { setTimeout(resolve, delay); });
-          now = cfr1Now();
-        }
-      }
-      throw lastError || new Error("CFR1 lease could not be acquired");
+      var res = await cfr1TransactionWithRetry(r, function (cur) {
+        var now = cfr1Now();
+        cur = cur || {};
+        var lease = cur.lease || null;
+        if (lease && Number(lease.until || 0) > now && lease.owner !== owner) return;
+        var sameLiveOwner = !!(lease && lease.owner === owner && Number(lease.until || 0) > now);
+        var fence = sameLiveOwner ? Number(lease.fence || 0) : Number(cur.fenceCounter || 0) + 1;
+        var nextLease = { owner: owner, fence: fence, until: now + (ttlMs || 60000) };
+        return Object.assign({}, cur, { fenceCounter: Math.max(Number(cur.fenceCounter || 0), fence), lease: nextLease });
+      }, "CFR1 lease acquisition");
+      if (!res.committed) return null;
+      var saved = res.snapshot && res.snapshot.val();
+      var lease = saved && saved.lease;
+      return lease && lease.owner === owner ? { owner: owner, fence: Number(lease.fence || 0), until: Number(lease.until || 0) } : null;
     });
   }
   function releaseCfr1Lease(owner, fence) {
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState");
-      return r.transaction(function (cur) {
+      return cfr1TransactionWithRetry(r, function (cur) {
         if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence)) return;
         var next = Object.assign({}, cur); delete next.lease; return next;
-      }, undefined, false).then(function (res) { return !!res.committed; });
+      }, "CFR1 lease release").then(function (res) { return !!res.committed; });
     });
   }
   function readCfr1LedgerState() {
@@ -600,12 +609,12 @@
   function writeCfr1Ledger(owner, fence, ledger) {
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
-      return r.transaction(function (cur) {
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= now) return;
+      return cfr1TransactionWithRetry(r, function (cur) {
+        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= cfr1Now()) return;
         if (cur.resetPending === true || Number(ledger && ledger._resetGeneration || 0) !== Number(cur.resetGeneration || 0)) return;
         committed = true;
         return Object.assign({}, cur, { ledger: ledger, ledgerRevision: Number(cur.ledgerRevision || 0) + 1 });
-      }, undefined, false).then(function (res) {
+      }, "CFR1 ledger publish").then(function (res) {
         if (!res.committed || !committed) throw new Error("CFR1 fenced write rejected: lease expired, ownership changed, or reset generation is stale");
         return res.snapshot && res.snapshot.val() || null;
       });
@@ -614,11 +623,12 @@
   function resetCfr1Ledger(owner, fence, resetDate) {
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
-      return r.transaction(function (cur) {
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= now) return;
+      return cfr1TransactionWithRetry(r, function (cur) {
+        var transactionNow = cfr1Now();
+        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= transactionNow) return;
         committed = true;
-        return Object.assign({}, cur, { ledger: null, resetPending: true, resetGeneration: Number(cur.resetGeneration || 0) + 1, resetDate: String(resetDate || ""), resetAt: now, ledgerRevision: Number(cur.ledgerRevision || 0) + 1 });
-      }, undefined, false).then(function (res) {
+        return Object.assign({}, cur, { ledger: null, resetPending: true, resetGeneration: Number(cur.resetGeneration || 0) + 1, resetDate: String(resetDate || ""), resetAt: transactionNow, ledgerRevision: Number(cur.ledgerRevision || 0) + 1 });
+      }, "CFR1 reset marker transaction").then(function (res) {
         if (!res.committed || !committed) throw new Error("CFR1 reset rejected: write lease expired or ownership changed");
         return res.snapshot && res.snapshot.val() || null;
       });
@@ -627,11 +637,12 @@
   function completeCfr1Reset(owner, fence) {
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), committed = false;
-      return r.transaction(function (cur) {
-        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= now || cur.resetPending !== true) return;
+      return cfr1TransactionWithRetry(r, function (cur) {
+        var transactionNow = cfr1Now();
+        if (!cur || !cur.lease || cur.lease.owner !== owner || Number(cur.lease.fence) !== Number(fence) || Number(cur.lease.until || 0) <= transactionNow || cur.resetPending !== true) return;
         committed = true;
-        return Object.assign({}, cur, { resetPending: false, resetCompletedAt: now });
-      }, undefined, false).then(function (res) {
+        return Object.assign({}, cur, { resetPending: false, resetCompletedAt: transactionNow });
+      }, "CFR1 reset finalization transaction").then(function (res) {
         if (!res.committed || !committed) throw new Error("CFR1 reset completion rejected: lease expired or ownership changed");
         return res.snapshot && res.snapshot.val() || null;
       });
@@ -643,15 +654,16 @@
   function recoverCfr1Reset() {
     return getDb().then(function (db) {
       var r = ref(db, "cfr1LedgerState"), now = cfr1Now(), recovered = false;
-      return r.transaction(function (cur) {
+      return cfr1TransactionWithRetry(r, function (cur) {
         // Abort instead of committing a no-op. downloadLedger calls recovery
         // during normal polling, so writing the unchanged node here creates
         // avoidable contention with active CFR1 publishers and resetters.
+        var transactionNow = cfr1Now();
         if (!cur || cur.resetPending !== true) return;
-        if (cur.lease && Number(cur.lease.until || 0) > now) return;
-        var next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: now });
+        if (cur.lease && Number(cur.lease.until || 0) > transactionNow) return;
+        var next = Object.assign({}, cur, { resetPending: false, resetRecoveredAt: transactionNow });
         delete next.lease; recovered = true; return next;
-      }, undefined, false).then(function (res) {
+      }, "CFR1 interrupted-reset recovery").then(function (res) {
         if (!res.committed) return false;
         return !res.snapshot.val()?.resetPending || recovered;
       });
