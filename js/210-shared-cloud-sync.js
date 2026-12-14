@@ -786,7 +786,7 @@
     while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
     if(!started)throw Error("Shared cloud sync is not ready.");
     const today=String(requestedDate||assignedLedgerManilaToday()).trim();
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(today))throw Error("Daily cleanup date is invalid.");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(today))throw Error("Daily cleanup date is invalid.");
     await window.__badocOnholdExportsReady;
     let sharedWriterLease=false;
     pendingCloudWrites.add("onholdExports");
