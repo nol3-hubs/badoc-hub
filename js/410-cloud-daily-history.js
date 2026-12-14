@@ -406,7 +406,10 @@
       }
       ["capturedAt","totalVolume","delivered","onHold","redelivery","rts","successRate","deliveryPerformance","totalRiders","cfr1Total","cfr1Scanned"].forEach(key=>{
         const expected=expectedIndex[key],actual=savedIndex[key];
-        if(String(actual??"")!==String(expected??"")){
+        const matches=key==="capturedAt"
+          ?Number.isFinite(Date.parse(String(actual??"")))&&Date.parse(String(actual))===Date.parse(String(expected))
+          :String(actual??"")===String(expected??"");
+        if(!matches){
           throw new Error("Daily History index verification mismatch for "+snapshot.date+" ("+key+").");
         }
       });
@@ -1142,6 +1145,15 @@
   let dailyEodCaptureQueue=Promise.resolve();
   window.__badocCaptureDailyEod=function(reason="manual",date=dayKey()){
     const run=dailyEodCaptureQueue.then(async()=>{
+      const lockName="eod-capture-"+date;
+      const owner=window.__badocDeviceId||(window.__badocDeviceId="eod-"+Math.random().toString(36).slice(2,12));
+      if(!window.BadocCloud||typeof window.BadocCloud.claim!=="function"||typeof window.BadocCloud.release!=="function"){
+        throw new Error("Shared EOD capture lock is unavailable; no EOD files were written.");
+      }
+      if(!(await window.BadocCloud.claim(lockName,owner,9*60*1000))){
+        throw new Error("Another device is saving the EOD data for "+date+". This attempt stopped without overwriting its capture; the next scheduled retry can try again.");
+      }
+      try{
       const readiness=await requireEodReadiness(date);
       const captureId=date+"-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
       const snapshot=buildSnapshot(date,reason!=="manual",readiness);
@@ -1169,6 +1181,10 @@
       if(reason!=="autosave")renderSnapshot(snapshot,date);
       console.log("BADOC complete EOD save verified:",date,captureId);
       return {date,captureId,capturedAt:snapshot.capturedAt,historySaved:true,cfrSaved:true,status};
+      }finally{
+        try{await window.BadocCloud.release(lockName,owner)}
+        catch(error){console.warn("EOD capture lock release failed; the lease will expire:",error)}
+      }
     });
     dailyEodCaptureQueue=run.then(()=>undefined,()=>undefined);
     return run;
