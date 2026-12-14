@@ -4310,10 +4310,10 @@ $("clearData").onclick=async()=>{
   const clearBtn=$("clearData"),resetBtn=$("resetCfr1");
   const confirmed=await badocMaintenanceAsk(
     "Confirm Clear All Data",
-    "This is a destructive operation. It clears local and shared operational uploads, parcel working data, Linehaul, Pickup Orders and Tasks, Pickup Point names, Exemptions, and the shared CFR1 ledger. Town/station settings, Riders Data, Daily History, dashboard preferences, and historical cloud First Mile baseline files are kept.",
-    [["Will be cleared","Parcel uploads and working data"],["Will be cleared","Linehaul, Pickup Orders/Tasks, Exemptions"],["Will be reset","Shared CFR1 ledger on all devices"],["Will be kept","Town settings, Riders Data, Daily History, preferences, historical baselines"]],
+    "This is a destructive operation. It clears local and shared operational uploads, parcel working data, the current daily volume snapshot, Linehaul, Pickup Orders and Tasks, Pickup Point names, Exemptions, and the shared CFR1 ledger. Town/station settings, Riders Data, Daily History, dashboard preferences, and historical cloud First Mile baseline files are kept.",
+    [["Will be cleared","Parcel uploads and working data"],["Will be cleared","Daily volume snapshot"],["Will be cleared","Linehaul, Pickup Orders/Tasks, Exemptions"],["Will be reset","Shared CFR1 ledger on all devices"],["Will be kept","Town settings, Riders Data, Daily History, preferences, historical baselines"]],
     "Clear All Data",
-    "Clear operational data from this device and shared cloud? This removes Upload Exported parcel batches, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices. Today's shared CFR1 ledger will also be reset for all devices. Town/station settings, Riders Data, Daily History, dashboard preferences and historical cloud First Mile baseline files are kept."
+    "Clear operational data from this device and shared cloud? This removes Upload Exported parcel batches and the current daily volume snapshot, Linehaul Task data, First Mile Pickup Orders/Tasks and the Pickup Point ID/name directory, plus Exemptions. Their current shared cloud copies are also cleared, affecting other devices. Today's shared CFR1 ledger will also be reset for all devices. Town/station settings, Riders Data, Daily History, dashboard preferences and historical cloud First Mile baseline files are kept."
   );
   if(!confirmed)return;
   badocMaintenanceActionRunning=true;
@@ -4374,7 +4374,7 @@ $("clearData").onclick=async()=>{
     window.__badocOperationModalFinish?.(
       "Clear All Data Successful",
       "All requested local and shared operational data was cleared, and the shared CFR1 reset was confirmed. The protected settings and historical records listed below were retained.",
-      [["Parcel uploads / working data","Cleared"],["Linehaul / Pickup / Exemptions","Cleared"],["Shared CFR1 ledger","Reset confirmed"],["Protected data","Preserved"],["Next step","Reload dashboard"]],
+      [["Parcel uploads / working data","Cleared"],["Daily volume snapshot","Cleared from shared cloud and this device"],["Linehaul / Pickup / Exemptions","Cleared"],["Shared CFR1 ledger","Reset confirmed"],["Protected data","Preserved"],["Next step","Reload dashboard"]],
       "success",
       ()=>window.location.reload()
     );

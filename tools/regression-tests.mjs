@@ -569,7 +569,7 @@ test('daily reset CFR1 and Clear All Data use the shared confirmation, loading, 
 });
 
 
-test('Clear All Data removes the separate daily volume snapshot before publishing the cleared parcel version',()=>{
+test('daily reset Clear All Data removes the separate daily volume snapshot before publishing the cleared parcel version',()=>{
   const start=cloudSync.indexOf('async function clearShared(kind){');
   const end=cloudSync.indexOf('// Capture phase makes sure this layer sees the user\'s action',start);
   assert.notEqual(start,-1,'shared clear function exists');
