@@ -692,16 +692,25 @@ test('daily reset Settings exposes a safe read-only CFR1 lock diagnostic action'
 });
 
 
-test('daily reset CFR1 lease claim seeds one null local-cache callback without restoring an old snapshot',()=>{
+test('daily reset CFR1 null-cache seed is fail-closed and never resurrects a prior snapshot',()=>{
   const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
   const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
   assert.notEqual(seedStart,-1,'CFR1 null-cache seed helper exists');
   assert.notEqual(seedEnd,-1,'CFR1 snapshot-key helper boundary exists');
-  const seed=cloudAdapter.slice(seedStart,seedEnd);
-  assert.match(seed,/resetPending: true/);
-  assert.match(seed,/ledgerSnapshot: null/);
-  assert.match(seed,/ledgerRevision: Math\.max\(0, Number\(source\.ledgerRevision \|\| 0\)\) \+ 1/);
-  assert.doesNotMatch(seed,/ledgerSnapshot: source\.ledgerSnapshot/);
+  const seedSource=cloudAdapter.slice(seedStart,seedEnd);
+  const isolated={cfr1Now:()=>1765752185000};
+  vm.createContext(isolated);
+  vm.runInContext(seedSource+'; this.buildSeed=cfr1BuildMissingCacheSeed;',isolated);
+  const seed=isolated.buildSeed({
+    fenceCounter:7,activeFence:7,resetGeneration:3,ledgerRevision:22,
+    ledgerSnapshot:'old-snapshot-must-not-be-restored',resetPending:false
+  });
+  assert.equal(seed.schema,'snapshot-v1');
+  assert.equal(seed.fenceCounter,7);
+  assert.equal(seed.resetGeneration,3);
+  assert.equal(seed.resetPending,true);
+  assert.equal(seed.ledgerRevision,23);
+  assert.equal(seed.ledgerSnapshot,null,'missing control node must not restore an old payload pointer');
 
   const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
   const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
