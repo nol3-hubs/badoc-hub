@@ -46,6 +46,11 @@
     const hour=date.getHours(),minute=date.getMinutes();
     return resetWindowOpen(resetDay,date)&&!(hour===1&&minute>=30);
   }
+  function assertBeforeResetCutoff(resetDay,stage){
+    if(!resetWindowOpen(resetDay,__badocTime.manilaDate())){
+      throw Error("2:00 AM Manila hard cutoff passed during "+stage+"; remaining local working data was preserved");
+    }
+  }
   function localResetDate(){
     try{return localStorage.getItem(RESET_MARKER_LOCAL)||""}catch(e){return ""}
   }
@@ -87,12 +92,17 @@
 
   async function hasVerifiedEod(date){
     try{
+      if(typeof window.__badocEodStatus==="function"){
+        const status=await window.__badocEodStatus(date);
+        return !!(status&&status.exists===true&&status.readinessVerified===true);
+      }
       if(typeof window.__badocLoadDailyHistorySnapshot!=="function"||typeof window.__badocLoadCfrSummary!=="function")return false;
       const [history,cfr]=await Promise.all([
         window.__badocLoadDailyHistorySnapshot(date),
         window.__badocLoadCfrSummary(date)
       ]);
-      return !!(history&&history.date===date&&history.metrics&&cfr&&cfr.date===date&&
+      const idsMatch=(!history?.captureId&&!cfr?.captureId)||(!!history?.captureId&&history.captureId===cfr?.captureId);
+      return !!(idsMatch&&history&&history.date===date&&history.metrics&&cfr&&cfr.date===date&&
         history.eodReadiness?.complete===true&&cfr.eodReadiness?.complete===true&&
         history.eodReadiness?.date===date&&cfr.eodReadiness?.date===date);
     }catch(e){
@@ -186,51 +196,54 @@
   }
 
   async function finishLocalDeviceReset(resetDay){
-    // The first device has already captured Daily History and cleared shared
-    // cloud state. Recover a missing history snapshot before removing stale
-    // local rows, but never issue another cloud-wide clear from this device.
+    // Shared data was already cleared by the first device. Recover/verify the
+    // paired EOD files before clearing this device's stale local working copy.
     const operationalDate=shiftDay(resetDay,-1);
+    assertBeforeResetCutoff(resetDay,"local reset recovery start");
     if(typeof window.__badocLoadDailyHistorySnapshot!=="function")throw Error("Daily History recovery reader is unavailable; local reset was stopped");
-    const existing=await window.__badocLoadDailyHistorySnapshot(operationalDate);
-    const existingReady=!!(existing&&existing.date===operationalDate&&existing.metrics&&existing.eodReadiness?.complete===true&&existing.eodReadiness?.date===operationalDate);
-    if(!existingReady){
-      if(typeof window.__badocCaptureDailyHistory!=="function"||!Array.isArray(current?.valid)){
-        throw Error("A readiness-verified Daily History snapshot is missing and cannot be recovered; local data was preserved");
-      }
-      await window.__badocCaptureDailyHistory("pre-reset-recovery",operationalDate);
-    }
-    const verified=await window.__badocLoadDailyHistorySnapshot(operationalDate);
-    if(!verified||String(verified.date||"")!==operationalDate||verified.eodReadiness?.complete!==true||verified.eodReadiness?.date!==operationalDate)throw Error("Daily History recovery could not be verified with complete source readiness; local data was preserved");
 
-    if(typeof window.__badocLoadCfrSummary!=="function")throw Error("CFR summary recovery reader is unavailable; local reset was stopped");
-    let cfrSummary=await window.__badocLoadCfrSummary(operationalDate);
-    if(!cfrSummary){
-      if(typeof window.__badocCaptureCfrSummary!=="function"||typeof current==="undefined"||!current||!Array.isArray(current.valid)){
-        throw Error("CFR summary is missing and current parcel data is unavailable for recovery; local data was preserved");
+    let eodStatus=typeof window.__badocEodStatus==="function"
+      ?await window.__badocEodStatus(operationalDate):null;
+    let existingReady=!!(eodStatus&&eodStatus.exists===true&&eodStatus.readinessVerified===true);
+    if(!existingReady){
+      if(typeof window.__badocCaptureDailyEod==="function"){
+        await window.__badocCaptureDailyEod("pre-reset-recovery",operationalDate);
+      }else if(typeof window.__badocCaptureDailyHistory==="function"&&typeof window.__badocCaptureCfrSummary==="function"&&Array.isArray(current?.valid)){
+        await window.__badocCaptureDailyHistory("pre-reset-recovery",operationalDate);
+        await window.__badocCaptureCfrSummary(operationalDate,"pre-reset-recovery");
+      }else{
+        throw Error("A readiness-verified paired EOD capture is missing and cannot be recovered; local data was preserved");
       }
-      await window.__badocCaptureCfrSummary(operationalDate);
-      cfrSummary=await window.__badocLoadCfrSummary(operationalDate);
+      assertBeforeResetCutoff(resetDay,"paired EOD recovery");
+      eodStatus=typeof window.__badocEodStatus==="function"?await window.__badocEodStatus(operationalDate):null;
+      existingReady=!!(eodStatus&&eodStatus.exists===true&&eodStatus.readinessVerified===true);
     }
-    if(!cfrSummary||String(cfrSummary.date||"")!==operationalDate||cfrSummary.eodReadiness?.complete!==true||cfrSummary.eodReadiness?.date!==operationalDate)throw Error("CFR summary recovery could not be verified with complete source readiness; local data was preserved");
+    if(!existingReady||!(await hasVerifiedEod(operationalDate))){
+      throw Error("Daily History and CFR summary could not be verified as the same complete EOD capture; local data was preserved");
+    }
 
     // If the first reset device stopped after writing the shared reset marker
-    // but before completing its fenced CFR1 reset, recover only after its lease
-    // is released or expires. Never bypass an active reset owner.
+    // but before completing its fenced CFR1 reset, recover only while there is
+    // still time before the hard cutoff. Never bypass an active reset owner.
     if(typeof window.BadocCloud?.recoverCfr1Reset==="function"){
-      const recoveryDeadline=Date.now()+RESET_LOCK_TTL_MS+5000;
+      const recoveryDeadline=Math.min(Date.now()+RESET_LOCK_TTL_MS+5000,Date.now()+Math.max(0,Date.parse(resetDay+"T02:00:00+08:00")-Date.now()));
       let recovered=false;
       while(Date.now()<recoveryDeadline){
+        assertBeforeResetCutoff(resetDay,"CFR1 reset recovery");
         recovered=await window.BadocCloud.recoverCfr1Reset();
         if(recovered)break;
         await new Promise(resolve=>setTimeout(resolve,1000));
       }
-      if(!recovered)throw Error("CFR1 reset is still owned by another device; local reset was stopped safely");
+      if(!recovered)throw Error("CFR1 reset is still owned by another device or the 2:00 AM cutoff was reached; local reset was stopped safely");
     }
 
+    assertBeforeResetCutoff(resetDay,"local working-data clear");
     window.__badocCfr1LedgerMemory=null;
     await clearLocalWorkingData({syncCloudExemptions:false});
+    assertBeforeResetCutoff(resetDay,"post-clear cloud verification");
     if(typeof syncExceptionsFromCloud!=="function")throw Error("Exemption cloud reader is unavailable after shared reset");
     await syncExceptionsFromCloud({silent:true});
+    assertBeforeResetCutoff(resetDay,"local reset completion");
     const persisted=rememberLocalReset(resetDay);
     setResetStatus("already-done");
     if(persisted){try{window.location.reload()}catch(e){}}
@@ -345,17 +358,23 @@
         // If the refresh fails, keep every operational source intact.
         if(typeof window.__badocSharedPullNow!=="function")throw Error("Shared cloud refresh is unavailable; reset was stopped before capturing or clearing data");
         try{await window.__badocSharedPullNow()}catch(error){throw Error("Latest shared-cloud data could not be refreshed; operational data was preserved: "+String(error?.message||error))}
-        if(typeof window.__badocCaptureDailyHistory!=="function")throw Error("Daily History capture is unavailable; reset was stopped before clearing data");
         const beforeCapture=__badocTime.manilaDate();
         if(!resetWindowOpen(today,beforeCapture)){
           setResetStatus("outside-window",{reason:"The 2:00 AM Manila reset cutoff passed before capture began. Shared uploads were preserved."});
           return;
         }
-        try{await window.__badocCaptureDailyHistory("pre-reset",operationalDate)}
-        catch(e){throw Error("Daily History pre-reset capture failed: "+String(e?.message||e))}
-        if(typeof window.__badocCaptureCfrSummary!=="function")throw Error("CFR summary capture is unavailable; reset was stopped before clearing data");
-        try{await window.__badocCaptureCfrSummary(operationalDate)}
-        catch(e){throw Error("CFR summary pre-reset capture failed: "+String(e?.message||e))}
+        if(typeof window.__badocCaptureDailyEod==="function"){
+          try{await window.__badocCaptureDailyEod("pre-reset",operationalDate)}
+          catch(e){throw Error("Paired EOD pre-reset capture failed: "+String(e?.message||e))}
+        }else{
+          if(typeof window.__badocCaptureDailyHistory!=="function"||typeof window.__badocCaptureCfrSummary!=="function"){
+            throw Error("Paired EOD capture is unavailable; reset was stopped before clearing data");
+          }
+          try{
+            await window.__badocCaptureDailyHistory("pre-reset",operationalDate);
+            await window.__badocCaptureCfrSummary(operationalDate,"pre-reset");
+          }catch(e){throw Error("EOD pre-reset capture failed: "+String(e?.message||e))}
+        }
       }else{
         console.warn("Daily reset recovery: existing Daily History and CFR snapshots verified for",operationalDate,"; preserving them and continuing guarded reset.");
       }
