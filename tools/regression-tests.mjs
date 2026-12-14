@@ -324,6 +324,31 @@ test('GitHub automation performs one final refresh and a paired EOD save before 
   assert.match(automation,/HARD_CUTOFF_MS/);
 });
 
+test('daily reset loads EOD Data, captures through its menu, then clears through Settings',()=>{
+  const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  const eod=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const clear=core.slice(core.indexOf('$("clearData").onclick=async()=>{'),core.indexOf('V1.10 KPI CONNECTION'));
+  const openEod=automation.indexOf('button[data-page="dailyHistory"]');
+  const capture=automation.indexOf('#dailyHistoryCaptureBtn');
+  const confirm=automation.indexOf('Confirm Capture');
+  const captureVerified=automation.indexOf('Capture Confirmed');
+  const openSettings=automation.indexOf('button[data-page="settings"]');
+  const clearButton=automation.indexOf('#clearData');
+  const clearConfirmed=automation.indexOf('Confirm Clear All Data');
+  assert.ok(openEod!==-1&&capture>openEod,'EOD Data is opened before Capture Now is clicked');
+  assert.ok(confirm>capture&&captureVerified>confirm,'Capture Now is confirmed and its success is awaited');
+  assert.ok(openSettings>captureVerified&&clearButton>openSettings,'Settings is opened only after EOD capture');
+  assert.ok(clearConfirmed>clearButton,'Settings Clear All Data confirmation is required');
+  assert.match(automation,/__badocCheckEodReadiness/,'the loaded EOD page must pass readiness before Capture Now');
+  assert.match(automation,/Clear All Data Successful/,'automation waits for the Settings clear success result');
+  assert.match(eod,/BADOC_GITHUB_AUTOMATION_EOD_DATE/,'Capture Now can target the prior operational date during after-midnight recovery');
+  assert.match(eod,/BADOC_GITHUB_AUTOMATION_CAPTURE===true\?"github-cloud-automation":"manual"/,'scheduled menu capture is marked final');
+  assert.match(reset,/window\.__badocWithSettingsDailyResetLock/,'Settings clear is protected by the cross-device reset lock');
+  assert.match(clear,/window\.__badocWithSettingsDailyResetLock\(performClear\)/,'scheduled automation invokes the actual Settings clear handler');
+  assert.match(clear,/__badocClearAllSharedData\(\{includePickupNames:true\}\)/,'Pickup Point names are cleared from shared cloud');
+  assert.match(reset,/badoc_first_mile_point_names_v1/,'Pickup Point names are also cleared from local devices');
+});
 test('EOD save is blocked unless every required source is verified and reset preserves data otherwise',()=>{
   const eod=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
   const cloud=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
