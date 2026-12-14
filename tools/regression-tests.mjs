@@ -692,26 +692,25 @@ test('daily reset Settings exposes a safe read-only CFR1 lock diagnostic action'
 });
 
 
-test('daily reset CFR1 lease claim uses fresh server reads and never writes an unchanged cached conflict',()=>{
-  const helperStart=cloudAdapter.indexOf('async function readCfr1ServerSnapshot(reference, label) {');
-  const helperEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',helperStart);
-  assert.notEqual(helperStart,-1,'CFR1 server-read helper exists');
-  assert.notEqual(helperEnd,-1,'CFR1 snapshot helper boundary exists');
-  const serverRead=cloudAdapter.slice(helperStart,helperEnd);
-  assert.match(serverRead,/waitForConnection\(FIREBASE_READ_TIMEOUT_MS\)/);
-  assert.match(serverRead,/reference\.get\(\)/);
-  assert.match(serverRead,/withTimeout/);
+test('daily reset CFR1 lease claim seeds one null local-cache callback without restoring an old snapshot',()=>{
+  const seedStart=cloudAdapter.indexOf('function cfr1BuildMissingCacheSeed(observed) {');
+  const seedEnd=cloudAdapter.indexOf('function cfr1SnapshotKey',seedStart);
+  assert.notEqual(seedStart,-1,'CFR1 null-cache seed helper exists');
+  assert.notEqual(seedEnd,-1,'CFR1 snapshot-key helper boundary exists');
+  const seed=cloudAdapter.slice(seedStart,seedEnd);
+  assert.match(seed,/resetPending: true/);
+  assert.match(seed,/ledgerSnapshot: null/);
+  assert.match(seed,/ledgerRevision: Math\.max\(0, Number\(source\.ledgerRevision \|\| 0\)\) \+ 1/);
+  assert.doesNotMatch(seed,/ledgerSnapshot: source\.ledgerSnapshot/);
 
   const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
   const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
   const claim=cloudAdapter.slice(start,end);
-  assert.match(claim,/readCfr1ServerSnapshot\(r,/);
-  assert.match(claim,/for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
-  assert.match(claim,/if \(lease && Number\(lease\.until \|\| 0\) > now && lease\.owner !== owner\) return;/);
-  assert.doesNotMatch(claim,/return cur; \/\/ server-validate/);
-  assert.doesNotMatch(claim,/r\.once\("value"\)/);
-  assert.match(claim,/latest cloud record shows no active competing lease/);
-  assert.match(claim,/no CFR1 reset was performed/);
+  assert.match(claim,/let usedNullCacheSeed = false/);
+  assert.match(claim,/if \(cur == null\)/);
+  assert.match(claim,/if \(usedNullCacheSeed\) return;/);
+  assert.match(claim,/cur = cfr1BuildMissingCacheSeed\(observed\)/);
+  assert.match(claim,/server-confirmed attempts/);
 });
 
 test('daily reset CFR1 diagnostics identify whether a compact lease belongs to this browser session',()=>{
