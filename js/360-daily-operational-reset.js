@@ -143,6 +143,7 @@
       const lockedMarker=await getCloudResetDate(client);
       if(lockedMarker===resetDay)throw Error("Another device completed the daily reset before Settings clear started");
       if(lockedMarker&&lockedMarker>operationalDate)throw Error("Shared reset marker changed to a newer date; Settings clear was blocked");
+      if(!resetClearStartOpen(resetDay,__badocTime.manilaDate()))throw Error("Settings clear must begin before 1:30 AM Manila; operational data was preserved");
       assertLease();
       const result=await operation();
       assertLease();
