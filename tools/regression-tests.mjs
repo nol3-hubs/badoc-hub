@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
+const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
   const end=core.indexOf(endMarker,start);assert.notEqual(end,-1,`missing ${endMarker}`);
@@ -508,4 +509,28 @@ test('daily reset Clear All Data also resets shared CFR1 and preserves historica
   assert.match(handler,/CFR1 ledger will also be reset/);
   assert.match(handler,/Daily History.*kept/);
   assert.match(handler,/Town\/station settings.*kept/);
+});
+
+
+test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-node contention',()=>{
+  const start=cloudAdapter.indexOf('function recoverCfr1Reset(){');
+  const end=cloudAdapter.indexOf('window.BadocCloud={',start);
+  assert.notEqual(start,-1,'CFR1 recovery function exists');
+  assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
+  const recovery=cloudAdapter.slice(start,end);
+  assert.match(recovery,/if\(!cur\|\|cur\.resetPending!==true\)return;/);
+  assert.match(recovery,/if\(cur\.lease&&Number\(cur\.lease\.until\|\|0\)>now\)return;/);
+  assert.doesNotMatch(recovery,/return cur;/);
+});
+
+test('daily reset CFR1 lease acquisition retries transient maxretry contention with bounded backoff',()=>{
+  const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs){');
+  const end=cloudAdapter.indexOf('function releaseCfr1Lease',start);
+  assert.notEqual(start,-1,'CFR1 lease claim function exists');
+  assert.notEqual(end,-1,'CFR1 lease release boundary exists');
+  const claim=cloudAdapter.slice(start,end);
+  assert.match(claim,/attempt < 4/);
+  assert.match(claim,/maxretry/);
+  assert.match(claim,/Math\.pow\(2, attempt\)/);
+  assert.match(claim,/sameLiveOwner/);
 });
