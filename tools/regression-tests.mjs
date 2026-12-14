@@ -86,11 +86,17 @@ test('CFR1 Rule B uses original per-row upload provenance after cloud synchroniz
   assert.match(cloud,/_badoc_sourceUploadedAt/);
 });
 
-test('Daily History and CFR summary captures perform read-back verification',()=>{
+test('EOD save: Daily History and CFR summary retry, verify read-back, and share one capture ID',()=>{
   const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  assert.match(history,/async function retryEodWrite/);
+  assert.match(history,/for\(let attempt=0;attempt<=delays\.length;attempt\+\+\)/);
   assert.match(history,/Daily History read-back verification failed/);
   assert.match(history,/CFR summary read-back verification failed/);
-  assert.match(history,/for\(let attempt=0;attempt<3;attempt\+\+\)/);
+  assert.match(history,/window\.__badocCaptureDailyEod=function/);
+  assert.match(history,/capturePairMatches/);
+  assert.match(history,/window\.BadocCloud\.claim\(lockName,owner,9\*60\*1000\)/);
+  assert.match(history,/await saveSnapshot\(snapshot,finalReason\)/);
+  assert.match(history,/await saveCfrSummary\(summary\)/);
 });
 test('storage health and local recovery export are exposed',()=>{
   assert.match(core,/__badocGetStorageHealth/);assert.match(core,/__badocExportLocalParcelBackup/);
@@ -216,17 +222,31 @@ test('scheduled and confirmed recovery EOD clears are blocked at 2 AM and start 
   const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
   assert.ok(automation.includes('(t.date === resetDate && t.hour < 2)'));
   assert.ok(automation.includes('function clearStartWindowOpen(t)'));
-  assert.ok(automation.includes('t.hour === 1 && t.minute >= 50'));
+  assert.ok(automation.includes('t.hour === 1 && t.minute >= 30'));
   assert.ok(reset.includes('function resetWindowOpen(resetDay'));
   assert.ok(reset.includes('function resetClearStartOpen(resetDay'));
   assert.ok(reset.includes('if(!resetClearStartOpen(today,beforeClearNow))'));
   assert.ok(reset.includes('2:00 AM Manila hard cutoff passed before the full operational clear completed'));
   assert.ok(!reset.includes('if(!force&&now.getHours()>=4'));
-  assert.ok(workflow.includes("cron: '40 17 * * *'"));
+  assert.ok(workflow.includes("cron: '10 17 * * *'"));
   assert.ok(!workflow.includes("cron: '23 18"));
   assert.ok(!workflow.includes("cron: '53 18"));
   assert.ok(!workflow.includes("cron: '23 19"));
   assert.ok(!workflow.includes("cron: '47 19"));
+});
+
+test('paired EOD save and reset never continue destructive work after the Manila cutoff',()=>{
+  const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  assert.match(history,/function assertEodWriteOpen/);
+  assert.match(history,/The 2:00 AM Manila EOD save cutoff has passed/);
+  assert.match(history,/captureId/);
+  assert.match(reset,/function assertBeforeResetCutoff/);
+  assert.match(reset,/assertBeforeResetCutoff\(resetDay,/);
+  assert.match(automation,/function assertBeforeHardCutoff/);
+  assert.match(automation,/page\.close\(\)\.catch/);
+  assert.match(automation,/1:30 AM Manila/);
 });
 
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
@@ -257,24 +277,28 @@ test('daily reset targets the next Manila day at the 11 PM cutoff',()=>{
   assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,2,0,0)),false);
 });
 
-test('daily reset verifies EOD capture before clearing operational sources',()=>{
+test('daily reset verifies one paired EOD capture before clearing operational sources',()=>{
   const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
-  const historySave=reset.indexOf('await window.__badocCaptureDailyHistory("pre-reset",operationalDate)');
-  const cfrSave=reset.indexOf('await window.__badocCaptureCfrSummary(operationalDate)');
+  const pairedSave=reset.indexOf('await window.__badocCaptureDailyEod("pre-reset",operationalDate)');
   const sharedClear=reset.indexOf('await window.__badocClearAllSharedData()');
   const cfrClear=reset.indexOf('await window.__badocCfr1CloudSync.resetCloud');
-  assert.ok(historySave!==-1&&cfrSave!==-1,'both EOD files are captured');
-  assert.ok(sharedClear>historySave&&sharedClear>cfrSave,'shared operational files clear only after EOD capture');
-  assert.ok(cfrClear>historySave&&cfrClear>cfrSave,'CFR1 clears only after EOD capture');
+  assert.ok(pairedSave!==-1,'one paired EOD capture is required');
+  assert.ok(sharedClear>pairedSave,'shared operational files clear only after the paired EOD capture');
+  assert.ok(cfrClear>pairedSave,'CFR1 clears only after the paired EOD capture');
+  assert.match(reset,/await hasVerifiedEod\(operationalDate\)/,'paired cloud read-back is mandatory before clear');
   assert.match(reset,/await window\.__badocSharedPullNow\(\)/,'capture refreshes already-synced shared cloud data first');
   assert.match(reset,/await markCloudReset\(client,today\)/,'shared reset marker is committed after cloud clears');
 });
 
-test('GitHub automation no longer waits until midnight to clear the operating day',()=>{
+test('GitHub automation performs one final refresh and a paired EOD save before clearing',()=>{
   const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
-  assert.match(automation,/Performing the final 11 PM Manila cloud refresh and EOD capture/);
+  assert.match(automation,/shared-cloud refresh/);
+  assert.match(automation,/Paired EOD capture verified/);
   assert.match(automation,/Clear only after both cloud snapshots have been saved and read back/i);
+  assert.doesNotMatch(automation,/Performing the final 11 PM Manila cloud refresh and EOD capture/);
   assert.doesNotMatch(automation,/Waiting until 12:00 AM Manila/);
+  assert.equal((automation.match(/window\.__badocSharedPullNow\(\)/g)||[]).length,1,'only one final shared refresh is performed');
+  assert.match(automation,/HARD_CUTOFF_MS/);
 });
 
 test('EOD save is blocked unless every required source is verified and reset preserves data otherwise',()=>{
