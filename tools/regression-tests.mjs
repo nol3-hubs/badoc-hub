@@ -698,18 +698,18 @@ test('daily reset CFR1 lease claim uses fresh server reads and never writes an u
   assert.notEqual(helperStart,-1,'CFR1 server-read helper exists');
   assert.notEqual(helperEnd,-1,'CFR1 snapshot helper boundary exists');
   const serverRead=cloudAdapter.slice(helperStart,helperEnd);
-  assert.match(serverRead,/waitForConnection\\(FIREBASE_READ_TIMEOUT_MS\\)/);
-  assert.match(serverRead,/reference\\.get\\(\\)/);
+  assert.match(serverRead,/waitForConnection\(FIREBASE_READ_TIMEOUT_MS\)/);
+  assert.match(serverRead,/reference\.get\(\)/);
   assert.match(serverRead,/withTimeout/);
 
   const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
   const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
   const claim=cloudAdapter.slice(start,end);
-  assert.match(claim,/readCfr1ServerSnapshot\\(r,/);
-  assert.match(claim,/for \\(let attempt = 0; attempt < 4; attempt\\+\\+\\)/);
-  assert.match(claim,/if \\(lease && Number\\(lease\\.until \\|\\| 0\\) > now && lease\\.owner !== owner\\) return;/);
-  assert.doesNotMatch(claim,/return cur; \\/\\/ server-validate/);
-  assert.doesNotMatch(claim,/r\\.once\\(\\"value\\"\\)/);
+  assert.match(claim,/readCfr1ServerSnapshot\(r,/);
+  assert.match(claim,/for \(let attempt = 0; attempt < 4; attempt\+\+\)/);
+  assert.match(claim,/if \(lease && Number\(lease\.until \|\| 0\) > now && lease\.owner !== owner\) return;/);
+  assert.doesNotMatch(claim,/return cur; \/\/ server-validate/);
+  assert.doesNotMatch(claim,/r\.once\("value"\)/);
   assert.match(claim,/latest cloud record shows no active competing lease/);
   assert.match(claim,/no CFR1 reset was performed/);
 });
