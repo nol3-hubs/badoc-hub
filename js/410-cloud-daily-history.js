@@ -4,7 +4,7 @@
 
   const BUCKET="exported-files";
   const PREFIX="daily-history/";
-  const SNAPSHOT_VERSION="v237";;;;;;;
+  const SNAPSHOT_VERSION="v238";;;;;;;
   let historyClient=null;
 
   function cfg(){
@@ -373,7 +373,11 @@
     let lastError=null;
     for(let attempt=0;attempt<=delays.length;attempt++){
       assertEodWriteOpen(date);
-      try{return await operation(attempt+1);}
+      try{
+        const result=await operation(attempt+1);
+        assertEodWriteOpen(date);
+        return result;
+      }
       catch(error){
         lastError=error;
         if(attempt>=delays.length)break;
