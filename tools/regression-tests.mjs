@@ -712,13 +712,21 @@ test('daily reset CFR1 null-cache seed is fail-closed and never resurrects a pri
   assert.equal(seed.ledgerRevision,23);
   assert.equal(seed.ledgerSnapshot,null,'missing control node must not restore an old payload pointer');
 
-  const start=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
-  const end=cloudAdapter.indexOf('async function renewCfr1Lease',start);
-  const claim=cloudAdapter.slice(start,end);
-  assert.match(claim,/let usedNullCacheSeed = false/);
+  const retryStart=cloudAdapter.indexOf('async function cfr1TransactionWithRetry(reference, updater, label, nullCacheSeed) {');
+  const retryEnd=cloudAdapter.indexOf('async function readCfr1ServerSnapshot',retryStart);
+  assert.notEqual(retryStart,-1,'shared CFR1 transaction helper exists');
+  assert.notEqual(retryEnd,-1,'server-read helper boundary exists');
+  const retry=cloudAdapter.slice(retryStart,retryEnd);
+  assert.match(retry,/if \(cur == null\)/);
+  assert.match(retry,/if \(usedNullCacheSeed\) return;/);
+  assert.match(retry,/return nullCacheSeed/);
+  assert.match(retry,/var usedNullCacheSeed = false/);
+
+  const claimStart=cloudAdapter.indexOf('function claimCfr1Lease(owner, ttlMs) {');
+  const claimEnd=cloudAdapter.indexOf('async function renewCfr1Lease',claimStart);
+  const claim=cloudAdapter.slice(claimStart,claimEnd);
   assert.match(claim,/cfr1BuildMissingCacheSeed\(observed\)/);
-  assert.match(claim,/if \(usedNullCacheSeed\) return;/);
-  assert.match(claim,/cur = cfr1BuildMissingCacheSeed\(observed\)/);
+  assert.doesNotMatch(claim,/cur = cfr1BuildMissingCacheSeed/);
   assert.match(claim,/server-confirmed attempts/);
 });
 
