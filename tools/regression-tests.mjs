@@ -583,7 +583,7 @@ test('daily reset CFR1 lease is isolated from the frequently updated ledger node
 test('daily reset CFR1 fence activation and ledger mutations require the active monotonic fence',()=>{
   assert.match(cloudAdapter,/async function activateCfr1Lease/);
   assert.match(cloudAdapter,/activeOwner: owner/);
-  assert.match(cloudAdapter,/activeFence: Number\(fence\)/);
+  assert.match(cloudAdapter,/activeFence: fence/);
   for(const name of ['writeCfr1Ledger','resetCfr1Ledger','completeCfr1Reset']){
     const start=cloudAdapter.indexOf('function '+name+'(');
     const end=cloudAdapter.indexOf('\n  function ',start+12);
