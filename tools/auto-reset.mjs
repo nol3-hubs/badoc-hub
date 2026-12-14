@@ -47,6 +47,8 @@ const operationalDate = IS_RECOVER
     ? (startedAt.hour < 2 ? addDays(startedAt.date, -1) : startedAt.date)
     : startedAt.date;
 const resetDate = addDays(operationalDate, 1);
+const HARD_CUTOFF_MS = Date.parse(resetDate + 'T02:00:00+08:00');
+const HARD_CUTOFF_ENABLED = IS_SCHEDULED || IS_RECOVER;
 function inResetWindow(t) {
   // EOD save/reset window: 11:00 PM through 1:59 AM Manila.
   // At 2:00 AM the automated and manual recovery paths both stop.
@@ -96,13 +98,45 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ timezoneId: 'Asia/Manila', viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 
+// Every scheduled/recovery action is bounded by the 2:00 AM Manila hard cutoff.
+// Closing the page at the deadline also cancels browser-side work that is still pending.
+function assertBeforeHardCutoff(description) {
+  if (HARD_CUTOFF_ENABLED && Date.now() >= HARD_CUTOFF_MS) {
+    throw new Error('SAFE STOP: 2:00 AM Manila hard cutoff reached during ' + description + '. No further save retries or clear steps were started.');
+  }
+}
+async function withHardDeadline(promise, description) {
+  assertBeforeHardCutoff(description);
+  if (!HARD_CUTOFF_ENABLED) return promise;
+  const remaining = HARD_CUTOFF_MS - Date.now();
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          page.close().catch(() => {});
+          reject(new Error('SAFE STOP: 2:00 AM Manila hard cutoff reached during ' + description + '.'));
+        }, Math.max(1, remaining));
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function pageEvalBeforeCutoff(fn, arg, description) {
+  assertBeforeHardCutoff(description || 'dashboard action');
+  return withHardDeadline(page.evaluate(fn, arg), description || 'dashboard action');
+}
 // Use CSP-compatible polling instead of Playwright's page.waitForFunction.
 async function waitForPageCondition(predicate, timeout, description, arg) {
-  const deadline = Date.now() + timeout;
+  const requestedDeadline = Date.now() + timeout;
+  const deadline = HARD_CUTOFF_ENABLED ? Math.min(requestedDeadline, HARD_CUTOFF_MS) : requestedDeadline;
   while (Date.now() < deadline) {
-    if (await page.evaluate(predicate, arg)) return true;
-    await sleep(POLL_MS);
+    if (await pageEvalBeforeCutoff(predicate, arg, description)) return true;
+    await sleep(Math.min(POLL_MS, Math.max(1, deadline - Date.now())));
   }
+  assertBeforeHardCutoff(description);
   throw new Error('Timed out waiting for ' + description + '.');
 }
 
@@ -114,20 +148,21 @@ page.on('pageerror', error => console.log('[pageerror]', error.message));
 try {
   // Hold the dashboard's own reset timer until this job explicitly releases it.
   await page.addInitScript(() => { window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = true; });
-  await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await withHardDeadline(page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }), 'dashboard load');
 
   await waitForPageCondition(() =>
     typeof window.__badocSharedPullNow === 'function' &&
-    typeof window.__badocCaptureDailyHistory === 'function' &&
+    typeof window.__badocCaptureDailyEod === 'function' &&
     typeof window.__badocPreviewDailyCapture === 'function' &&
-    typeof window.__badocCaptureCfrSummary === 'function' &&
+    typeof window.__badocEodStatus === 'function' &&
     typeof window.__badocCheckEodReadiness === 'function' &&
     typeof window.__badocRunDailyReset === 'function' &&
     !!window.BadocCloud,
     60000, 'Badoc Hub automation functions'
   );
 
-  const markerDate = await page.evaluate(async () => {
+  assertBeforeHardCutoff('shared reset marker read');
+  const markerDate = await pageEvalBeforeCutoff(async () => {
     const cfg = window.BADOC_SHARED_CONFIG || {};
     if (!cfg.url || !cfg.key) throw new Error('Shared cloud configuration is incomplete.');
     const client = window.BadocCloud.createClient(cfg.url, cfg.key, {
@@ -145,7 +180,7 @@ try {
 
   const midnightClearPriority = (IS_SCHEDULED || IS_RECOVER) && startedAt.hour < 2;
   const existingEodForClear = midnightClearPriority
-    ? await page.evaluate(async date => {
+    ? await pageEvalBeforeCutoff(async date => {
         if (typeof window.__badocEodStatus !== 'function') return false;
         const status = await window.__badocEodStatus(date);
         return !!(status && status.exists === true && status.readinessVerified === true);
@@ -178,13 +213,13 @@ try {
 
   if (!skipLiveRefreshForVerifiedEod) {
     console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
-    await page.evaluate(async () => { await window.__badocSharedPullNow(); });
+    await pageEvalBeforeCutoff(async () => { await window.__badocSharedPullNow(); }, undefined, 'shared-cloud refresh');
     await waitForParcelData(90000);
     await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
     await waitForEodSourceChecks(60000);
 
     // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
-    const firstPreview = await page.evaluate(async date => {
+    const firstPreview = await pageEvalBeforeCutoff(async date => {
       const preview = await window.__badocPreviewDailyCapture(date);
       if (!preview || preview.date !== date) throw new Error('Daily History preview returned an invalid date.');
       return {
@@ -198,7 +233,7 @@ try {
         eodReadiness: preview.eodReadiness || null
       };
     }, operationalDate);
-    const firstStats = await page.evaluate(() => ({
+    const firstStats = await pageEvalBeforeCutoff(() => ({
       valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
       misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
       batches: Array.isArray(batches) ? batches.length : 0
@@ -208,7 +243,7 @@ try {
   }
 
   const verificationDate = (IS_SCHEDULED || IS_RECOVER) ? operationalDate : addDays(startedAt.date, -1);
-  const previousEod = await page.evaluate(async date => {
+  const previousEod = await pageEvalBeforeCutoff(async date => {
     const [history, cfr] = await Promise.all([
       window.__badocLoadDailyHistorySnapshot(date),
       window.__badocLoadCfrSummary(date)
@@ -230,7 +265,7 @@ try {
   // A stale marker means current uploads may span multiple operational days.
   // Preserve the uploads and require review instead of saving them under the wrong date.
   // final = written by a reset attempt; provisional = in-app autosave / manual Capture Now.
-  const eodState = await page.evaluate(async date => {
+  const eodState = await pageEvalBeforeCutoff(async date => {
     if (typeof window.__badocEodStatus === 'function') return await window.__badocEodStatus(date);
     const [history, cfr] = await Promise.all([
       window.__badocLoadDailyHistorySnapshot(date),
@@ -267,64 +302,29 @@ try {
 
   if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the 11 PM operational reset window.');
 
-  // The first successful scheduled run after 11:00 PM captures the latest
-  // data already synchronized to shared cloud and then performs the guarded
-  // operational clear immediately. No SPX import or scan is triggered.
-  if (!skipLiveRefreshForVerifiedEod) {
-    console.log('Performing the final 11 PM Manila cloud refresh and EOD capture.');
-    if (!windowOk(manilaNow())) throw new Error('SAFE STOP: outside the 11 PM EOD window.');
-
-    await page.evaluate(async () => { await window.__badocSharedPullNow(); });
-    await waitForParcelData(60000);
-    await waitForEodSourceChecks(60000);
-
-    await waitForPageCondition(() => !!window.__badocCfr1Details, 30000, 'refreshed CFR1 details');
-
-    // Rebuild the current EOD preview from live dashboard data before saving.
-    const finalPreview = await page.evaluate(async date => {
-      const preview = await window.__badocPreviewDailyCapture(date);
-      if (!preview || preview.date !== date) throw new Error('Final Daily History preview returned an invalid date.');
-      return {
-        date: preview.date,
-        totalVolume: Number(preview.totalVolume) || 0,
-        delivered: Number(preview.delivered) || 0,
-        onHold: Number(preview.onHold) || 0,
-        cfr1Total: Number(preview.cfr1Total) || 0,
-        cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-        cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
-        eodReadiness: preview.eodReadiness || null
-      };
-    }, operationalDate);
-    const finalStats = await page.evaluate(() => ({
-      valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
-      misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
-      cfr1: Number(window.__badocCfr1Details && window.__badocCfr1Details.totalCount || 0)
-    }));
-    console.log('Final pre-capture refresh passed: ' + JSON.stringify(finalStats));
-    console.log('Final Daily History preview passed: ' + JSON.stringify(finalPreview));
-    if (!windowOk(manilaNow())) throw new Error('SAFE STOP: final cloud refresh completed outside the 11 PM operational reset window.');
-  } else {
-    console.log('CLEAR PRIORITY: no new capture is required; the date-specific Daily History and CFR summary have already passed cloud read-back and readiness verification.');
+  // The shared-cloud refresh and readiness preview above are the single final
+  // pre-capture pass. Avoid a second refresh/preview: it only delays the clear
+  // and can consume the reserved 30-minute reset window.
+  if (skipLiveRefreshForVerifiedEod) {
+    console.log('CLEAR PRIORITY: the paired Daily History + CFR capture already passed cloud read-back. Reusing it and skipping another refresh.');
   }
 
   if (shouldCapture) {
-    console.log('Saving Daily History for ' + operationalDate + '.');
-    const snapshot = await page.evaluate(async ({ date, reason }) => {
-      const saved = await window.__badocCaptureDailyHistory(reason, date);
-      const verify = await window.__badocLoadDailyHistorySnapshot(date);
-      if (!verify || verify.date !== date || !verify.metrics) throw new Error('Daily History verification failed.');
-      return { date: saved.date, verified: true };
-    }, { date: operationalDate, reason: IS_RECOVER ? 'pre-reset-recovery' : 'github-cloud-automation' });
-    console.log('Daily History verified: ' + JSON.stringify(snapshot));
-
-    const cfr = await page.evaluate(async date => {
-      if (typeof window.__badocCaptureCfrSummary !== 'function') throw new Error('CFR summary function is unavailable.');
-      const saved = await window.__badocCaptureCfrSummary(date);
-      const verify = await window.__badocLoadCfrSummary(date);
-      if (!saved || saved.date !== date || !verify || verify.date !== date) throw new Error('CFR summary verification failed.');
-      return { date: saved.date, saved: true };
-    }, operationalDate);
-    console.log('CFR summary saved: ' + JSON.stringify(cfr));
+    assertBeforeHardCutoff('paired EOD save');
+    if (!clearStartWindowOpen(manilaNow())) {
+      throw new Error('SAFE STOP: EOD retries stop when the 1:30 AM Manila clear-start cutoff is reached. No late save attempt may delay the final clear.');
+    }
+    console.log('Saving paired Daily History + CFR EOD capture for ' + operationalDate + '.');
+    const saved = await pageEvalBeforeCutoff(async ({ date, reason }) => {
+      const result = await window.__badocCaptureDailyEod(reason, date);
+      const status = await window.__badocEodStatus(date);
+      if (!result || result.date !== date || !status || status.exists !== true ||
+          status.readinessVerified !== true || status.captureId !== result.captureId) {
+        throw new Error('Paired EOD cloud verification failed for ' + date + '.');
+      }
+      return { date: result.date, captureId: result.captureId, capturedAt: result.capturedAt, verified: true };
+    }, { date: operationalDate, reason: IS_RECOVER ? 'pre-reset-recovery' : 'github-cloud-automation' }, 'paired EOD save and read-back');
+    console.log('Paired EOD capture verified: ' + JSON.stringify(saved));
   } else {
     console.log('EOD kept: existing Daily History and CFR snapshots for ' + operationalDate + ' (' + JSON.stringify(eodState) + ') are not overwritten with live data that may be mixed or already partly cleared.');
   }
@@ -335,18 +335,19 @@ try {
   // Clear only after both cloud snapshots have been saved and read back.
   // At 11 PM the reset targets tomorrow's operational start date; a delayed
   // recovery after midnight uses that same target date.
+  assertBeforeHardCutoff('final operational clear start');
   const beforeReset = manilaNow();
   const resetTimeOk = clearStartWindowOpen(beforeReset);
   if (!resetTimeOk) {
     throw new Error('SAFE STOP: final operational clear must start before 1:30 AM Manila so the clear has 30 minutes to finish before the 2:00 AM hard stop. EOD files remain saved and operational sources remain preserved.');
   }
-  const resetDeadlineMs = Math.max(1000,Date.parse(resetDate+'T02:00:00+08:00')-Date.now());
-  await page.evaluate(forced => {
+  const resetDeadlineMs = Math.max(1,HARD_CUTOFF_MS-Date.now());
+  await pageEvalBeforeCutoff(forced => {
     window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
     const entry = forced ? window.__badocRunDailyResetForced : window.__badocRunDailyReset;
     if (typeof entry !== 'function') throw new Error('Guarded reset entry point is unavailable.');
     entry();
-  }, IS_RECOVER);
+  }, IS_RECOVER, 'start guarded daily reset');
 
   await waitForPageCondition(date => {
     try {
