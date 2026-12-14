@@ -309,53 +309,119 @@ try {
     console.log('CLEAR PRIORITY: the paired Daily History + CFR capture already passed cloud read-back. Reusing it and skipping another refresh.');
   }
 
+  // Load the actual EOD Data menu before using its Capture Now control.
+  const eodNav=page.locator('button[data-page="dailyHistory"]');
+  await withHardDeadline(eodNav.click(), "open EOD Data menu");
+  await waitForPageCondition(() => {
+    const pageNode=document.getElementById("dailyHistory");
+    const host=document.getElementById("dailyHistoryDashboard");
+    return !!(pageNode && pageNode.classList.contains("active") && host &&
+      !host.querySelector(".dh2-skel") && document.getElementById("pageTitle")?.textContent.trim()==="EOD Data");
+  }, 60000, "EOD Data menu to open and render");
+  console.log("EOD Data menu is open; waiting for the page refresh and data readiness.");
+  await withHardDeadline(page.locator("#dailyHistoryRefreshBtn").click(), "refresh EOD Data menu");
+  await waitForPageCondition(() => {
+    const button=document.getElementById("dailyHistoryRefreshBtn");
+    return !!button && !button.disabled;
+  }, 60000, "EOD Data menu refresh to finish");
+  const refreshState=await pageEvalBeforeCutoff(() => ({
+    label:document.getElementById("dailyHistoryRefreshBtn")?.textContent.trim()||"",
+    warning:String(window.__badocDailyHistoryListWarning||"")
+  }), undefined, "check EOD Data menu refresh result");
+  if(refreshState.warning || /Partial Refresh|Refresh Failed|Not Captured/.test(refreshState.label)) {
+    throw new Error("EOD Data menu did not finish loading cleanly: "+(refreshState.warning||refreshState.label));
+  }
+  await waitForPageCondition(async date => {
+    const readiness=await window.__badocCheckEodReadiness(date);
+    return !!(readiness && readiness.complete===true);
+  }, 60000, "EOD Data page sources to become ready", operationalDate);
+  console.log("EOD Data page finished loading and its required sources passed readiness checks.");
+
   if (shouldCapture) {
-    assertBeforeHardCutoff('paired EOD save');
+    assertBeforeHardCutoff("Capture Now menu save");
     if (!clearStartWindowOpen(manilaNow())) {
-      throw new Error('SAFE STOP: EOD retries stop when the 1:30 AM Manila clear-start cutoff is reached. No late save attempt may delay the final clear.');
+      throw new Error("SAFE STOP: EOD capture cannot start at or after 1:30 AM Manila because the clear needs its reserved completion window.");
     }
-    console.log('Saving paired Daily History + CFR EOD capture for ' + operationalDate + '.');
-    const saved = await pageEvalBeforeCutoff(async ({ date, reason }) => {
-      const result = await window.__badocCaptureDailyEod(reason, date);
-      const status = await window.__badocEodStatus(date);
-      if (!result || result.date !== date || !status || status.exists !== true ||
-          status.readinessVerified !== true || status.captureId !== result.captureId) {
-        throw new Error('Paired EOD cloud verification failed for ' + date + '.');
+    await pageEvalBeforeCutoff(date => {
+      window.__BADOC_GITHUB_AUTOMATION_CAPTURE=true;
+      window.__BADOC_GITHUB_AUTOMATION_EOD_DATE=date;
+    }, operationalDate, "arm final EOD menu capture");
+    console.log("Clicking EOD Data > Capture Now for "+operationalDate+".");
+    await withHardDeadline(page.locator("#dailyHistoryCaptureBtn").click(), "click EOD Data Capture Now");
+    await waitForPageCondition(() => document.body.innerText.includes("Review Capture Now"), 30000, "EOD Capture Now review dialog");
+    await withHardDeadline(page.getByRole("button",{name:"Confirm Capture",exact:true}).click(), "confirm EOD Capture Now");
+    await waitForPageCondition(() => document.body.innerText.includes("Capture Confirmed"), 120000, "EOD Capture Confirmed result");
+    await withHardDeadline(page.getByRole("button",{name:"Close",exact:true}).last().click(), "close EOD capture confirmation");
+    const saved=await pageEvalBeforeCutoff(async date => {
+      const status=await window.__badocEodStatus(date);
+      if(!status || status.exists!==true || status.readinessVerified!==true || status.final!==true || !status.captureId) {
+        throw new Error("Capture Now did not produce a final, verified Daily History + CFR pair for "+date+".");
       }
-      return { date: result.date, captureId: result.captureId, capturedAt: result.capturedAt, verified: true };
-    }, { date: operationalDate, reason: IS_RECOVER ? 'pre-reset-recovery' : 'github-cloud-automation' }, 'paired EOD save and read-back');
-    console.log('Paired EOD capture verified: ' + JSON.stringify(saved));
+      return {date:date,captureId:status.captureId,final:status.final,verified:status.readinessVerified};
+    }, operationalDate, "verify final EOD menu capture");
+    console.log("EOD Data > Capture Now saved and verified: "+JSON.stringify(saved));
   } else {
-    console.log('EOD kept: existing Daily History and CFR snapshots for ' + operationalDate + ' (' + JSON.stringify(eodState) + ') are not overwritten with live data that may be mixed or already partly cleared.');
+    const kept=await pageEvalBeforeCutoff(async date => {
+      const status=await window.__badocEodStatus(date);
+      if(!status || status.exists!==true || status.readinessVerified!==true || !status.captureId) {
+        throw new Error("Existing EOD pair is no longer verified for "+date+". Clear was blocked.");
+      }
+      return {date:date,captureId:status.captureId,final:!!status.final,verified:true};
+    }, operationalDate, "reverify existing EOD pair");
+    console.log("Using existing verified EOD pair without recapturing: "+JSON.stringify(kept));
   }
 
-  // CFR1 is included in the verified cloud Daily History and CFR summary.
-  // The current workflow does not require a separate Google Sheets export.
-
-  // Clear only after both cloud snapshots have been saved and read back.
-  // At 11 PM the reset targets tomorrow's operational start date; a delayed
-  // recovery after midnight uses that same target date.
-  assertBeforeHardCutoff('final operational clear start');
-  const beforeReset = manilaNow();
-  const resetTimeOk = clearStartWindowOpen(beforeReset);
-  if (!resetTimeOk) {
-    throw new Error('SAFE STOP: final operational clear must start before 1:30 AM Manila so the clear has 30 minutes to finish before the 2:00 AM hard stop. EOD files remain saved and operational sources remain preserved.');
+  // Only after the EOD pair is verified, navigate to Settings and use its real Clear All Data button.
+  assertBeforeHardCutoff("Settings Clear All Data start");
+  if (!clearStartWindowOpen(manilaNow())) {
+    throw new Error("SAFE STOP: Settings > Clear All Data must start before 1:30 AM Manila. EOD remains saved and operational data remains intact.");
   }
-  const resetDeadlineMs = Math.max(1,HARD_CUTOFF_MS-Date.now());
-  await pageEvalBeforeCutoff(forced => {
-    window.__BADOC_GITHUB_AUTOMATION_HOLD_RESET = false;
-    const entry = forced ? window.__badocRunDailyResetForced : window.__badocRunDailyReset;
-    if (typeof entry !== 'function') throw new Error('Guarded reset entry point is unavailable.');
-    entry();
-  }, IS_RECOVER, 'start guarded daily reset');
-
-  await waitForPageCondition(date => {
-    try {
-      const status = JSON.parse(localStorage.getItem('badoc_reset_status') || 'null');
-      return status && status.date === date && (status.state === 'done' || status.state === 'already-done');
-    } catch (_) { return false; }
-  }, resetDeadlineMs, 'daily reset completion before 2:00 AM Manila', resetDate);
-  console.log('Daily History, CFR summary, and guarded operational reset completed for ' + resetDate + '.');
+  await withHardDeadline(page.locator('button[data-page="settings"]').click(), "open Settings menu");
+  await waitForPageCondition(() => {
+    const pageNode=document.getElementById("settings");
+    const button=document.getElementById("clearData");
+    return !!(pageNode && pageNode.classList.contains("active") && button && !button.disabled);
+  }, 30000, "Settings Clear All Data control");
+  await pageEvalBeforeCutoff(() => { window.__BADOC_GITHUB_AUTOMATION_SETTINGS_CLEAR=true; }, undefined, "arm Settings daily clear");
+  console.log("Clicking Settings > Maintenance & Reset > Clear All Data.");
+  await withHardDeadline(page.locator("#clearData").click(), "click Settings Clear All Data");
+  await waitForPageCondition(() => {
+    const root=document.getElementById("badocOperationModal");
+    return !!(root && !root.hidden && root.classList.contains("is-confirm") &&
+      document.getElementById("badocOpTitle")?.textContent.trim()==="Confirm Clear All Data" &&
+      document.getElementById("badocOpClose")?.textContent.trim()==="Clear All Data");
+  }, 30000, "Settings Clear All Data confirmation");
+  await withHardDeadline(page.locator("#badocOpClose").click(), "confirm Settings Clear All Data");
+  const resetDeadlineMs=Math.max(1,HARD_CUTOFF_MS-Date.now());
+  await waitForPageCondition(() => {
+    const root=document.getElementById("badocOperationModal");
+    const title=document.getElementById("badocOpTitle")?.textContent.trim()||"";
+    return !!(root && !root.hidden && ((root.classList.contains("is-success") && title==="Clear All Data Successful") ||
+      (root.classList.contains("is-error") && title==="Clear All Data Incomplete")));
+  }, resetDeadlineMs, "Settings Clear All Data result before 2:00 AM Manila");
+  const clearResult=await pageEvalBeforeCutoff(() => ({
+    title:document.getElementById("badocOpTitle")?.textContent.trim()||"",
+    message:document.getElementById("badocOpMessage")?.textContent||"",
+    status:JSON.parse(localStorage.getItem("badoc_reset_status")||"null")
+  }), undefined, "read Settings Clear All Data result");
+  if(clearResult.title!=="Clear All Data Successful") {
+    throw new Error("Settings Clear All Data did not complete: "+clearResult.title+" — "+clearResult.message);
+  }
+  const finalCheck=await pageEvalBeforeCutoff(async resetDay => {
+    const cfg=window.BADOC_SHARED_CONFIG||{};
+    if(!cfg.url||!cfg.key)throw new Error("Shared cloud configuration is incomplete after clear.");
+    const client=window.BadocCloud.createClient(cfg.url,cfg.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+    const response=await client.storage.from("exported-files").download("current/.badoc-daily-reset.json");
+    if(response.error)throw new Error("Could not read the shared daily reset marker: "+(response.error.message||"cloud read failed"));
+    const marker=JSON.parse(await response.data.text());
+    const local=JSON.parse(localStorage.getItem("badoc_reset_status")||"null");
+    if(String(marker?.date||"")!==resetDay || !local || local.date!==resetDay || local.state!=="done") {
+      throw new Error("Settings clear did not commit and verify the daily reset marker for "+resetDay+".");
+    }
+    return {resetDay:resetDay,sharedMarkerVerified:true,localStatus:local.state,method:local.method||"settings-clear-all-data"};
+  }, resetDate, "verify Settings clear completion marker");
+  console.log("Settings > Clear All Data completed and the reset marker was verified: "+JSON.stringify(finalCheck));
+  console.log("Daily History, CFR summary, Pickup Point names, operational data, and CFR1 reset completed for "+resetDate+".");
 } catch (error) {
   console.error('GitHub-only automation stopped safely: ' + (error && (error.stack || error)));
   process.exitCode = 1;
