@@ -518,8 +518,8 @@ test('daily reset CFR1 recovery aborts idle no-op transactions to reduce shared-
   assert.notEqual(start,-1,'CFR1 recovery function exists');
   assert.notEqual(end,-1,'CFR1 cloud API boundary exists');
   const recovery=cloudAdapter.slice(start,end);
-  assert.match(recovery,/if\(!cur\|\|cur\.resetPending!==true\)return;/);
-  assert.match(recovery,/if\(cur\.lease&&Number\(cur\.lease\.until\|\|0\)>now\)return;/);
+  assert.match(recovery,/if \(!cur \|\| cur\.resetPending !== true\) return;/);
+  assert.match(recovery,/if \(cur\.lease && Number\(cur\.lease\.until \|\| 0\) > now\) return;/);
   assert.doesNotMatch(recovery,/return cur;/);
 });
 
