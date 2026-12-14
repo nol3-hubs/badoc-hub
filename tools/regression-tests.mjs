@@ -86,7 +86,7 @@ test('CFR1 Rule B uses original per-row upload provenance after cloud synchroniz
   assert.match(cloud,/_badoc_sourceUploadedAt/);
 });
 
-test('Daily History and CFR summary saves retry, verify read-back, and share one capture ID',()=>{
+test('EOD save: Daily History and CFR summary retry, verify read-back, and share one capture ID',()=>{
   const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
   assert.match(history,/async function retryEodWrite/);
   assert.match(history,/for\(let attempt=0;attempt<=delays\.length;attempt\+\+\)/);
