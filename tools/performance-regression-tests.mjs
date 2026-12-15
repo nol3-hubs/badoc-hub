@@ -11,7 +11,7 @@ const read=path=>readFileSync(resolve(root,path),'utf8');
 test('Parcel batch local persistence stores source rows only and rebuilds runtime classifications',()=>{
   const core=read('js/120-app-core.js');
   const helperStart=core.indexOf('function parcelBatchForStorage(batch){');
-  const helperEnd=core.indexOf('\\nasync function loadBatches(){',helperStart);
+  const helperEnd=core.indexOf('\nasync function loadBatches(){',helperStart);
   assert.notEqual(helperStart,-1,'parcel storage helper exists');
   assert.notEqual(helperEnd,-1,'parcel storage helper boundary exists');
 
@@ -45,7 +45,7 @@ test('Parcel batch local persistence stores source rows only and rebuilds runtim
 
   const loadStart=core.indexOf('async function loadBatches(){');
   const saveStart=core.indexOf('async function saveBatches(){',loadStart);
-  const saveEnd=core.indexOf('\\nwindow.__badocExportLocalParcelBackup',saveStart);
+  const saveEnd=core.indexOf('\nwindow.__badocExportLocalParcelBackup',saveStart);
   assert.ok(loadStart!==-1&&saveStart>loadStart&&saveEnd>saveStart,'load and save routines exist');
   const loadCode=core.slice(loadStart,saveStart);
   const saveCode=core.slice(saveStart,saveEnd);
