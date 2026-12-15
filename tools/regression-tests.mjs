@@ -103,6 +103,56 @@ test('storage health and local recovery export are exposed',()=>{
   const health=readFileSync(resolve(root,'js/500-health-ui.js'),'utf8');
   assert.match(health,/shExportParcelBackup/);
 });
+test('parcel batch storage drops derived copies and restores the same in-memory shape',()=>{
+  const start=core.indexOf('function serializeParcelBatchForStorage(batch){');
+  const end=core.indexOf('\\nasync function loadBatches(){',start);
+  assert.notEqual(start,-1,'parcel storage serializer exists');
+  assert.notEqual(end,-1,'parcel storage hydration boundary exists');
+  const context={
+    classify(rows){
+      return {
+        valid:rows.filter(row=>row.scope==='valid').map(row=>({...row,_area:'Badoc'})),
+        mis:rows.filter(row=>row.scope==='mis').map(row=>({...row,_area:'Misrouted'}))
+      };
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(core.slice(start,end),context);
+  const sourceRows=Array.from({length:100},(_,index)=>({
+    'SLS Tracking Number':'SPEPH'+String(index).padStart(12,'0'),
+    'Order ID':'OID-'+index,
+    'Town Name':index%2?'BADOC':'OTHER',
+    'Current Station':'BADOC HUB',
+    'Destination Station':'BADOC HUB',
+    'Status':'In Transit',
+    '_badoc_sourceUploadedAt':1760000000000+index,
+    '_badoc_sourceBatchId':'batch-source-1',
+    'scope':index%2?'valid':'mis',
+    'Custom SPX Column':'preserve this original field'
+  }));
+  const input={name:'export.csv',time:1760000000000,rows:sourceRows,valid:sourceRows,mis:sourceRows};
+  const stored=context.serializeParcelBatchForStorage(input);
+  assert.deepEqual(Object.keys(stored).sort(),['name','rows','time']);
+  assert.deepEqual(JSON.parse(JSON.stringify(stored.rows)),sourceRows);
+  const legacySize=Buffer.byteLength(JSON.stringify({...stored,valid:sourceRows,mis:sourceRows}));
+  const compactSize=Buffer.byteLength(JSON.stringify(stored));
+  assert.ok(compactSize<legacySize,'stored batch omits repeated derived parcel arrays');
+  const legacyRecord={...stored,valid:[{stale:true}],mis:[{stale:true}]};
+  const restored=context.hydrateParcelBatchFromStorage(legacyRecord);
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.rows)),sourceRows);
+  assert.equal(restored.valid.length,50);
+  assert.equal(restored.mis.length,50);
+  assert.equal(restored.valid[0]._area,'Badoc');
+  assert.equal(restored.mis[0]._area,'Misrouted');
+  assert.equal(Object.hasOwn(restored.rows[0],'_area'),false,'classification must not mutate the original parcel rows');
+});
+
+test('existing parcel batches are compacted on load and remain backward compatible',()=>{
+  assert.match(core,/const needsCompaction=stored\.some\(b=>b&&\([\s\S]*hasOwnProperty\.call\(b,"valid"\)[\s\S]*hasOwnProperty\.call\(b,"mis"\)/);
+  assert.match(core,/\.map\(hydrateParcelBatchFromStorage\)/);
+  assert.match(core,/if\(needsCompaction\)\{[\s\S]*await saveBatches\(\)/);
+  assert.match(core,/const copy=serializeParcelBatchForStorage\(b\)/);
+});
 test('Chrome and Firefox extension manifests exist and reference their background entrypoints',()=>{
   const chrome=JSON.parse(readFileSync(resolve(root,'extension/manifest.json'),'utf8'));
   const firefox=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
