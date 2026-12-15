@@ -864,6 +864,20 @@ test('Pickup Copy for Sheet restores cancelled order IDs while unmatched task ro
   assert.match(copier,/useDefaultPackaging \? \"Pouch - M\" : \"\"/);
 });
 
+test('Pickup task cancellation labels Disabled, Cancelled, and Canceled retain cancelled order associations',()=>{
+  const helper=extract('function fmIsDisabledPickupTask(task){','function fmHasPickupTaskNumber(value){');
+  const sandbox={
+    fmNorm:value=>String(value??"").normalize("NFKC").trim().toLowerCase().replace(/[^a-z0-9]/g,""),
+    fmTaskStatusRaw:task=>String(task?.Status??"")
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(helper+"\\nthis.check=fmIsDisabledPickupTask;",sandbox);
+  assert.equal(sandbox.check({Status:"Disabled"}),true);
+  assert.equal(sandbox.check({Status:"Cancelled"}),true);
+  assert.equal(sandbox.check({Status:"Canceled"}),true);
+  assert.equal(sandbox.check({Status:"Assigned"}),false);
+});
+
 test('Pickup combined list excludes cancelled and disabled orders even when a task is disabled',()=>{
   const start=core.indexOf('const eligibleOrderGroups=orderGroups.filter(group=>{');
   const end=core.indexOf('const excludedCancelledWithoutDisabled',start);
