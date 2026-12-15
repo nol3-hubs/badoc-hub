@@ -201,7 +201,7 @@ test('a parcel import stores only new records when most of an export already exi
 });
 
 
-test('CFR1 keeps first-upload eligibility time while ordering newer delta status snapshots',()=>{
+test('CFR1 parcel import status ordering preserves first-upload eligibility time',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const start=runtime.indexOf('function cfr1SourceIsNewer(candidate,previous){');
   const end=runtime.indexOf('\\n  const cfr1BatchRows=',start);
