@@ -3123,6 +3123,20 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     if(list.length===1)return {tasks:list,matchIssue:""};
     return {tasks:[],matchIssue:list.length>1?"ambiguous":""};
   }
+  // One SPX Pickup Task must never be attached to two different Pickup Orders.
+  function fmClearDuplicatePickupTaskMatches(groups){
+    const counts=new Map();
+    (Array.isArray(groups)?groups:[]).forEach(group=>{
+      (Array.isArray(group?.tasks)?group.tasks:[]).forEach(task=>{
+        counts.set(task,(counts.get(task)||0)+1);
+      });
+    });
+    return (Array.isArray(groups)?groups:[]).map(group=>{
+      const tasks=Array.isArray(group?.tasks)?group.tasks:[];
+      if(!tasks.some(task=>(counts.get(task)||0)>1))return group;
+      return {...group,tasks:[],taskDisabled:false,matchIssue:"ambiguous"};
+    });
+  }
   const FM_PICKUP_BASELINE_KEYS={
     orders:"badoc_first_mile_orders_baseline_v1",
     tasks:"badoc_first_mile_tasks_baseline_v1"
@@ -3249,7 +3263,11 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       return fmTaskStatusLabel(raw)||"Unknown";
     }
     if(group?.pickupOrderOnly){
-      // The safely matched Pickup Task is the source of the displayed status.
+      // For sheet-only cancelled groups, the Pickup Order cancellation is
+      // authoritative even when the linked task still says Accepted/Assigned.
+      const order=group?.eligibleOrders?.[0]||group?.orders?.[0]||null;
+      if(order&&fmIsCancelledPickupOrder(order))return fmPickupOrderOnlyStatus(order)||"Cancelled";
+      // Otherwise the safely matched Pickup Task supplies the displayed status.
       // Pickup No Order is normalized to OnHold and Disabled to Cancelled.
       const matchedTask=fmLatestTask(group);
       const taskStatus=matchedTask?fmTaskStatusRaw(matchedTask):"";
@@ -3492,7 +3510,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       }
     });
 
-    const orderGroups=orderRows.map(order=>{
+    let orderGroups=orderRows.map(order=>{
       const pickupPointId=fmPickupPointId(order)||"";
       const pointKey=fmNorm(pickupPointId);
       const orderTaskNumber=fmPickupTaskNumber(order);
@@ -3527,7 +3545,6 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
 
       // Task-number matching remains authoritative. The timestamp fallback is
       // accepted only when it yields one unique task.
-      const pointIdFallback=!fmHasPickupTaskNumber(orderTaskNumber);
       let matchedTasks=[];
       if(candidates.length===1){
         matchedTasks=candidates;
@@ -3546,6 +3563,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         pickupOrderOnly:true
       };
     });
+    // A single task cannot identify multiple orders. Clear any reused association
+    // rather than creating duplicate or incorrect pickup_order_id values.
+    orderGroups=fmClearDuplicatePickupTaskMatches(orderGroups);
 
     // Keep same-day cancelled order/task associations for the sheet copier only.
     // Any uniquely matched task can identify its cancelled order, even when SPX
