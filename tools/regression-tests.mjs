@@ -1066,7 +1066,7 @@ test('CFR1 full post-reset rebuild is one-time, generation-bound, and requires a
   assert.match(runtime,/cfr1FullSyncRebuildReady=Number\(window\.__badocSyncAllSnapshotReadyAt\|\|0\)>0/);
   assert.match(runtime,/Number\(cfr1Ledger\._fullSyncRebuildGeneration\?\?-1\)!==cfr1ResetGeneration/);
   assert.match(runtime,/cfr1Ledger\._fullSyncRebuildGeneration=cfr1ResetGeneration/);
-  assert.match(runtime,/cfr1FullSyncRebuiltCount:cfr1FullSyncRebuiltKeys\.size/);
+  assert.match(runtime,/fullSyncRebuiltCount:cfr1FullSyncRebuiltKeys\.size/);
   assert.match(syncAll,/const allSyncStepsSucceeded=states\.every\(state=>state\?\.state==="ok"\)/);
   assert.match(syncAll,/if\(allSyncStepsSucceeded\)\{/);
 });
