@@ -906,13 +906,30 @@ test('Pickup missing-task-number fallback matches a unique Pickup Point ID plus 
 
   const sharedTask=task;
   const duplicate=sandbox.clear([
-    {tasks:[sharedTask],taskDisabled:false,matchIssue:""},
-    {tasks:[sharedTask],taskDisabled:false,matchIssue:""}
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"point-time"},
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"point-time"}
   ]);
   assert.equal(duplicate[0].tasks.length,0);
   assert.equal(duplicate[1].tasks.length,0);
   assert.equal(duplicate[0].matchIssue,"ambiguous");
   assert.equal(duplicate[1].matchIssue,"ambiguous");
+
+  // Exact task-number links may validly represent multiple orders in one task.
+  const exact=sandbox.clear([
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"task-number"},
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"task-number"}
+  ]);
+  assert.equal(exact[0].tasks.length,1);
+  assert.equal(exact[1].tasks.length,1);
+
+  // A fallback must not steal a task already linked by its explicit task number.
+  const mixed=sandbox.clear([
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"task-number"},
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:"",matchMethod:"point-time"}
+  ]);
+  assert.equal(mixed[0].tasks.length,1);
+  assert.equal(mixed[1].tasks.length,0);
+  assert.equal(mixed[1].matchIssue,"ambiguous");
 });
 
 test('Cancelled orders with uniquely matched Accepted tasks are kept for Copy for Sheet',()=>{
