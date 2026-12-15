@@ -105,7 +105,7 @@ test('storage health and local recovery export are exposed',()=>{
 });
 test('parcel batch storage drops derived copies and restores the same in-memory shape',()=>{
   const start=core.indexOf('function serializeParcelBatchForStorage(batch){');
-  const end=core.indexOf('\\nasync function loadBatches(){',start);
+  const end=core.indexOf('\nasync function loadBatches(){',start);
   assert.notEqual(start,-1,'parcel storage serializer exists');
   assert.notEqual(end,-1,'parcel storage hydration boundary exists');
   const context={
