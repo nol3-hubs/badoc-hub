@@ -90,8 +90,10 @@ window.updateOperationProgress=function(){
   // must never be reused as today's live volume.
   const volumeCycleKey=dateKey(nowManila);
   const savedVolumeSnapshot=window.__badocVolumeSnapshot||null;
-  const activeVolumeSnapshot=savedVolumeSnapshot?.cycleKey===volumeCycleKey &&
+  const candidateVolumeSnapshot=savedVolumeSnapshot?.cycleKey===volumeCycleKey &&
     Array.isArray(savedVolumeSnapshot.rows) ? savedVolumeSnapshot : null;
+  let lastFullSyncMarker=null;
+  try{lastFullSyncMarker=JSON.parse(localStorage.getItem("badoc_sync_all_last_v1")||"null")}catch(e){lastFullSyncMarker=null;}
 
   // Interpret pickup/received timestamps in Philippine time. Offset-less SPX
   // CSV timestamps are treated as Asia/Manila wall-clock values.
@@ -168,6 +170,16 @@ window.updateOperationProgress=function(){
   liveTodayVolumeRows.forEach(addBaselineRow);
   if(tvLinehaulEnabled)(Array.isArray(incomingForToday.rows)?incomingForToday.rows:[]).forEach(addBaselineRow);
   const liveBaselineRows=[...baselineByTn.values()];
+  // A legacy 3 PM snapshot may have been captured by an intermediate import
+  // while Sync All was still running (for example, after the two Received rows
+  // arrived but before Assigned Today finished). If the completed run spans the
+  // snapshot timestamp and the final population is dramatically larger, repair
+  // that one incomplete snapshot instead of freezing its partial row set.
+  const replaceVolumeSnapshotCapturedAt=candidateVolumeSnapshot&&
+    typeof badocVolumeSnapshotNeedsRepair==="function"&&
+    badocVolumeSnapshotNeedsRepair(candidateVolumeSnapshot,lastFullSyncMarker,liveBaselineRows.length)
+      ?Number(candidateVolumeSnapshot.capturedAt||candidateVolumeSnapshot.savedAt||0):0;
+  const activeVolumeSnapshot=replaceVolumeSnapshotCapturedAt?null:candidateVolumeSnapshot;
 
   // After cutoff, refresh only statuses for SPX TNs in the saved baseline.
   let todayRows=liveTodayRows;
@@ -227,6 +239,7 @@ window.updateOperationProgress=function(){
 
   // Automatically create one immutable shared snapshot when the 3 PM cutoff is reached.
   if(snapshotDue&&!activeVolumeSnapshot&&window.__badocVolumeSnapshotCloudReady===true&&
+     window.__badocOnholdExportsLoaded===true&&window.__badocSyncAllInProgress!==true&&
      !window.__badocVolumeSnapshotSaving&&liveBaselineRows.length&&
      typeof window.__badocCloudSaveDailyVolumeSnapshot==="function"){
     const snapshot={
@@ -235,6 +248,8 @@ window.updateOperationProgress=function(){
       cutoff:"15:00",
       timezone:"Asia/Manila",
       capturedAt:Date.now(),
+      syncAllSnapshotReadyAt:Number(window.__badocSyncAllSnapshotReadyAt||0),
+      ...(replaceVolumeSnapshotCapturedAt?{replaceCapturedAt:replaceVolumeSnapshotCapturedAt}:{}),
       linehaulIncluded:tvLinehaulEnabled,
       count:liveBaselineRows.length,
       rows:liveBaselineRows
