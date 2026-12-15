@@ -25,6 +25,31 @@ vm.runInContext(extract('function parseCSV(text){','\nwindow.__badocParseCSV=par
 vm.runInContext(extract('function badocPickupTimeValue(row){','\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;'),sandbox);
 vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBatches(){'),sandbox);
 
+
+function makeParcelImportHarness(){
+  const state={
+    batches:[],current:null,role:"Admin",window:{},saveCount:0,
+    norm:sandbox.norm,spxTN:sandbox.spxTN,parseCSV:sandbox.parseCSV,
+    mergeParcelRowsPreservingPickup:sandbox.mergeParcelRowsPreservingPickup,
+    mergeRowsUnique:sandbox.mergeRowsUnique,
+    classify(rows){return {valid:rows.map(row=>({...row,_area:"Badoc"})),mis:[]};},
+    saveTownSettings(){},
+    async saveBatches(){state.saveCount++;return true;},
+    render(){},
+    showPage(){}
+  };
+  state.mergeAllBatches=function(){
+    const ordered=[...state.batches].sort((a,b)=>(a.time||0)-(b.time||0));
+    const rows=state.mergeRowsUnique(ordered.flatMap(batch=>Array.isArray(batch.rows)?batch.rows:[]));
+    const classified=state.classify(rows);
+    return {name:"Combined uploads",time:Date.now(),rows,valid:classified.valid,mis:classified.mis,combined:true};
+  };
+  vm.createContext(state);
+  vm.runInContext(extract('function parcelRowsEqual(a,b){','\\nasync function importParcelCsvText'),state);
+  vm.runInContext(extract('async function importParcelCsvText','\\nconst EXCEPTION_TN_KEY'),state);
+  return state;
+}
+
 test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
@@ -98,6 +123,82 @@ test('EOD save: Daily History and CFR summary retry, verify read-back, and share
   assert.match(history,/await saveSnapshot\(snapshot,finalReason\)/);
   assert.match(history,/await saveCfrSummary\(summary\)/);
 });
+
+test('repeated identical parcel imports do not append duplicate local batches',async()=>{
+  const app=makeParcelImportHarness();
+  const csv=[
+    'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
+    'SPEPH100,OID-100,BADOC,BADOC HUB,BADOC HUB,Received,2026-12-15 08:00',
+    'SPEPH200,OID-200,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 08:05'
+  ].join('\\n');
+  const first=await app.importParcelCsvText(csv,'received.csv','spx-inbound');
+  assert.equal(first.persisted,true);
+  assert.equal(first.added,2);
+  assert.equal(app.batches.length,1);
+  assert.equal(app.saveCount,1);
+  const savedRows=JSON.stringify(app.batches[0].rows);
+  const second=await app.importParcelCsvText(csv,'received.csv','spx-inbound');
+  assert.equal(second.persisted,true);
+  assert.equal(second.added,0);
+  assert.equal(second.updated,0);
+  assert.equal(app.batches.length,1,'an identical repeat must not create another batch');
+  assert.equal(app.saveCount,1,'an identical repeat must not rewrite IndexedDB');
+  assert.equal(JSON.stringify(app.batches[0].rows),savedRows);
+  assert.equal(app.current.rows.length,2);
+});
+
+test('parcel imports append only changed rows and preserve pickup and first-seen provenance',async()=>{
+  const app=makeParcelImportHarness();
+  const original=[
+    'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
+    'SPEPH300,OID-300,BADOC,BADOC HUB,BADOC HUB,Received,2026-12-15 07:45',
+    'SPEPH400,OID-400,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 07:50'
+  ].join('\\n');
+  await app.importParcelCsvText(original,'received.csv','spx-inbound');
+  const before=JSON.parse(JSON.stringify(app.batches[0].rows));
+  const update=[
+    'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
+    'SPEPH300,OID-300,BADOC,BADOC HUB,BADOC HUB,Delivered,',
+    'SPEPH400,OID-400,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 07:50'
+  ].join('\\n');
+  const result=await app.importParcelCsvText(update,'delivery.csv','spx-delivery');
+  assert.equal(result.updated,1);
+  assert.equal(result.added,0);
+  assert.equal(app.batches.length,2);
+  assert.equal(app.batches[0].rows.length,1,'only the changed parcel is stored in the new delta batch');
+  assert.equal(app.batches[0].rows[0].Status,'Delivered');
+  assert.equal(app.batches[0].rows[0]['Pick Up Time'],'2026-12-15 07:45','empty incoming pickup data must not erase the saved pickup time');
+  assert.equal(app.batches[0].rows[0]._badoc_sourceUploadedAt,before[0]._badoc_sourceUploadedAt);
+  assert.equal(app.batches[0].rows[0]._badoc_sourceBatchId,before[0]._badoc_sourceBatchId);
+  assert.equal(app.current.rows.length,2,'the merged dashboard dataset keeps both parcels');
+  assert.equal(app.current.rows.find(row=>row['SLS Tracking Number']==='SPEPH300').Status,'Delivered');
+  await app.importParcelCsvText(update,'delivery.csv','spx-delivery');
+  assert.equal(app.batches.length,2,'repeating the same status export must not append a further delta');
+  assert.equal(app.batches[0].rows.length,1);
+  assert.equal(app.current.rows.length,2);
+});
+
+test('a parcel import stores only new records when most of an export already exists',async()=>{
+  const app=makeParcelImportHarness();
+  const first=[
+    'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status',
+    'SPEPH500,OID-500,BADOC,BADOC HUB,BADOC HUB,Received',
+    'SPEPH600,OID-600,BADOC,BADOC HUB,BADOC HUB,Received'
+  ].join('\\n');
+  await app.importParcelCsvText(first,'received.csv','spx-inbound');
+  const second=[
+    'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status',
+    'SPEPH500,OID-500,BADOC,BADOC HUB,BADOC HUB,Received',
+    'SPEPH600,OID-600,BADOC,BADOC HUB,BADOC HUB,Received',
+    'SPEPH700,OID-700,BADOC,BADOC HUB,BADOC HUB,Received'
+  ].join('\\n');
+  const result=await app.importParcelCsvText(second,'received.csv','spx-inbound');
+  assert.equal(result.added,1);
+  assert.equal(app.batches.length,2);
+  assert.equal(app.batches[0].rows.length,1);
+  assert.equal(app.current.rows.length,3);
+});
+
 test('storage health and local recovery export are exposed',()=>{
   assert.match(core,/__badocGetStorageHealth/);assert.match(core,/__badocExportLocalParcelBackup/);
   const health=readFileSync(resolve(root,'js/500-health-ui.js'),'utf8');
