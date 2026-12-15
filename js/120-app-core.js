@@ -3123,18 +3123,23 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     if(list.length===1)return {tasks:list,matchIssue:""};
     return {tasks:[],matchIssue:list.length>1?"ambiguous":""};
   }
-  // One SPX Pickup Task must never be attached to two different Pickup Orders.
+  // Only point+timestamp fallback matches require one-to-one resolution.
+  // Explicit Pickup Task Number matches may legitimately associate one task with
+  // multiple order rows (for example, a task whose Pickup Quantity is 2).
   function fmClearDuplicatePickupTaskMatches(groups){
-    const counts=new Map();
+    const fallbackCounts=new Map(),explicitTasks=new Set();
     (Array.isArray(groups)?groups:[]).forEach(group=>{
       (Array.isArray(group?.tasks)?group.tasks:[]).forEach(task=>{
-        counts.set(task,(counts.get(task)||0)+1);
+        if(group?.matchMethod==="task-number")explicitTasks.add(task);
+        else if(group?.matchMethod==="point-time")fallbackCounts.set(task,(fallbackCounts.get(task)||0)+1);
       });
     });
     return (Array.isArray(groups)?groups:[]).map(group=>{
+      if(group?.matchMethod!=="point-time")return group;
       const tasks=Array.isArray(group?.tasks)?group.tasks:[];
-      if(!tasks.some(task=>(counts.get(task)||0)>1))return group;
-      return {...group,tasks:[],taskDisabled:false,matchIssue:"ambiguous"};
+      const conflict=tasks.some(task=>explicitTasks.has(task)||(fallbackCounts.get(task)||0)>1);
+      if(!conflict)return group;
+      return {...group,tasks:[],taskDisabled:false,matchIssue:"ambiguous",matchMethod:""};
     });
   }
   const FM_PICKUP_BASELINE_KEYS={
@@ -3545,12 +3550,11 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
 
       // Task-number matching remains authoritative. The timestamp fallback is
       // accepted only when it yields one unique task.
-      let matchedTasks=[];
-      if(candidates.length===1){
-        matchedTasks=candidates;
-      }else if(candidates.length>1){
-        matchIssue="ambiguous";
-      }
+      const matchedTasks=candidates.length===1?candidates:[];
+      if(candidates.length>1)matchIssue="ambiguous";
+      const matchMethod=matchedTasks.length
+        ?(fmHasPickupTaskNumber(orderTaskNumber)?"task-number":"point-time")
+        :"";
       const matchedTask=matchedTasks[0]||null;
       const taskDisabled=!!matchedTask&&fmIsDisabledPickupTask(matchedTask);
       return {
@@ -3560,6 +3564,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         tasks:matchedTasks,
         taskDisabled:taskDisabled,
         matchIssue:matchIssue,
+        matchMethod:matchMethod,
         pickupOrderOnly:true
       };
     });
