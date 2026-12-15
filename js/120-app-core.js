@@ -3044,7 +3044,12 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     return fmValue(task,["Status","Task Status","Pickup Task Status","status_name","status"]);
   }
   function fmIsDisabledPickupTask(task){
-    return fmNorm(fmTaskStatusRaw(task))==="disabled";
+    const status=fmNorm(fmTaskStatusRaw(task));
+    // SPX can export the same cancelled task as Disabled, Cancelled, or Canceled.
+    // Treat all three as a disabled task so its linked cancelled order is retained
+    // for Copy for Sheet instead of becoming a false "No matching order" row.
+    return ["disabled","cancelled","canceled"].includes(status)||
+      status.startsWith("cancelled")||status.startsWith("canceled");
   }
   function fmHasPickupTaskNumber(value){
     const key=fmNorm(value);
