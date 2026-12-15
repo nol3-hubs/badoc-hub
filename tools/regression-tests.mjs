@@ -127,7 +127,7 @@ test('EOD save: Daily History and CFR summary retry, verify read-back, and share
 
 test('parcel import preserves baseline BOM, JSON/HTML rejection, and empty-export handling',async()=>{
   const app=makeParcelImportHarness();
-  const bomCsv='\\uFEFFSLS Tracking Number,Town Name,Current Station,Destination Station,Status\\nSPEPH800,BADOC,BADOC HUB,BADOC HUB,Received';
+  const bomCsv='\uFEFFSLS Tracking Number,Town Name,Current Station,Destination Station,Status\nSPEPH800,BADOC,BADOC HUB,BADOC HUB,Received';
   const imported=await app.importParcelCsvText(bomCsv,'bom.csv','spx-inbound');
   assert.equal(imported.added,1);
   assert.equal(app.current.rows.length,1);
