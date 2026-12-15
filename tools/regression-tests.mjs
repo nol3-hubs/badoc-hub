@@ -848,6 +848,22 @@ test('Pickup Orders without a task number match by Pickup Point ID and use the l
   assert.match(matching,/else if\(candidates\.length===1\)/);
 });
 
+test('Pickup Copy for Sheet restores cancelled order IDs while unmatched task rows keep defaults and a blank order ID',()=>{
+  assert.match(core,/let firstMileCancelledOrderGroups=\[\]/);
+  assert.match(core,/firstMileCancelledOrderGroups=orderGroups\.filter\(group=>\{/);
+  const start=core.indexOf('$("copyFirstMileForSheet")?.addEventListener("click",async()=>{');
+  const end=core.indexOf('$("downloadFirstMileCombined")?.addEventListener',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const copier=core.slice(start,end);
+  assert.match(copier,/const sourceGroupsForSheet=sourceGroups\.map\(group=>\{/);
+  assert.match(copier,/return matches\.length===1\?matches\[0\]:group/);
+  assert.match(copier,/\"\",\s*\/\/ No verified pickup Order ID in SPX Tasks export/);
+  assert.match(copier,/const useDefaultPackaging=true/);
+  assert.match(copier,/useDefaultPackaging \? \"Non-bulky\" : \"\"/);
+  assert.match(copier,/useDefaultPackaging \? \"TRUE\" : \"\"/);
+  assert.match(copier,/useDefaultPackaging \? \"Pouch - M\" : \"\"/);
+});
+
 test('Pickup combined list excludes cancelled and disabled orders even when a task is disabled',()=>{
   const start=core.indexOf('const eligibleOrderGroups=orderGroups.filter(group=>{');
   const end=core.indexOf('const excludedCancelledWithoutDisabled',start);
