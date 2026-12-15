@@ -56,16 +56,40 @@ function openDB(){
   });
   return dbReady;
 }
+// Keep the in-memory batch shape unchanged, but do not persist derived classification
+// arrays. They are copies of source rows and can be rebuilt with the current town rules.
+function serializeParcelBatchForStorage(batch){
+  return {name:batch.name,time:batch.time,rows:Array.isArray(batch.rows)?batch.rows:[]};
+}
+function hydrateParcelBatchFromStorage(batch){
+  const rows=Array.isArray(batch?.rows)?batch.rows:[];
+  const classified=classify(rows);
+  return {...batch,rows,valid:classified.valid,mis:classified.mis};
+}
 async function loadBatches(){
   try{
     const db=await openDB();
     if(!db){ batches=[]; current=null; return; }
-    batches=await new Promise((resolve,reject)=>{
+    const stored=await new Promise((resolve,reject)=>{
       const r=db.transaction(STORE,"readonly").objectStore(STORE).getAll();
-      r.onsuccess=()=>resolve((r.result||[]).filter(b=>b && b.name && Array.isArray(b.rows)).sort((a,b)=>b.time-a.time));
+      r.onsuccess=()=>resolve(r.result||[]);
       r.onerror=()=>reject(r.error);
     });
+    // Older dashboard versions persisted valid/mis copies. Rebuild them in memory,
+    // then compact those records once; the IndexedDB transaction is atomic.
+    const needsCompaction=stored.some(b=>b&&(
+      Object.prototype.hasOwnProperty.call(b,"valid")||
+      Object.prototype.hasOwnProperty.call(b,"mis")
+    ));
+    batches=stored
+      .filter(b=>b&&b.name&&Array.isArray(b.rows))
+      .map(hydrateParcelBatchFromStorage)
+      .sort((a,b)=>b.time-a.time);
     current=mergeAllBatches();
+    if(needsCompaction){
+      const saved=await saveBatches();
+      if(!saved)console.warn("Legacy parcel batch compaction was not saved; the previous IndexedDB data was retained.");
+    }
   }catch(e){console.error(e); batches=[]; current=null; setBadocStorageHealth("memory-only","Parcel data could not be loaded from IndexedDB: "+String(e?.message||e));}
 }
 async function saveBatches(){
@@ -79,7 +103,7 @@ async function saveBatches(){
       tx.onabort=()=>reject(tx.error||new Error("Parcel Count storage transaction was aborted."));
       // The store uses an auto-increment key. Do not supply an undefined key.
       batches.forEach(b=>{
-        const copy={name:b.name,time:b.time,rows:b.rows,valid:b.valid,mis:b.mis};
+        const copy=serializeParcelBatchForStorage(b);
         st.add(copy);
       });
     });
