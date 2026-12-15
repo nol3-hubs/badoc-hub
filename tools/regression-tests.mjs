@@ -130,7 +130,7 @@ test('repeated identical parcel imports do not append duplicate local batches',a
     'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
     'SPEPH100,OID-100,BADOC,BADOC HUB,BADOC HUB,Received,2026-12-15 08:00',
     'SPEPH200,OID-200,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 08:05'
-  ].join('\\n');
+  ].join('\n');
   const first=await app.importParcelCsvText(csv,'received.csv','spx-inbound');
   assert.equal(first.persisted,true);
   assert.equal(first.added,2);
@@ -153,14 +153,14 @@ test('parcel imports append only changed rows and preserve pickup and first-seen
     'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
     'SPEPH300,OID-300,BADOC,BADOC HUB,BADOC HUB,Received,2026-12-15 07:45',
     'SPEPH400,OID-400,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 07:50'
-  ].join('\\n');
+  ].join('\n');
   await app.importParcelCsvText(original,'received.csv','spx-inbound');
   const before=JSON.parse(JSON.stringify(app.batches[0].rows));
   const update=[
     'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status,Pick Up Time',
     'SPEPH300,OID-300,BADOC,BADOC HUB,BADOC HUB,Delivered,',
     'SPEPH400,OID-400,BADOC,BADOC HUB,BADOC HUB,In Transit,2026-12-15 07:50'
-  ].join('\\n');
+  ].join('\n');
   const result=await app.importParcelCsvText(update,'delivery.csv','spx-delivery');
   assert.equal(result.updated,1);
   assert.equal(result.added,0);
@@ -184,14 +184,14 @@ test('a parcel import stores only new records when most of an export already exi
     'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status',
     'SPEPH500,OID-500,BADOC,BADOC HUB,BADOC HUB,Received',
     'SPEPH600,OID-600,BADOC,BADOC HUB,BADOC HUB,Received'
-  ].join('\\n');
+  ].join('\n');
   await app.importParcelCsvText(first,'received.csv','spx-inbound');
   const second=[
     'SLS Tracking Number,Order ID,Town Name,Current Station,Destination Station,Status',
     'SPEPH500,OID-500,BADOC,BADOC HUB,BADOC HUB,Received',
     'SPEPH600,OID-600,BADOC,BADOC HUB,BADOC HUB,Received',
     'SPEPH700,OID-700,BADOC,BADOC HUB,BADOC HUB,Received'
-  ].join('\\n');
+  ].join('\n');
   const result=await app.importParcelCsvText(second,'received.csv','spx-inbound');
   assert.equal(result.added,1);
   assert.equal(app.batches.length,2);
