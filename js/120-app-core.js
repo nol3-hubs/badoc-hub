@@ -215,12 +215,12 @@ function parcelRowsEqual(a,b){
 }
 
 async function importParcelCsvText(text,fileName="export_forward_order.csv",source="file") {
-  const csvText=String(text||"").replace(/^\\uFEFF/,"").trim();
+  const csvText=String(text||"").replace(/^\uFEFF/,"").trim();
   if(!csvText)throw Error("The SPX export file was empty.");
-  if(/^([\\\\{\\\\[]|<!doctype|<html)/i.test(csvText))throw Error("SPX returned a JSON or HTML response instead of a CSV export.");
+  if(/^([\\{\\[]|<!doctype|<html)/i.test(csvText))throw Error("SPX returned a JSON or HTML response instead of a CSV export.");
   const rows=parseCSV(csvText);
   if(!rows.length){
-    const header=csvText.split(/\\\\r?\\\\n/,1)[0]||"";
+    const header=csvText.split(/\\r?\\n/,1)[0]||"";
     if(!/SPX|Tracking|Order|Status/i.test(header))throw Error("The SPX export contains no parcel rows and its CSV header could not be recognized.");
     // A header-only CSV is a valid zero-result export (common for OnHold).
     // Keep the existing parcel batches unchanged and report a successful no-op.

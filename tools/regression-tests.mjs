@@ -124,6 +124,21 @@ test('EOD save: Daily History and CFR summary retry, verify read-back, and share
   assert.match(history,/await saveCfrSummary\(summary\)/);
 });
 
+
+test('parcel import preserves baseline BOM, JSON/HTML rejection, and empty-export handling',async()=>{
+  const app=makeParcelImportHarness();
+  const bomCsv='\uFEFFSLS Tracking Number,Town Name,Current Station,Destination Station,Status\nSPEPH800,BADOC,BADOC HUB,BADOC HUB,Received';
+  const imported=await app.importParcelCsvText(bomCsv,'bom.csv','spx-inbound');
+  assert.equal(imported.added,1);
+  assert.equal(app.current.rows.length,1);
+  assert.equal(app.current.rows[0]['SLS Tracking Number'],'SPEPH800');
+  await assert.rejects(()=>app.importParcelCsvText('{"error":"not a CSV"}','bad.json','spx-inbound'),/JSON or HTML response/);
+  await assert.rejects(()=>app.importParcelCsvText('<html><body>error</body></html>','bad.html','spx-inbound'),/JSON or HTML response/);
+  const empty=await app.importParcelCsvText('SLS Tracking Number,Town Name,Current Station,Destination Station,Status','onhold.csv','spx-delivery');
+  assert.equal(empty.total,0);
+  assert.equal(app.batches.length,1,'a valid header-only export must not replace existing parcel data');
+  assert.equal(app.current.rows.length,1);
+});
 test('repeated identical parcel imports do not append duplicate local batches',async()=>{
   const app=makeParcelImportHarness();
   const csv=[
