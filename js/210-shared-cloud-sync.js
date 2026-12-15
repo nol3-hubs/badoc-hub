@@ -1155,32 +1155,47 @@
     if(uploadLocalDirty||pendingCloudWrites.has("upload"))throw Error("Parcel Count is still syncing; the daily snapshot will retry.");
     if(!snapshot||snapshot.schemaVersion!==1||!snapshot.cycleKey||!Array.isArray(snapshot.rows)||!snapshot.rows.length)
       throw Error("Daily volume snapshot is empty or invalid.");
-    const currentState=await state();
-    const existingBlob=await get(P.volumeSnapshot);
-    if(existingBlob){
-      try{
-        const existing=JSON.parse(await existingBlob.text());
-        if(existing?.cycleKey===snapshot.cycleKey){
-          window.__badocVolumeSnapshot=existing;
-          try{localStorage.setItem("badoc_daily_volume_snapshot_v1",JSON.stringify(existing))}catch{}
-          return {created:false,snapshot:existing};
-        }
-      }catch(e){console.warn("Existing daily volume snapshot could not be read:",e)}
-    }
-    // Reuse the existing upload_version field as a shared change signal. This
-    // avoids requiring a database schema migration for this app feature.
-    const version=Math.max(Date.now(),Number(currentState?.upload_version||0)+1);
-    const payload={...snapshot,savedAt:Date.now(),savedBy:deviceId};
-    await put(P.volumeSnapshot,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
-    await setState({upload_version:version});
-    seen.upload=version;
-    seen.volumeSnapshot=version;
-    window.__badocVolumeSnapshot=payload;
-    try{localStorage.setItem("badoc_daily_volume_snapshot_v1",JSON.stringify(payload))}catch(e){console.warn("Local volume snapshot cache:",e)}
-    await announce("volumeSnapshot","save");
-    return {created:true,snapshot:payload};
-  };
 
+    // Snapshot creation and repair share the Parcel Count writer lock. A
+    // replacement is compare-and-swap: only replace the exact partial snapshot
+    // that the dashboard identified, never a newer snapshot from another device.
+    await acquireSharedFileWriterLease();
+    try{
+      const currentState=await state();
+      const existingBlob=await get(P.volumeSnapshot);
+      if(existingBlob){
+        try{
+          const existing=JSON.parse(await existingBlob.text());
+          if(existing?.cycleKey===snapshot.cycleKey){
+            const expectedOldCapture=Number(snapshot.replaceCapturedAt||0);
+            const existingCapture=Number(existing.capturedAt||existing.savedAt||0);
+            if(!expectedOldCapture||existingCapture!==expectedOldCapture){
+              window.__badocVolumeSnapshot=existing;
+              try{localStorage.setItem("badoc_daily_volume_snapshot_v1",JSON.stringify(existing))}catch{}
+              return {created:false,snapshot:existing};
+            }
+          }
+        }catch(e){console.warn("Existing daily volume snapshot could not be read:",e)}
+      }
+
+      // The compare-and-swap token is an instruction, not part of the stored
+      // snapshot schema. Remove it before writing the replacement.
+      const payloadData={...snapshot};
+      delete payloadData.replaceCapturedAt;
+      const version=Math.max(Date.now(),Number(currentState?.upload_version||0)+1);
+      const payload={...payloadData,savedAt:Date.now(),savedBy:deviceId};
+      await put(P.volumeSnapshot,new Blob([JSON.stringify(payload)],{type:"application/json"}),"application/json");
+      await setState({upload_version:version});
+      seen.upload=version;
+      seen.volumeSnapshot=version;
+      window.__badocVolumeSnapshot=payload;
+      try{localStorage.setItem("badoc_daily_volume_snapshot_v1",JSON.stringify(payload))}catch(e){console.warn("Local volume snapshot cache:",e)}
+      await announce("volumeSnapshot","save");
+      return {created:true,snapshot:payload};
+    }finally{
+      await releaseSharedFileWriterLease();
+    }
+  };
   // Save task-level arrival checkboxes separately from the imported CSV. Use
   // the existing linehaul_version signal so other devices refresh these flags.
   let arrivalFlagsWriteQueue=Promise.resolve();

@@ -149,6 +149,48 @@ test('dashboard uses the latest Assigned Today Status instead of stale Parcel St
     'OnHold classification must use the Assigned Today status value');
 });
 
+test('daily volume snapshot repair detects a partial capture from the same completed Sync All run',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  const start=runtime.indexOf('function badocVolumeSnapshotNeedsRepair(');
+  const end=runtime.indexOf('\nwindow.__badocVolumeSnapshotNeedsRepair=',start);
+  assert.notEqual(start,-1,'snapshot repair decision helper exists');
+  assert.notEqual(end,-1,'snapshot repair helper boundary exists');
+  const isolated={};
+  vm.createContext(isolated);
+  vm.runInContext(runtime.slice(start,end)+';globalThis.check=badocVolumeSnapshotNeedsRepair;',isolated);
+  const partial={cycleKey:'2026-12-15',capturedAt:1200,rows:[{tn:'A'},{tn:'B'}]};
+  assert.equal(isolated.check(partial,{startedAt:1000,at:2000,ok:5,skip:0,fail:0},2400),true,
+    'a two-row snapshot captured during a successful sync must be repaired when the final population is much larger');
+  assert.equal(isolated.check({...partial,syncAllSnapshotReadyAt:1900},{startedAt:1000,at:2000,ok:5,skip:0,fail:0},2400),false,
+    'a snapshot marked as captured after Sync All finalization must stay immutable');
+  assert.equal(isolated.check(partial,{startedAt:1300,at:2000,ok:5,skip:0,fail:0},2400),false,
+    'a valid snapshot captured before a later Sync All run must stay immutable');
+  assert.equal(isolated.check(partial,{startedAt:1000,at:2000,ok:4,skip:0,fail:1},2400),false,
+    'failed Sync All runs must not authorize snapshot replacement');
+  assert.equal(isolated.check(partial,{at:2000,ok:5,skip:0,fail:0},2400),true,
+    'legacy sync markers use a narrow completion window plus a large population mismatch');
+});
+
+test('3 PM snapshot capture waits for Sync All and Assigned Today readiness and supports safe compare-and-swap repair',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
+  const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
+  const cloud=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
+  const start=runtime.indexOf('// Automatically create one immutable shared snapshot');
+  const end=runtime.indexOf('// Volume Forecast:',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const capture=runtime.slice(start,end);
+  assert.ok(capture.includes('window.__badocSyncAllInProgress!==true'));
+  assert.ok(capture.includes('window.__badocOnholdExportsLoaded===true'));
+  assert.ok(capture.includes('replaceCapturedAt:replaceVolumeSnapshotCapturedAt'));
+  assert.ok(core.includes('window.__badocOnholdExportsLoaded=false'));
+  assert.ok(core.includes('window.__badocOnholdExportsLoaded=true'));
+  assert.ok(syncAll.includes('window.__badocSyncAllSnapshotReadyAt=Date.now()'));
+  assert.ok(syncAll.includes('startedAt,ok:nOk,skip:nSkip,fail:nFail'));
+  assert.ok(cloud.includes('existingCapture!==expectedOldCapture'));
+  assert.ok(cloud.includes('delete payloadData.replaceCapturedAt'));
+});
+
 test('row merge preserves known town and pickup data when newer export is blank',()=>{
   const merged=sandbox.mergeParcelRowsPreservingPickup({'SLS Tracking Number':'SPEPH123','Town Name':'BADOC','Pick Up Time':'2026-11-24 06:00','Status':'In Transit'},{'SLS Tracking Number':'SPEPH123','Town Name':'','Status':'Delivered','Pick Up Time':''});
   assert.equal(merged['Town Name'],'BADOC');assert.equal(merged['Pick Up Time'],'2026-11-24 06:00');assert.equal(merged.Status,'Delivered');

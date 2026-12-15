@@ -1,3 +1,27 @@
+function badocVolumeSnapshotNeedsRepair(snapshot,lastSync,liveRowCount){
+  if(!snapshot||!Array.isArray(snapshot.rows)||!lastSync)return false;
+  if(Number(lastSync.fail||0)!==0||Number(lastSync.skip||0)!==0)return false;
+  // New snapshots carry an explicit marker proving they were taken only after
+  // Sync All and its final shared-cloud refresh completed.
+  if(Number(snapshot.syncAllSnapshotReadyAt||0)>0)return false;
+  const capturedAt=Number(snapshot.capturedAt||snapshot.savedAt||0);
+  const completedAt=Number(lastSync.at||0);
+  if(!capturedAt||!completedAt||completedAt<capturedAt)return false;
+  const startedAt=Number(lastSync.startedAt||0);
+  // Legacy Sync All markers did not record startedAt. For those only, use a
+  // narrow completion window plus a large population mismatch as evidence of
+  // the known partial-snapshot race.
+  const capturedDuringSync=startedAt>0
+    ?capturedAt>=startedAt&&capturedAt<=completedAt
+    :completedAt-capturedAt<=15*60*1000;
+  if(!capturedDuringSync)return false;
+  const savedCount=snapshot.rows.length;
+  const currentCount=Math.max(0,Number(liveRowCount)||0);
+  const populationIsMateriallyLarger=currentCount>=Math.max(savedCount+50,savedCount*10);
+  return populationIsMateriallyLarger;
+}
+window.__badocVolumeSnapshotNeedsRepair=badocVolumeSnapshotNeedsRepair;
+
 window.updateOperationProgress=function(){
   const allRows=Array.isArray(current?.valid)?current.valid:[];
   const norm=v=>String(v??"").trim().replace(/[_-]+/g," ").replace(/\s+/g," ").toUpperCase();
@@ -66,8 +90,10 @@ window.updateOperationProgress=function(){
   // must never be reused as today's live volume.
   const volumeCycleKey=dateKey(nowManila);
   const savedVolumeSnapshot=window.__badocVolumeSnapshot||null;
-  const activeVolumeSnapshot=savedVolumeSnapshot?.cycleKey===volumeCycleKey &&
+  const candidateVolumeSnapshot=savedVolumeSnapshot?.cycleKey===volumeCycleKey &&
     Array.isArray(savedVolumeSnapshot.rows) ? savedVolumeSnapshot : null;
+  let lastFullSyncMarker=null;
+  try{lastFullSyncMarker=JSON.parse(localStorage.getItem("badoc_sync_all_last_v1")||"null")}catch(e){lastFullSyncMarker=null;}
 
   // Interpret pickup/received timestamps in Philippine time. Offset-less SPX
   // CSV timestamps are treated as Asia/Manila wall-clock values.
@@ -144,6 +170,16 @@ window.updateOperationProgress=function(){
   liveTodayVolumeRows.forEach(addBaselineRow);
   if(tvLinehaulEnabled)(Array.isArray(incomingForToday.rows)?incomingForToday.rows:[]).forEach(addBaselineRow);
   const liveBaselineRows=[...baselineByTn.values()];
+  // A legacy 3 PM snapshot may have been captured by an intermediate import
+  // while Sync All was still running (for example, after the two Received rows
+  // arrived but before Assigned Today finished). If the completed run spans the
+  // snapshot timestamp and the final population is dramatically larger, repair
+  // that one incomplete snapshot instead of freezing its partial row set.
+  const replaceVolumeSnapshotCapturedAt=candidateVolumeSnapshot&&
+    typeof badocVolumeSnapshotNeedsRepair==="function"&&
+    badocVolumeSnapshotNeedsRepair(candidateVolumeSnapshot,lastFullSyncMarker,liveBaselineRows.length)
+      ?Number(candidateVolumeSnapshot.capturedAt||candidateVolumeSnapshot.savedAt||0):0;
+  const activeVolumeSnapshot=replaceVolumeSnapshotCapturedAt?null:candidateVolumeSnapshot;
 
   // After cutoff, refresh only statuses for SPX TNs in the saved baseline.
   let todayRows=liveTodayRows;
@@ -203,6 +239,7 @@ window.updateOperationProgress=function(){
 
   // Automatically create one immutable shared snapshot when the 3 PM cutoff is reached.
   if(snapshotDue&&!activeVolumeSnapshot&&window.__badocVolumeSnapshotCloudReady===true&&
+     window.__badocOnholdExportsLoaded===true&&window.__badocSyncAllInProgress!==true&&
      !window.__badocVolumeSnapshotSaving&&liveBaselineRows.length&&
      typeof window.__badocCloudSaveDailyVolumeSnapshot==="function"){
     const snapshot={
@@ -211,6 +248,8 @@ window.updateOperationProgress=function(){
       cutoff:"15:00",
       timezone:"Asia/Manila",
       capturedAt:Date.now(),
+      syncAllSnapshotReadyAt:Number(window.__badocSyncAllSnapshotReadyAt||0),
+      ...(replaceVolumeSnapshotCapturedAt?{replaceCapturedAt:replaceVolumeSnapshotCapturedAt}:{}),
       linehaulIncluded:tvLinehaulEnabled,
       count:liveBaselineRows.length,
       rows:liveBaselineRows

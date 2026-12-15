@@ -1718,7 +1718,9 @@ function badocGetOnholdRows(baseRows,restrictToBase=false){
 }
 window.__badocGetOnholdRows=badocGetOnholdRows;
 window.__badocOnholdExportRows=badocLoadOnholdExportRows();
+window.__badocOnholdExportsLoaded=false;
 window.__badocOnholdExportsReady=badocRestoreOnholdExportRows().then(count=>{
+  window.__badocOnholdExportsLoaded=true;
   if(count){
     try{if(typeof render==="function")render()}catch(e){console.warn("Assigned Today restore render:",e)}
     try{window.updateOperationProgress?.()}catch(e){}
