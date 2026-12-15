@@ -1039,6 +1039,38 @@ test('daily reset CFR1 control transactions no longer activate or mutate the leg
   assert.doesNotMatch(reset,/ref\(db, "cfr1LedgerState"\)/);
 });
 
+test('CFR1 permits one-time post-reset Rule A recovery after a fully successful Sync All while preserving Rule B upload cutoff',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  const start=runtime.indexOf('function badocCfr1MayRestoreFrozenMember(');
+  const end=runtime.indexOf('\nwindow.__badocCfr1MayRestoreFrozenMember=',start);
+  assert.notEqual(start,-1,'frozen-member recovery helper exists');
+  assert.notEqual(end,-1,'frozen-member recovery helper boundary exists');
+  const isolated={};
+  vm.createContext(isolated);
+  vm.runInContext(runtime.slice(start,end)+';globalThis.mayRestore=badocCfr1MayRestoreFrozenMember;',isolated);
+  assert.equal(isolated.mayRestore({frozen:true,batchTime:Date.UTC(2026,11,15,16),frozenAt:Date.UTC(2026,11,15,7),fullSyncRebuildReady:true,isRuleA:true}),true,
+    'Rule A may recover from a late materialization when the first full post-reset Sync All is ready');
+  assert.equal(isolated.mayRestore({frozen:true,batchTime:Date.UTC(2026,11,15,16),frozenAt:Date.UTC(2026,11,15,7),fullSyncRebuildReady:false,isRuleA:true}),false,
+    'ordinary later syncs must preserve the 7 AM membership freeze');
+  assert.equal(isolated.mayRestore({frozen:true,batchTime:Date.UTC(2026,11,15,16),frozenAt:Date.UTC(2026,11,15,7),fullSyncRebuildReady:true,isRuleA:false}),false,
+    'Rule B must not bypass its original upload-time cutoff');
+  assert.equal(isolated.mayRestore({frozen:true,batchTime:Date.UTC(2026,11,15,3),frozenAt:Date.UTC(2026,11,15,7),fullSyncRebuildReady:false,isRuleA:false}),true,
+    'Rule B rows uploaded by the 7 AM freeze remain restorable');
+  assert.equal(isolated.mayRestore({frozen:false,batchTime:0,frozenAt:0,fullSyncRebuildReady:false,isRuleA:true}),true,
+    'an unfrozen ledger continues normal eligibility evaluation');
+});
+
+test('CFR1 full post-reset rebuild is one-time, generation-bound, and requires all Sync All tasks to succeed',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
+  assert.match(runtime,/cfr1FullSyncRebuildReady=Number\(window\.__badocSyncAllSnapshotReadyAt\|\|0\)>0/);
+  assert.match(runtime,/Number\(cfr1Ledger\._fullSyncRebuildGeneration\?\?-1\)!==cfr1ResetGeneration/);
+  assert.match(runtime,/cfr1Ledger\._fullSyncRebuildGeneration=cfr1ResetGeneration/);
+  assert.match(runtime,/fullSyncRebuiltCount:cfr1FullSyncRebuiltKeys\.size/);
+  assert.match(syncAll,/const allSyncStepsSucceeded=states\.every\(state=>state\?\.state==="ok"\)/);
+  assert.match(syncAll,/if\(allSyncStepsSucceeded\)\{/);
+});
+
 test('daily reset CFR1 read verifies snapshot pointer and revision before returning payload',()=>{
   const start=cloudAdapter.indexOf('async function readCfr1LedgerState');
   const end=cloudAdapter.indexOf('async function ensureCfr1Control',start);
