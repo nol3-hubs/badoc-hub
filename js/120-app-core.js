@@ -3079,69 +3079,6 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     "Pickup Task Number","Task Number","Pickup Task No","Task ID",
     "pickup_task_number","pickuptasknumber","task_id","task_number"
   ],/^(pickup)?task(id|no|number)$/i);}
-  function fmPickupOrderAssignedTime(order){
-    return fmValue(order,[
-      "Assigned Time","Pickup Assigned Time","Assigned At","assigned_time",
-      "pickup_assigned_time","pickupAssignedTime"
-    ],/^(pickup)?assigned(time|at)$/i);
-  }
-  function fmDateTimeKey(value){
-    const raw=String(value??"").trim();
-    if(!raw)return "";
-    const direct=raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-    if(direct){
-      return direct[1]+"-"+String(direct[2]).padStart(2,"0")+"-"+String(direct[3]).padStart(2,"0")+
-        " "+String(direct[4]).padStart(2,"0")+":"+direct[5]+":"+(direct[6]||"00");
-    }
-    const parsed=Date.parse(raw.replace(/\//g,"-"));
-    return Number.isFinite(parsed)?new Date(parsed).toISOString().slice(0,19):"";
-  }
-  function fmDateTimeMs(value){
-    const key=fmDateTimeKey(value);
-    if(!key)return NaN;
-    const parsed=Date.parse(key.replace(" ","T"));
-    return Number.isFinite(parsed)?parsed:NaN;
-  }
-  // When Pickup Orders omits Pickup Task Number, only join by Pickup Point ID
-  // and a unique Assigned Time ↔ Task Create Time match. Never select the
-  // "latest" historical task solely because it belongs to the same pickup point.
-  function fmResolvePickupTaskByAssignedTime(candidates,assignedTimeMs){
-    const list=Array.isArray(candidates)?candidates:[];
-    if(!list.length)return {tasks:[],matchIssue:""};
-    if(Number.isFinite(assignedTimeMs)){
-      const timeMatches=list.filter(task=>{
-        const taskTimeMs=fmDateTimeMs(fmValue(task,[
-          "Create Time","Task Create Time","Created Time","create_time","ctime"
-        ],/^createtime$|^taskcreatetime$|^ctime$/i));
-        return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
-      });
-      if(timeMatches.length===1)return {tasks:timeMatches,matchIssue:""};
-      if(timeMatches.length>1)return {tasks:[],matchIssue:"ambiguous"};
-      // A known but non-matching Assigned Time must not fall back to point-only.
-      return {tasks:[],matchIssue:""};
-    }
-    if(list.length===1)return {tasks:list,matchIssue:""};
-    return {tasks:[],matchIssue:list.length>1?"ambiguous":""};
-  }
-  // Only point+timestamp fallback matches require one-to-one resolution.
-  // Explicit Pickup Task Number matches may legitimately associate one task with
-  // multiple order rows (for example, a task whose Pickup Quantity is 2).
-  function fmClearDuplicatePickupTaskMatches(groups){
-    const fallbackCounts=new Map(),explicitTasks=new Set();
-    (Array.isArray(groups)?groups:[]).forEach(group=>{
-      (Array.isArray(group?.tasks)?group.tasks:[]).forEach(task=>{
-        if(group?.matchMethod==="task-number")explicitTasks.add(task);
-        else if(group?.matchMethod==="point-time")fallbackCounts.set(task,(fallbackCounts.get(task)||0)+1);
-      });
-    });
-    return (Array.isArray(groups)?groups:[]).map(group=>{
-      if(group?.matchMethod!=="point-time")return group;
-      const tasks=Array.isArray(group?.tasks)?group.tasks:[];
-      const conflict=tasks.some(task=>explicitTasks.has(task)||(fallbackCounts.get(task)||0)>1);
-      if(!conflict)return group;
-      return {...group,tasks:[],taskDisabled:false,matchIssue:"ambiguous",matchMethod:""};
-    });
-  }
   const FM_PICKUP_BASELINE_KEYS={
     orders:"badoc_first_mile_orders_baseline_v1",
     tasks:"badoc_first_mile_tasks_baseline_v1"
@@ -3268,11 +3205,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       return fmTaskStatusLabel(raw)||"Unknown";
     }
     if(group?.pickupOrderOnly){
-      // For sheet-only cancelled groups, the Pickup Order cancellation is
-      // authoritative even when the linked task still says Accepted/Assigned.
-      const order=group?.eligibleOrders?.[0]||group?.orders?.[0]||null;
-      if(order&&fmIsCancelledPickupOrder(order))return fmPickupOrderOnlyStatus(order)||"Cancelled";
-      // Otherwise the safely matched Pickup Task supplies the displayed status.
+      // The safely matched Pickup Task is the source of the displayed status.
       // Pickup No Order is normalized to OnHold and Disabled to Cancelled.
       const matchedTask=fmLatestTask(group);
       const taskStatus=matchedTask?fmTaskStatusRaw(matchedTask):"";
@@ -3515,11 +3448,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       }
     });
 
-    let orderGroups=orderRows.map(order=>{
+    const orderGroups=orderRows.map(order=>{
       const pickupPointId=fmPickupPointId(order)||"";
       const pointKey=fmNorm(pickupPointId);
       const orderTaskNumber=fmPickupTaskNumber(order);
-      const assignedTimeMs=fmDateTimeMs(fmPickupOrderAssignedTime(order));
       let candidates=[];
       let matchIssue="";
 
@@ -3532,29 +3464,40 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         });
         // Duplicate task-number rows may be narrowed by the same 2-second
         // timestamp window, but the timestamp never overrides the task ID.
-        if(candidates.length>1&&Number.isFinite(assignedTimeMs)){
-          const timeMatches=candidates.filter(task=>{
-            const taskTimeMs=fmDateTimeMs(fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i));
-            return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
-          });
-          if(timeMatches.length)candidates=timeMatches;
+        if(candidates.length>1){
+          const assignedTimeRaw=fmValue(order,[
+            "Assigned Time","Pickup Assigned Time","Assigned At","assigned_time",
+            "pickup_assigned_time","pickupAssignedTime"
+          ],/^(pickup)?assigned(time|at)$/i);
+          const assignedTime=assignedTimeRaw?Date.parse(String(assignedTimeRaw).replace(/\\//g,"-")):NaN;
+          if(Number.isFinite(assignedTime)){
+            const timeMatches=candidates.filter(task=>{
+              const raw=fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i);
+              const taskTime=raw?Date.parse(String(raw).replace(/\\//g,"-")):NaN;
+              return Number.isFinite(taskTime)&&Math.abs(taskTime-assignedTime)<=2000;
+            });
+            if(timeMatches.length)candidates=timeMatches;
+          }
         }
       }else if(pointKey){
-        // Without a task number, pair by exact Pickup Point ID and the order's
-        // Assigned Time against the task's Create Time. A unique match is safe;
-        // duplicates and missing timestamp matches are not guessed.
-        const resolved=fmResolvePickupTaskByAssignedTime(tasksByPickupPoint.get(pointKey)||[],assignedTimeMs);
-        candidates=resolved.tasks;
-        matchIssue=resolved.matchIssue;
+        // Fallback: when the order has no usable Pickup Task Number, use the
+        // exact Pickup Point ID. The latest task with a real driver name is
+        // selected below, preserving the previous Pickup matching behavior.
+        candidates=tasksByPickupPoint.get(pointKey)||[];
       }
 
-      // Task-number matching remains authoritative. The timestamp fallback is
-      // accepted only when it yields one unique task.
-      const matchedTasks=candidates.length===1?candidates:[];
-      if(candidates.length>1)matchIssue="ambiguous";
-      const matchMethod=matchedTasks.length
-        ?(fmHasPickupTaskNumber(orderTaskNumber)?"task-number":"point-time")
-        :"";
+      // Exact task-number matches must remain unique. For point-ID fallback,
+      // multiple historical tasks are expected; use the latest task that has
+      // a valid driver name instead of rejecting the order as ambiguous.
+      const pointIdFallback=!fmHasPickupTaskNumber(orderTaskNumber);
+      let matchedTasks=[];
+      if(pointIdFallback){
+        const namedCandidates=candidates.filter(task=>fmTaskDriverName(task));
+        const latestPointTask=fmLatestTask({tasks:namedCandidates.length?namedCandidates:candidates});
+        if(latestPointTask)matchedTasks=[latestPointTask];
+      }else if(candidates.length===1){
+        matchedTasks=candidates;
+      }
       const matchedTask=matchedTasks[0]||null;
       const taskDisabled=!!matchedTask&&fmIsDisabledPickupTask(matchedTask);
       return {
@@ -3564,21 +3507,15 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         tasks:matchedTasks,
         taskDisabled:taskDisabled,
         matchIssue:matchIssue,
-        matchMethod:matchMethod,
         pickupOrderOnly:true
       };
     });
-    // A single task cannot identify multiple orders. Clear any reused association
-    // rather than creating duplicate or incorrect pickup_order_id values.
-    orderGroups=fmClearDuplicatePickupTaskMatches(orderGroups);
 
     // Keep same-day cancelled order/task associations for the sheet copier only.
-    // Any uniquely matched task can identify its cancelled order, even when SPX
-    // reports the task as Accepted rather than Disabled/Cancelled. The Pickup
-    // table below continues to exclude cancelled order rows as before.
+    // The Pickup table below continues to exclude cancelled order rows as before.
     firstMileCancelledOrderGroups=orderGroups.filter(group=>{
       const order=group.eligibleOrders?.[0]||group.orders?.[0]||{};
-      return fmIsCancelledPickupOrder(order)&&group.tasks?.length===1&&group.matchIssue!=="ambiguous";
+      return fmIsCancelledPickupOrder(order)&&group.taskDisabled===true;
     });
 
     // Preserve the existing order-cancellation rule.
@@ -4002,9 +3939,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         const candidateTask=fmLatestTask(candidate)||candidate.tasks?.[0]||{};
         const candidateTaskKey=fmNorm(fmPickupTaskNumber(candidateTask));
         const candidatePointKey=fmNorm(fmPickupPointId(order)||candidate.pickupPointId);
-        const sameTaskObject=(candidate.tasks||[]).includes(task);
-        const sameTaskNumber=taskKey&&candidateTaskKey===taskKey;
-        return candidatePointKey===pointKey&&(sameTaskObject||sameTaskNumber);
+        return candidatePointKey===pointKey&&(
+          taskKey ? candidateTaskKey===taskKey : !candidateTaskKey
+        );
       });
       return matches.length===1?matches[0]:group;
     });
