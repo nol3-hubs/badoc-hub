@@ -3079,6 +3079,29 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     "Pickup Task Number","Task Number","Pickup Task No","Task ID",
     "pickup_task_number","pickuptasknumber","task_id","task_number"
   ],/^(pickup)?task(id|no|number)$/i);}
+  function fmPickupOrderAssignedTime(order){
+    return fmValue(order,[
+      "Assigned Time","Pickup Assigned Time","Assigned At","assigned_time",
+      "pickup_assigned_time","pickupAssignedTime"
+    ],/^(pickup)?assigned(time|at)$/i);
+  }
+  function fmDateTimeKey(value){
+    const raw=String(value??"").trim();
+    if(!raw)return "";
+    const direct=raw.match(/^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})[ T]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?/);
+    if(direct){
+      return direct[1]+"-"+String(direct[2]).padStart(2,"0")+"-"+String(direct[3]).padStart(2,"0")+
+        " "+String(direct[4]).padStart(2,"0")+":"+direct[5]+":"+(direct[6]||"00");
+    }
+    const parsed=Date.parse(raw.replace(/\\//g,"-"));
+    return Number.isFinite(parsed)?new Date(parsed).toISOString().slice(0,19):"";
+  }
+  function fmDateTimeMs(value){
+    const key=fmDateTimeKey(value);
+    if(!key)return NaN;
+    const parsed=Date.parse(key.replace(" ","T"));
+    return Number.isFinite(parsed)?parsed:NaN;
+  }
   const FM_PICKUP_BASELINE_KEYS={
     orders:"badoc_first_mile_orders_baseline_v1",
     tasks:"badoc_first_mile_tasks_baseline_v1"
@@ -3464,20 +3487,13 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         });
         // Duplicate task-number rows may be narrowed by the same 2-second
         // timestamp window, but the timestamp never overrides the task ID.
-        if(candidates.length>1){
-          const assignedTimeRaw=fmValue(order,[
-            "Assigned Time","Pickup Assigned Time","Assigned At","assigned_time",
-            "pickup_assigned_time","pickupAssignedTime"
-          ],/^(pickup)?assigned(time|at)$/i);
-          const assignedTime=assignedTimeRaw?Date.parse(String(assignedTimeRaw).replace(/\\//g,"-")):NaN;
-          if(Number.isFinite(assignedTime)){
-            const timeMatches=candidates.filter(task=>{
-              const raw=fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i);
-              const taskTime=raw?Date.parse(String(raw).replace(/\\//g,"-")):NaN;
-              return Number.isFinite(taskTime)&&Math.abs(taskTime-assignedTime)<=2000;
-            });
-            if(timeMatches.length)candidates=timeMatches;
-          }
+        if(candidates.length>1&&Number.isFinite(fmDateTimeMs(fmPickupOrderAssignedTime(order)))){
+          const assignedTimeMs=fmDateTimeMs(fmPickupOrderAssignedTime(order));
+          const timeMatches=candidates.filter(task=>{
+            const taskTimeMs=fmDateTimeMs(fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i));
+            return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
+          });
+          if(timeMatches.length)candidates=timeMatches;
         }
       }else if(pointKey){
         // Fallback: when the order has no usable Pickup Task Number, use the
