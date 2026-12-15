@@ -50,6 +50,36 @@ function makeParcelImportHarness(){
   return state;
 }
 
+function makeDashboardStatusHarness(exportRows){
+  const state={
+    window:{__badocOnholdExportRows:exportRows},
+    current:{valid:[],mis:[]},
+    norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),
+    spxTN:row=>String(row?.['SLS Tracking Number']??row?.['SPX TN']??row?.['Tracking Number']??'').trim().toUpperCase(),
+    isExceptionRow:()=>false,
+    badocLoadOnholdExportRows:()=>[],
+    badocOnholdStatus:row=>String(row?.['Parcel Status To']??'').trim().toUpperCase()==='ONHOLD',
+    allowedMap:()=>({BADOC:'Badoc'})
+  };
+  vm.createContext(state);
+  const metaStart=core.indexOf('const BADOC_ROW_META=new WeakMap();');
+  const metaEnd=core.indexOf('\nwindow.__badocRowMeta=badocRowMeta;',metaStart);
+  assert.notEqual(metaStart,-1,'parcel row metadata helper exists');
+  assert.notEqual(metaEnd,-1,'parcel row metadata helper boundary exists');
+  vm.runInContext(core.slice(metaStart,metaEnd),state);
+  const mergeStart=core.indexOf('function badocPickupTimeValue(row){');
+  const mergeEnd=core.indexOf('\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;',mergeStart);
+  assert.notEqual(mergeStart,-1,'parcel row merge helper exists');
+  assert.notEqual(mergeEnd,-1,'parcel row merge helper boundary exists');
+  vm.runInContext(core.slice(mergeStart,mergeEnd),state);
+  const rowsStart=core.indexOf('function getParcelCountRows(options={}){');
+  const rowsEnd=core.indexOf('\n// Parcel Records combines uploaded valid rows',rowsStart);
+  assert.notEqual(rowsStart,-1,'dashboard parcel population helper exists');
+  assert.notEqual(rowsEnd,-1,'dashboard parcel population helper boundary exists');
+  vm.runInContext(core.slice(rowsStart,rowsEnd),state);
+  return state;
+}
+
 test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
