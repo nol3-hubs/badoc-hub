@@ -28,7 +28,7 @@ vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBa
 
 function makeParcelImportHarness(){
   const state={
-    batches:[],current:null,role:"Admin",window:{},saveCount:0,
+    batches:[],current:null,role:"Admin",window:{},saveCount:0,memoryOnlyStorage:false,
     norm:sandbox.norm,spxTN:sandbox.spxTN,parseCSV:sandbox.parseCSV,
     mergeParcelRowsPreservingPickup:sandbox.mergeParcelRowsPreservingPickup,
     mergeRowsUnique:sandbox.mergeRowsUnique,
@@ -204,7 +204,7 @@ test('a parcel import stores only new records when most of an export already exi
 test('CFR1 parcel import status ordering preserves first-upload eligibility time',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const start=runtime.indexOf('function cfr1SourceIsNewer(candidate,previous){');
-  const end=runtime.indexOf('\\n  const cfr1BatchRows=',start);
+  const end=runtime.indexOf('\n  const cfr1BatchRows=',start);
   assert.notEqual(start,-1,'CFR1 source ordering helper exists');
   assert.notEqual(end,-1,'CFR1 batch source boundary exists');
   const context={};vm.createContext(context);
