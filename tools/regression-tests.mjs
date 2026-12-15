@@ -165,6 +165,7 @@ test('parcel imports append only changed rows and preserve pickup and first-seen
   assert.equal(result.updated,1);
   assert.equal(result.added,0);
   assert.equal(app.batches.length,2);
+  assert.ok(app.batches[0].time>app.batches[1].time,'new delta batches must sort after earlier batches even for same-millisecond imports');
   assert.equal(app.batches[0].rows.length,1,'only the changed parcel is stored in the new delta batch');
   assert.equal(app.batches[0].rows[0].Status,'Delivered');
   assert.equal(app.batches[0].rows[0]['Pick Up Time'],'2026-12-15 07:45','empty incoming pickup data must not erase the saved pickup time');
@@ -199,6 +200,22 @@ test('a parcel import stores only new records when most of an export already exi
   assert.equal(app.current.rows.length,3);
 });
 
+
+test('CFR1 keeps first-upload eligibility time while ordering newer delta status snapshots',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  const start=runtime.indexOf('function cfr1SourceIsNewer(candidate,previous){');
+  const end=runtime.indexOf('\\n  const cfr1BatchRows=',start);
+  assert.notEqual(start,-1,'CFR1 source ordering helper exists');
+  assert.notEqual(end,-1,'CFR1 batch source boundary exists');
+  const context={};vm.createContext(context);
+  vm.runInContext(runtime.slice(start,end),context);
+  const older={btime:1760000000000,batchTime:1760000000100,ri:90};
+  const newer={btime:1760000000000,batchTime:1760000000200,ri:0};
+  assert.equal(context.cfr1SourceIsNewer(newer,older),true,'later batch wins when first-upload times match');
+  assert.equal(context.cfr1SourceIsNewer(older,newer),false,'earlier batch cannot replace a later status snapshot');
+  assert.match(runtime,/btime:Number\(r\?\._badoc_sourceUploadedAt\|\|b\?\.time\|\|0\),batchTime:Number\(b\?\.time\|\|0\)/);
+  assert.match(runtime,/const batchTime=Number\(x\.btime\|\|0\)/,'CFR1 eligibility continues to use first-upload time, not the update batch time');
+});
 test('storage health and local recovery export are exposed',()=>{
   assert.match(core,/__badocGetStorageHealth/);assert.match(core,/__badocExportLocalParcelBackup/);
   const health=readFileSync(resolve(root,'js/500-health-ui.js'),'utf8');
