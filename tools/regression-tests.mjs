@@ -130,11 +130,12 @@ test('parcel batch storage drops derived copies and restores the same in-memory 
     'scope':index%2?'valid':'mis',
     'Custom SPX Column':'preserve this original field'
   }));
-  const input={name:'export.csv',time:1760000000000,rows:sourceRows,valid:sourceRows,mis:sourceRows};
+  const classified=context.classify(sourceRows);
+  const input={name:'export.csv',time:1760000000000,rows:sourceRows,valid:classified.valid,mis:classified.mis};
   const stored=context.serializeParcelBatchForStorage(input);
   assert.deepEqual(Object.keys(stored).sort(),['name','rows','time']);
   assert.deepEqual(JSON.parse(JSON.stringify(stored.rows)),sourceRows);
-  const legacySize=Buffer.byteLength(JSON.stringify({...stored,valid:sourceRows,mis:sourceRows}));
+  const legacySize=Buffer.byteLength(JSON.stringify(input));
   const compactSize=Buffer.byteLength(JSON.stringify(stored));
   assert.ok(compactSize<legacySize,'stored batch omits repeated derived parcel arrays');
   const legacyRecord={...stored,valid:[{stale:true}],mis:[{stale:true}]};
