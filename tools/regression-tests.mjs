@@ -871,7 +871,7 @@ test('Pickup task cancellation labels Disabled, Cancelled, and Canceled retain c
     fmTaskStatusRaw:task=>String(task?.Status??"")
   };
   vm.createContext(sandbox);
-  vm.runInContext(helper+"\\nthis.check=fmIsDisabledPickupTask;",sandbox);
+  vm.runInContext(helper+String.fromCharCode(10)+"this.check=fmIsDisabledPickupTask;",sandbox);
   assert.equal(sandbox.check({Status:"Disabled"}),true);
   assert.equal(sandbox.check({Status:"Cancelled"}),true);
   assert.equal(sandbox.check({Status:"Canceled"}),true);
