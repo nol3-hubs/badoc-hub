@@ -227,8 +227,6 @@
     if(syncPanel)syncPanel.classList.remove("syncall-success-collapsed");
     const states=STEPS.map(()=>({state:"wait"}));
     const last=$("syncAllLast"),startedAt=Date.now();
-    window.__badocSyncAllStartedAt=startedAt;
-    window.__badocSyncAllSnapshotReadyAt=0;
     Object.keys(operationEvents).forEach(key=>delete operationEvents[key]);
     const modalKeys=["__badocOperationModalStart","__badocOperationModalUpdate","__badocOperationModalFinish"],saved={};
     modalKeys.forEach(key=>{saved[key]=window[key];});
@@ -323,12 +321,7 @@
           window.__badocSharedPullNow(),
           new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 90 seconds. Check the Firebase connection and retry.")),90000))
         ]);
-        // This marker is set only after every Sync All task and the final
-        // authoritative cloud pull have completed. The dashboard may now
-        // capture/repair today's immutable 3 PM population.
-        window.__badocSyncAllSnapshotReadyAt=Date.now();
         window.updateOperationProgress?.();
-        window.__badocSyncAllSnapshotReadyAt=0;
         states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
       }catch(error){
         console.warn("Sync All final shared cloud refresh failed:",error);
@@ -339,7 +332,7 @@
     const nOk=states.filter(state=>state.state==="ok").length;
     const nSkip=states.filter(state=>state.state==="skip").length;
     const nFail=states.filter(state=>state.state==="fail").length;
-    try{localStorage.setItem(LAST_KEY,JSON.stringify({at:Date.now(),startedAt,ok:nOk,skip:nSkip,fail:nFail}))}catch(error){}
+    try{localStorage.setItem(LAST_KEY,JSON.stringify({at:Date.now(),ok:nOk,skip:nSkip,fail:nFail}))}catch(error){}
     if(last)last.textContent=cancelled?"Stopped · "+nOk+" done":"Finished in "+Math.round((Date.now()-startedAt)/1000)+"s · "+nOk+" done"+(nSkip?" · "+nSkip+" skipped":"")+(nFail?" · "+nFail+" failed":"");
     cancelled=false;
     setBtn("⟳ Sync Now",false,nFail?"warn":"done");
