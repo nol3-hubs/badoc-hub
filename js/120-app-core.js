@@ -294,6 +294,9 @@ async function importParcelCsvText(text,fileName="export_forward_order.csv",sour
     persisted=await saveBatches();
   }else{
     current=existingData;
+    // If a previous IndexedDB write failed, a no-change import still gives the
+    // in-memory parcel dataset another chance to persist before reporting success.
+    if(memoryOnlyStorage)persisted=await saveBatches();
   }
 
   const warnings=[];
