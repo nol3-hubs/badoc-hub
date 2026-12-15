@@ -611,11 +611,11 @@ test('GitHub automation performs one final refresh and a paired EOD save before 
 test('first scheduled reset upgrades a verified provisional EOD pair to final before clearing',()=>{
   const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   const helperStart=automation.indexOf('function shouldCaptureFinalEod({');
-  const helperEnd=automation.indexOf('\\n}\\n',helperStart)+2;
+  const helperEnd=automation.indexOf('\n}\n',helperStart)+2;
   assert.ok(helperStart!==-1&&helperEnd>helperStart,'EOD capture decision helper exists');
   const sandbox={};
   vm.createContext(sandbox);
-  vm.runInContext(automation.slice(helperStart,helperEnd)+'\\nthis.decide=shouldCaptureFinalEod;',sandbox);
+  vm.runInContext(automation.slice(helperStart,helperEnd)+'\nthis.decide=shouldCaptureFinalEod;',sandbox);
   const decide=sandbox.decide;
   const operationalDate='2026-12-15';
   const firstRunProvisional={
@@ -631,9 +631,9 @@ test('first scheduled reset upgrades a verified provisional EOD pair to final be
   assert.equal(decide({...firstRunProvisional,afterMidnightRecovery:true,markerDate:operationalDate,existingEod:false}),true,'after-midnight scheduled recovery can capture only when the marker matches and no EOD exists');
   assert.equal(decide({...firstRunProvisional,isRecover:true}),false,'confirmed recovery preserves an existing provisional pair');
   assert.equal(decide({...firstRunProvisional,isRecover:true,existingEod:false}),true,'confirmed recovery may build a pair only when none exists');
-  assert.match(automation,/if \\(IS_SCHEDULED && !afterMidnightRecovery && !kept\\.final\\)/,'normal 11 PM clear refuses a reused provisional pair');
+  assert.match(automation,/if \(IS_SCHEDULED && !afterMidnightRecovery && !kept\.final\)/,'normal 11 PM clear refuses a reused provisional pair');
   assert.match(automation,/normal 11 PM scheduled reset requires a FINAL EOD capture/,'the safe-stop reason is explicit');
-  assert.match(automation,/status\\.final!==true/,'a newly captured EOD pair must read back as final');
+  assert.match(automation,/status\.final!==true/,'a newly captured EOD pair must read back as final');
 });
 
 test('daily reset loads EOD Data, captures through its menu, then clears through Settings',()=>{
