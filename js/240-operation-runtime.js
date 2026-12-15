@@ -595,8 +595,18 @@ window.updateOperationProgress=function(){
     return norm(entry?.[1]??"");
   };
 
+  // Preserve first-upload time for CFR1 eligibility, but use the source batch
+  // time to order later status snapshots for the same first-seen parcel.
+  function cfr1SourceIsNewer(candidate,previous){
+    if(!previous)return true;
+    const candidateFirst=Number(candidate?.btime||0),previousFirst=Number(previous?.btime||0);
+    if(candidateFirst!==previousFirst)return candidateFirst>previousFirst;
+    const candidateBatch=Number(candidate?.batchTime||0),previousBatch=Number(previous?.batchTime||0);
+    if(candidateBatch!==previousBatch)return candidateBatch>previousBatch;
+    return Number(candidate?.ri||0)>Number(previous?.ri||0);
+  }
   const cfr1BatchRows=(Array.isArray(batches)?batches:[]).flatMap(b=>
-    Array.isArray(b?.rows)?b.rows.map((r,i)=>({r,btime:Number(r?._badoc_sourceUploadedAt||b?.time||0),ri:i,source:"uploaded-batch"})):[]
+    Array.isArray(b?.rows)?b.rows.map((r,i)=>({r,btime:Number(r?._badoc_sourceUploadedAt||b?.time||0),batchTime:Number(b?.time||0),ri:i,source:"uploaded-batch"})):[]
   );
   // Assigned Today Forward/Return exports are persisted outside the parcel
   // upload batches. Include their merged rows in CFR1 eligibility candidates.
@@ -616,7 +626,7 @@ window.updateOperationProgress=function(){
   });
   const cfr1Rows=[
     ...cfr1BatchRows,
-    ...cfr1DashboardRows.map((r,i)=>({r,btime:0,ri:i,source:"dashboard-merged"}))
+    ...cfr1DashboardRows.map((r,i)=>({r,btime:0,batchTime:0,ri:i,source:"dashboard-merged"}))
   ];
   const latestByKey=new Map();
   const cfr1PickupTimeByKey=new Map();
@@ -637,12 +647,12 @@ window.updateOperationProgress=function(){
     const pickup=cfr1PickUpTime(x.r);
     keys.forEach(key=>{
       const prev=latestByKey.get(key);
-      if(!prev || x.btime>prev.btime || (x.btime===prev.btime && x.ri>prev.ri)) latestByKey.set(key,x);
+      if(cfr1SourceIsNewer(x,prev))latestByKey.set(key,x);
       // Keep the newest non-empty Pick Up Time across all source uploads.
       // A newer delivery-status export may omit that field entirely.
       const prevPickup=cfr1PickupTimeByKey.get(key);
-      if(pickup && (!prevPickup || x.btime>prevPickup.btime || (x.btime===prevPickup.btime && x.ri>prevPickup.ri))){
-        cfr1PickupTimeByKey.set(key,{value:pickup,btime:x.btime,ri:x.ri});
+      if(pickup && (!prevPickup || cfr1SourceIsNewer(x,prevPickup))){
+        cfr1PickupTimeByKey.set(key,{value:pickup,btime:x.btime,batchTime:x.batchTime,ri:x.ri});
       }
     });
   });
@@ -657,11 +667,11 @@ window.updateOperationProgress=function(){
   // current.rows alone misses those external status updates.
   cfr1DashboardRows.forEach((r,ri)=>{
     const keys=cfr1LookupKeys(r); if(!keys.length)return;
-    const live={r,btime:Number.MAX_SAFE_INTEGER,ri};
+    const live={r,btime:Number.MAX_SAFE_INTEGER,batchTime:Number.MAX_SAFE_INTEGER,ri};
     const pickup=cfr1PickUpTime(r);
     keys.forEach(key=>{
       latestByKey.set(key,live);
-      if(pickup)cfr1PickupTimeByKey.set(key,{value:pickup,btime:Number.MAX_SAFE_INTEGER,ri});
+      if(pickup)cfr1PickupTimeByKey.set(key,{value:pickup,btime:Number.MAX_SAFE_INTEGER,batchTime:Number.MAX_SAFE_INTEGER,ri});
     });
   });
   // Resolve a saved CFR1 record using its original key plus both identifiers.
@@ -677,7 +687,7 @@ window.updateOperationProgress=function(){
     [...new Set(candidates)].forEach(candidateKey=>{
       const candidate=latestByKey.get(candidateKey);
       // On equal source recency, prefer the exact tracking-number match.
-      if(candidate && (!best || candidate.btime>best.btime)) best=candidate;
+      if(candidate && cfr1SourceIsNewer(candidate,best)) best=candidate;
     });
     return best;
   };
