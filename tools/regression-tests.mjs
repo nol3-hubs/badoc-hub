@@ -121,6 +121,34 @@ test('latest Forward/Return export merge preserves the prior pickup timestamp',(
   assert.match(core,/merged\[\"Parcel Status To\"\]=planningStatus;/);
 });
 
+test('dashboard uses the latest Assigned Today Status instead of stale Parcel Status To',()=>{
+  const app=makeDashboardStatusHarness([
+    {
+      'SLS Tracking Number':'SPEPHDELIVERED01','Order ID':'OID-DELIVERED01',
+      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
+      'Parcel Status To':'SOC_Staging','Status':'Delivered','_onholdExportSource':'Forward Order'
+    },
+    {
+      'SLS Tracking Number':'SPEPHDELIVERING02','Order ID':'OID-DELIVERING02',
+      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
+      'Parcel Status To':'SOC_LHTransporting','Status':'Delivering','_onholdExportSource':'Forward Order'
+    },
+    {
+      'SLS Tracking Number':'SPEPHONHOLD03','Order ID':'OID-ONHOLD03',
+      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
+      'Parcel Status To':'SOC_LHPacking','Status':'OnHold','_onholdExportSource':'Forward Order'
+    }
+  ]);
+  const rows=app.getParcelCountRows();
+  const statusByTn=new Map(rows.map(row=>[row['SLS Tracking Number'],row['Parcel Status To']]));
+  assert.equal(statusByTn.get('SPEPHDELIVERED01'),'DELIVERED',
+    'Delivered must not be masked by an older SOC_Staging field');
+  assert.equal(statusByTn.get('SPEPHDELIVERING02'),'DELIVERING',
+    'Delivering must not be masked by an older SOC_LHTransporting field');
+  assert.equal(statusByTn.get('SPEPHONHOLD03'),'ONHOLD',
+    'OnHold classification must use the Assigned Today status value');
+});
+
 test('row merge preserves known town and pickup data when newer export is blank',()=>{
   const merged=sandbox.mergeParcelRowsPreservingPickup({'SLS Tracking Number':'SPEPH123','Town Name':'BADOC','Pick Up Time':'2026-11-24 06:00','Status':'In Transit'},{'SLS Tracking Number':'SPEPH123','Town Name':'','Status':'Delivered','Pick Up Time':''});
   assert.equal(merged['Town Name'],'BADOC');assert.equal(merged['Pick Up Time'],'2026-11-24 06:00');assert.equal(merged.Status,'Delivered');
