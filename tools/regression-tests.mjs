@@ -608,6 +608,34 @@ test('GitHub automation performs one final refresh and a paired EOD save before 
   assert.match(automation,/HARD_CUTOFF_MS/);
 });
 
+test('first scheduled reset upgrades a verified provisional EOD pair to final before clearing',()=>{
+  const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
+  const helperStart=automation.indexOf('function shouldCaptureFinalEod({');
+  const helperEnd=automation.indexOf('\\n}\\n',helperStart)+2;
+  assert.ok(helperStart!==-1&&helperEnd>helperStart,'EOD capture decision helper exists');
+  const sandbox={};
+  vm.createContext(sandbox);
+  vm.runInContext(automation.slice(helperStart,helperEnd)+'\\nthis.decide=shouldCaptureFinalEod;',sandbox);
+  const decide=sandbox.decide;
+  const operationalDate='2026-12-15';
+  const firstRunProvisional={
+    isRecover:false,afterMidnightRecovery:false,markerDate:null,operationalDate,
+    existingEod:true,existingFinal:false,readinessVerified:true
+  };
+  assert.equal(decide(firstRunProvisional),true,'first scheduled run finalizes a same-date verified provisional pair when the marker is missing');
+  assert.equal(decide({...firstRunProvisional,readinessVerified:false}),false,'unverified provisional data cannot be promoted');
+  assert.equal(decide({...firstRunProvisional,markerDate:'2026-12-14'}),false,'a dated stale marker remains fail-closed');
+  assert.equal(decide({...firstRunProvisional,markerDate:operationalDate}),true,'a normal 11 PM run upgrades a provisional pair with a matching marker');
+  assert.equal(decide({...firstRunProvisional,existingFinal:true}),false,'an already-final capture is reused');
+  assert.equal(decide({...firstRunProvisional,afterMidnightRecovery:true}),false,'after-midnight recovery never rebuilds yesterday from a provisional pair');
+  assert.equal(decide({...firstRunProvisional,afterMidnightRecovery:true,markerDate:operationalDate,existingEod:false}),true,'after-midnight scheduled recovery can capture only when the marker matches and no EOD exists');
+  assert.equal(decide({...firstRunProvisional,isRecover:true}),false,'confirmed recovery preserves an existing provisional pair');
+  assert.equal(decide({...firstRunProvisional,isRecover:true,existingEod:false}),true,'confirmed recovery may build a pair only when none exists');
+  assert.match(automation,/if \\(IS_SCHEDULED && !afterMidnightRecovery && !kept\\.final\\)/,'normal 11 PM clear refuses a reused provisional pair');
+  assert.match(automation,/normal 11 PM scheduled reset requires a FINAL EOD capture/,'the safe-stop reason is explicit');
+  assert.match(automation,/status\\.final!==true/,'a newly captured EOD pair must read back as final');
+});
+
 test('daily reset loads EOD Data, captures through its menu, then clears through Settings',()=>{
   const automation=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   const eod=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
