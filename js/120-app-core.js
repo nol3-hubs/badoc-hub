@@ -3348,6 +3348,8 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   let firstMileCombinedRows=[];
   let firstMileAlertRows=[];
   let firstMileVisibleRows=[];
+  // Cancelled order/task matches are retained for Copy for Sheet only; the Pickup table keeps its existing filter.
+  let firstMileCancelledOrderGroups=[];
   function fmTodayExportRows(kind){
     const stored=getStoredFirstMile(kind);
     if(!stored||!Array.isArray(stored.rows))return [];
@@ -3426,6 +3428,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     if(unmatchedPanel)unmatchedPanel.hidden=true;
     if(alertControls)alertControls.hidden=true;
     firstMileAlertRows=[];
+    firstMileCancelledOrderGroups=[];
 
     if(!ordersData&&!tasksData){
       firstMileCombinedRows=[];
@@ -3518,6 +3521,13 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         matchIssue:matchIssue,
         pickupOrderOnly:true
       };
+    });
+
+    // Keep same-day cancelled order/task associations for the sheet copier only.
+    // The Pickup table below continues to exclude cancelled order rows as before.
+    firstMileCancelledOrderGroups=orderGroups.filter(group=>{
+      const order=group.eligibleOrders?.[0]||group.orders?.[0]||{};
+      return fmIsCancelledPickupOrder(order)&&group.taskDisabled===true;
     });
 
     // Preserve the existing order-cancellation rule.
@@ -3926,6 +3936,27 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   $("firstMileTaskStatusFilter")?.addEventListener("change",renderFirstMileCombined);
   $("copyFirstMileForSheet")?.addEventListener("click",async()=>{
     const sourceGroups=firstMileVisibleRows||[];
+    // Re-associate a visible standalone Disabled/Cancelled task with its
+    // cancelled Pickup Order for sheet copying when an exact task+point match
+    // exists. Rows with no matching Pickup Order remain standalone and keep
+    // pickup_order_id blank.
+    const sourceGroupsForSheet=sourceGroups.map(group=>{
+      if(group?.taskOnly!==true)return group;
+      const task=fmLatestTask(group)||group.tasks?.[0]||{};
+      const taskKey=fmNorm(fmPickupTaskNumber(task));
+      const pointKey=fmNorm(fmPickupPointId(task)||group.pickupPointId);
+      if(!pointKey)return group;
+      const matches=firstMileCancelledOrderGroups.filter(candidate=>{
+        const order=candidate.eligibleOrders?.[0]||candidate.orders?.[0]||{};
+        const candidateTask=fmLatestTask(candidate)||candidate.tasks?.[0]||{};
+        const candidateTaskKey=fmNorm(fmPickupTaskNumber(candidateTask));
+        const candidatePointKey=fmNorm(fmPickupPointId(order)||candidate.pickupPointId);
+        return candidatePointKey===pointKey&&(
+          taskKey ? candidateTaskKey===taskKey : !candidateTaskKey
+        );
+      });
+      return matches.length===1?matches[0]:group;
+    });
     // Exclude orders already canceled in yesterday's first-sync snapshot.
     // Current-day cancellations remain eligible for today's sheet.
     const todayParts=fmPickupBaselineDate().split("-").map(Number);
@@ -3935,7 +3966,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       previousOrderBaseline=await window.__badocPickupCloudReadBaseline?.("orders",previousDate);
     }catch(error){console.warn("Could not load yesterday's Pickup Orders baseline:",error);}
     const previousOrderStatuses=previousOrderBaseline?.byId||{};
-    const hasCanceledCandidates=sourceGroups.some(group=>{
+    const hasCanceledCandidates=sourceGroupsForSheet.some(group=>{
       if(group.taskOnly===true||group.isTaskOnlyInbounded===true||group.isTaskOnlyOnhold===true||group.taskDisabled===true)return false;
       const order=(group.eligibleOrders||[])[0];
       const status=fmNorm(order?fmPickupOrderStatus(order)||fmOrderSheetStatus(order):"");
@@ -3954,7 +3985,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       return;
     }
     let skippedPreviousDayCanceled=0;
-    const groups=sourceGroups.filter(group=>{
+    const groups=sourceGroupsForSheet.filter(group=>{
       if(group.taskOnly===true||group.isTaskOnlyInbounded===true||group.isTaskOnlyOnhold===true)return true;
       const order=(group.eligibleOrders||[])[0];
       if(!order)return true;
@@ -3994,8 +4025,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         const pointId=fmPickupPointId(task)||group.pickupPointId||"";
         const taskNumber=fmValue(task,["Pickup Task Number","Task Number","Pickup Task No","Task ID","task_id","pickup_task_number"]);
         const taskStatus=fmCombinedPickupStatus(group)||(group.isTaskOnlyInbounded?"Inbounded":"Onhold");
-        const isAcceptedTask=fmNorm(taskStatus)==="accepted";
-        const useDefaultPackaging=isAcceptedTask||group.isTaskOnlyOnhold===true;
+        // Standalone task rows still need the standard pickup packaging fields,
+        // including Cancelled and No matching order rows. The order ID stays blank below.
+        const useDefaultPackaging=true;
         const cells=[
           sheetDate,             // Date (Asia/Manila)
           pointId,               // Pickup Point ID
