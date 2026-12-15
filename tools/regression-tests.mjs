@@ -50,36 +50,6 @@ function makeParcelImportHarness(){
   return state;
 }
 
-function makeDashboardStatusHarness(exportRows){
-  const state={
-    window:{__badocOnholdExportRows:exportRows},
-    current:{valid:[],mis:[]},
-    norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),
-    spxTN:row=>String(row?.['SLS Tracking Number']??row?.['SPX TN']??row?.['Tracking Number']??'').trim().toUpperCase(),
-    isExceptionRow:()=>false,
-    badocLoadOnholdExportRows:()=>[],
-    badocOnholdStatus:row=>String(row?.['Parcel Status To']??'').trim().toUpperCase()==='ONHOLD',
-    allowedMap:()=>({BADOC:'Badoc'})
-  };
-  vm.createContext(state);
-  const metaStart=core.indexOf('const BADOC_ROW_META=new WeakMap();');
-  const metaEnd=core.indexOf('\nwindow.__badocRowMeta=badocRowMeta;',metaStart);
-  assert.notEqual(metaStart,-1,'parcel row metadata helper exists');
-  assert.notEqual(metaEnd,-1,'parcel row metadata helper boundary exists');
-  vm.runInContext(core.slice(metaStart,metaEnd),state);
-  const mergeStart=core.indexOf('function badocPickupTimeValue(row){');
-  const mergeEnd=core.indexOf('\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;',mergeStart);
-  assert.notEqual(mergeStart,-1,'parcel row merge helper exists');
-  assert.notEqual(mergeEnd,-1,'parcel row merge helper boundary exists');
-  vm.runInContext(core.slice(mergeStart,mergeEnd),state);
-  const rowsStart=core.indexOf('function getParcelCountRows(options={}){');
-  const rowsEnd=core.indexOf('\n// Parcel Records combines uploaded valid rows',rowsStart);
-  assert.notEqual(rowsStart,-1,'dashboard parcel population helper exists');
-  assert.notEqual(rowsEnd,-1,'dashboard parcel population helper boundary exists');
-  vm.runInContext(core.slice(rowsStart,rowsEnd),state);
-  return state;
-}
-
 test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
@@ -119,34 +89,6 @@ test('CSV parser rejects unclosed quotes and duplicate headers',()=>{
 test('latest Forward/Return export merge preserves the prior pickup timestamp',()=>{
   assert.match(core,/const merged=mergeParcelRowsPreservingPickup\(existing\|\|\{\},exportRow\);/);
   assert.match(core,/merged\[\"Parcel Status To\"\]=planningStatus;/);
-});
-
-test('dashboard uses the latest Assigned Today Status instead of stale Parcel Status To',()=>{
-  const app=makeDashboardStatusHarness([
-    {
-      'SLS Tracking Number':'SPEPHDELIVERED01','Order ID':'OID-DELIVERED01',
-      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
-      'Parcel Status To':'SOC_Staging','Status':'Delivered','_onholdExportSource':'Forward Order'
-    },
-    {
-      'SLS Tracking Number':'SPEPHDELIVERING02','Order ID':'OID-DELIVERING02',
-      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
-      'Parcel Status To':'SOC_LHTransporting','Status':'Delivering','_onholdExportSource':'Forward Order'
-    },
-    {
-      'SLS Tracking Number':'SPEPHONHOLD03','Order ID':'OID-ONHOLD03',
-      'Town Name':'BADOC','Current Station':'SOC 6','Destination Station':'BADOC HUB',
-      'Parcel Status To':'SOC_LHPacking','Status':'OnHold','_onholdExportSource':'Forward Order'
-    }
-  ]);
-  const rows=app.getParcelCountRows();
-  const statusByTn=new Map(rows.map(row=>[row['SLS Tracking Number'],row['Parcel Status To']]));
-  assert.equal(statusByTn.get('SPEPHDELIVERED01'),'DELIVERED',
-    'Delivered must not be masked by an older SOC_Staging field');
-  assert.equal(statusByTn.get('SPEPHDELIVERING02'),'DELIVERING',
-    'Delivering must not be masked by an older SOC_LHTransporting field');
-  assert.equal(statusByTn.get('SPEPHONHOLD03'),'ONHOLD',
-    'OnHold classification must use the Assigned Today status value');
 });
 
 test('row merge preserves known town and pickup data when newer export is blank',()=>{

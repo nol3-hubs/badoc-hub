@@ -1785,27 +1785,15 @@ function getParcelCountRows(options={}){
     if(!exportRow||(!includeExemptions&&isExceptionRow(exportRow)))return;
     const key=keyOf(spxTN(exportRow));
     if(!key)return;
-    // Assigned Today exports carry the authoritative current status in
-    // their raw "Status" column. Some rows also contain an older
-    // "Parcel Status To" value from the inbound export; do not let that
-    // stale field override Delivered / Delivering / OnHold in dashboard metrics.
-    const assignedExport=!!exportRow?._onholdExportSource;
-    const rawStatus=String((
-      assignedExport
-        ?(exportRow?.["Status"]||exportRow?.["Parcel Status To"]||exportRow?.["Status To"]||exportRow?.["TO Status"]||"")
-        :(badocRowMeta(exportRow)?.status||statusOf(exportRow)||"")
-    )).trim();
+    const rawStatus=String(badocRowMeta(exportRow)?.status||statusOf(exportRow)||"").trim();
     const normalized=statusNorm(rawStatus);
     if(!normalized)return;
-    const statusForPlanning=assignedExport
-      ?{...exportRow,"Parcel Status To":rawStatus}
-      :exportRow;
 
     // Preserve Delivering / Delivered. Other statuses enter the On-Hold
     // bucket only when their Pick Up Time is today before 3:00 PM Manila time.
     const planningStatus=/(^|\s)DELIVERING$/.test(normalized)?"DELIVERING":
       /(^|\s)DELIVERED$/.test(normalized)?"DELIVERED":
-      badocOnholdStatus(statusForPlanning)?"ONHOLD":normalized;
+      badocOnholdStatus(exportRow)?"ONHOLD":normalized;
 
     const existingIndex=rowIndexByTn.get(key);
     const existing=existingIndex===undefined?null:rows[existingIndex];
