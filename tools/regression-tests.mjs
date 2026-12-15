@@ -837,15 +837,16 @@ test('Standalone pickup tasks explicitly show when no matching order exists',()=
 });
 
 
-test('Pickup Orders without a task number match by Pickup Point ID and use the latest named rider',()=>{
+test('Pickup Orders without a task number match by Pickup Point ID and exact Assigned/Create Time',()=>{
   const start=core.indexOf('const orderGroups=orderRows.map(order=>{');
-  const end=core.indexOf('// Preserve the existing order-cancellation rule',start);
+  const end=core.indexOf('// A single task cannot identify multiple orders',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const matching=core.slice(start,end);
   assert.match(matching,/\}else if\(pointKey\)\{/);
-  assert.match(matching,/const namedCandidates=candidates\.filter\(task=>fmTaskDriverName\(task\)\)/);
-  assert.match(matching,/fmLatestTask\(\{tasks:namedCandidates\.length\?namedCandidates:candidates\}\)/);
-  assert.match(matching,/else if\(candidates\.length===1\)/);
+  assert.match(matching,/fmResolvePickupTaskByAssignedTime\(tasksByPickupPoint\.get\(pointKey\)\|\|\[\],assignedTimeMs\)/);
+  assert.match(matching,/const matchedTasks=candidates\.length===1\?candidates:\[\]/);
+  assert.match(matching,/matchMethod=matchedTasks\.length[\s\S]*\?\(fmHasPickupTaskNumber\(orderTaskNumber\)\?\"task-number\":\"point-time\"\)/);
+  assert.doesNotMatch(matching,/fmLatestTask\(\{tasks:namedCandidates/);
 });
 
 test('Pickup Copy for Sheet restores cancelled order IDs while unmatched task rows keep defaults and a blank order ID',()=>{
