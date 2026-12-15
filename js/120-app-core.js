@@ -56,16 +56,37 @@ function openDB(){
   });
   return dbReady;
 }
+function parcelBatchForStorage(batch){
+  // Keep only source data in IndexedDB. valid/mis are derived from rows and
+  // are rebuilt for the live dashboard whenever a batch is loaded.
+  return {name:batch.name,time:batch.time,rows:batch.rows};
+}
+function hydrateParcelBatch(batch){
+  const rows=Array.isArray(batch?.rows)?batch.rows:[];
+  const classified=classify(rows);
+  return {...batch,rows,valid:classified.valid,mis:classified.mis};
+}
 async function loadBatches(){
   try{
     const db=await openDB();
     if(!db){ batches=[]; current=null; return; }
-    batches=await new Promise((resolve,reject)=>{
+    const storedBatches=await new Promise((resolve,reject)=>{
       const r=db.transaction(STORE,"readonly").objectStore(STORE).getAll();
       r.onsuccess=()=>resolve((r.result||[]).filter(b=>b && b.name && Array.isArray(b.rows)).sort((a,b)=>b.time-a.time));
       r.onerror=()=>reject(r.error);
     });
+    const needsCompactMigration=storedBatches.some(batch=>
+      Object.prototype.hasOwnProperty.call(batch,"valid") ||
+      Object.prototype.hasOwnProperty.call(batch,"mis")
+    );
+    batches=storedBatches.map(hydrateParcelBatch);
     current=mergeAllBatches();
+    // One-time local migration. Source rows are kept unchanged; only the
+    // duplicate derived arrays are removed from the IndexedDB representation.
+    if(needsCompactMigration){
+      const migrated=await saveBatches();
+      if(!migrated)console.warn("Parcel storage compaction was not completed; the previous IndexedDB records were retained.");
+    }
   }catch(e){console.error(e); batches=[]; current=null; setBadocStorageHealth("memory-only","Parcel data could not be loaded from IndexedDB: "+String(e?.message||e));}
 }
 async function saveBatches(){
@@ -79,7 +100,7 @@ async function saveBatches(){
       tx.onabort=()=>reject(tx.error||new Error("Parcel Count storage transaction was aborted."));
       // The store uses an auto-increment key. Do not supply an undefined key.
       batches.forEach(b=>{
-        const copy={name:b.name,time:b.time,rows:b.rows,valid:b.valid,mis:b.mis};
+        const copy=parcelBatchForStorage(b);
         st.add(copy);
       });
     });

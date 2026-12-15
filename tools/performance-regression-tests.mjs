@@ -3,9 +3,59 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const read=path=>readFileSync(resolve(root,path),'utf8');
+
+test('Parcel batch local persistence stores source rows only and rebuilds runtime classifications',()=>{
+  const core=read('js/120-app-core.js');
+  const helperStart=core.indexOf('function parcelBatchForStorage(batch){');
+  const helperEnd=core.indexOf('\nasync function loadBatches(){',helperStart);
+  assert.notEqual(helperStart,-1,'parcel storage helper exists');
+  assert.notEqual(helperEnd,-1,'parcel storage helper boundary exists');
+
+  const sandbox={
+    classify:rows=>({
+      valid:rows.filter(row=>row.route==='valid').map(row=>({...row,_area:'Badoc'})),
+      mis:rows.filter(row=>row.route==='mis').map(row=>({...row,_area:'Misrouted'}))
+    })
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(core.slice(helperStart,helperEnd),sandbox);
+
+  const rows=[
+    {'SLS Tracking Number':'SPX-001',route:'valid',_badoc_sourceUploadedAt:1760000000000,_badoc_sourceBatchId:'batch-a',extra:'kept'},
+    {'SLS Tracking Number':'SPX-002',route:'mis',_badoc_sourceUploadedAt:1760000000000,_badoc_sourceBatchId:'batch-a',extra:'also kept'},
+    {'SLS Tracking Number':'SPX-003',route:'outside',_badoc_sourceUploadedAt:1760000000000,_badoc_sourceBatchId:'batch-a',extra:'untouched'}
+  ];
+  const original={name:'parcel.csv',time:1760000000000,rows,duplicates:1,valid:[{old:'derived'}],mis:[{old:'derived'}]};
+  const compact=JSON.parse(JSON.stringify(sandbox.parcelBatchForStorage(original)));
+  assert.deepEqual(Object.keys(compact).sort(),['name','rows','time']);
+  assert.deepEqual(compact.rows,rows,'every original source field is preserved');
+
+  const hydrated=JSON.parse(JSON.stringify(sandbox.hydrateParcelBatch(compact)));
+  assert.deepEqual(hydrated.rows,rows,'rehydration does not alter source rows');
+  assert.deepEqual(hydrated.valid,[{...rows[0],_area:'Badoc'}]);
+  assert.deepEqual(hydrated.mis,[{...rows[1],_area:'Misrouted'}]);
+
+  const oldBytes=Buffer.byteLength(JSON.stringify({...original,valid:sandbox.classify(rows).valid,mis:sandbox.classify(rows).mis}));
+  const newBytes=Buffer.byteLength(JSON.stringify(compact));
+  assert.ok(newBytes<oldBytes,'removing persisted derived arrays reduces stored JSON size');
+
+  const loadStart=core.indexOf('async function loadBatches(){');
+  const saveStart=core.indexOf('async function saveBatches(){',loadStart);
+  const saveEnd=core.indexOf('\nwindow.__badocExportLocalParcelBackup',saveStart);
+  assert.ok(loadStart!==-1&&saveStart>loadStart&&saveEnd>saveStart,'load and save routines exist');
+  const loadCode=core.slice(loadStart,saveStart);
+  const saveCode=core.slice(saveStart,saveEnd);
+  assert.match(loadCode,/storedBatches\.map\(hydrateParcelBatch\)/);
+  assert.match(loadCode,/needsCompactMigration/);
+  assert.match(loadCode,/await saveBatches\(\)/);
+  assert.match(saveCode,/parcelBatchForStorage\(b\)/);
+  assert.doesNotMatch(saveCode,/valid:b\.valid|mis:b\.mis/);
+});
+
 
 test('Actual Scanned defers the large table render until its page is active',()=>{
   const actual=read('actual-scanned.js');
