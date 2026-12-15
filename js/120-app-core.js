@@ -199,13 +199,28 @@ window.__badocParseCSV=parseCSV;
 
 function spxTN(r){return badocRowMeta(r).tn}
 
+function parcelRowsEqual(a,b){
+  const left=Object.keys(a&&typeof a==="object"?a:{}).sort();
+  const right=Object.keys(b&&typeof b==="object"?b:{}).sort();
+  if(left.length!==right.length)return false;
+  for(let i=0;i<left.length;i++){
+    if(left[i]!==right[i])return false;
+    const av=a[left[i]],bv=b[right[i]];
+    if(Object.is(av,bv))continue;
+    let aj,bj;
+    try{aj=JSON.stringify(av);bj=JSON.stringify(bv)}catch(e){return false}
+    if(aj!==bj)return false;
+  }
+  return true;
+}
+
 async function importParcelCsvText(text,fileName="export_forward_order.csv",source="file") {
-  const csvText=String(text||"").replace(/^\uFEFF/,"").trim();
+  const csvText=String(text||"").replace(/^\\uFEFF/,"").trim();
   if(!csvText)throw Error("The SPX export file was empty.");
-  if(/^([\\{\\[]|<!doctype|<html)/i.test(csvText))throw Error("SPX returned a JSON or HTML response instead of a CSV export.");
+  if(/^([\\\\{\\\\[]|<!doctype|<html)/i.test(csvText))throw Error("SPX returned a JSON or HTML response instead of a CSV export.");
   const rows=parseCSV(csvText);
   if(!rows.length){
-    const header=csvText.split(/\\r?\\n/,1)[0]||"";
+    const header=csvText.split(/\\\\r?\\\\n/,1)[0]||"";
     if(!/SPX|Tracking|Order|Status/i.test(header))throw Error("The SPX export contains no parcel rows and its CSV header could not be recognized.");
     // A header-only CSV is a valid zero-result export (common for OnHold).
     // Keep the existing parcel batches unchanged and report a successful no-op.
@@ -216,42 +231,77 @@ async function importParcelCsvText(text,fileName="export_forward_order.csv",sour
     const out=[],tn=spxTN(r),oid=norm(r?.["Order ID"]??r?.["Order Id"]??"");
     if(tn)out.push("TN:"+tn);if(oid)out.push("OID:"+oid);return out;
   };
+
+  // Compare imports against the already-merged operational dataset, not every
+  // historical batch. This prevents old copies from masking the latest state.
+  const existingData=Array.isArray(current?.rows)?current:mergeAllBatches();
   const existingByAlias=new Map();
-  (Array.isArray(batches)?batches:[]).forEach(b=>(Array.isArray(b?.rows)?b.rows:[]).forEach(r=>aliasesFor(r).forEach(alias=>existingByAlias.set(alias,r))));
-  const seen=new Map(),uniqueRows=[];let added=0,updated=0,dupes=0;
+  (Array.isArray(existingData?.rows)?existingData.rows:[]).forEach(r=>{
+    aliasesFor(r).forEach(alias=>{if(!existingByAlias.has(alias))existingByAlias.set(alias,r)});
+  });
+
+  // First collapse duplicates inside this one SPX file.
+  const seen=new Map(),uniqueRows=[];let dupes=0;
   const importTime=Date.now(),batchId=`${importTime.toString(36)}-${Math.random().toString(36).slice(2,8)}`;
   rows.forEach(raw=>{
     const aliases=aliasesFor(raw);if(!aliases.length)return;
-    const matchedIndex=aliases.map(alias=>seen.get(alias)).find(index=>index!==undefined);
-    const existing=aliases.map(alias=>existingByAlias.get(alias)).find(Boolean);
     const row={...raw};
     if(!Number(row._badoc_sourceUploadedAt))row._badoc_sourceUploadedAt=importTime;
     if(!row._badoc_sourceBatchId)row._badoc_sourceBatchId=batchId;
-    if(matchedIndex!==undefined){uniqueRows[matchedIndex]=mergeParcelRowsPreservingPickup(uniqueRows[matchedIndex],row);updated++;dupes++;}
-    else{if(existing){const merged=mergeParcelRowsPreservingPickup(existing,row);uniqueRows.push(merged);updated++;dupes++;}else{uniqueRows.push(row);added++;}}
-    const index=matchedIndex!==undefined?matchedIndex:uniqueRows.length-1;
-    aliases.forEach(alias=>seen.set(alias,index));
+    const matchedIndex=aliases.map(alias=>seen.get(alias)).find(index=>index!==undefined);
+    if(matchedIndex!==undefined){
+      uniqueRows[matchedIndex]=mergeParcelRowsPreservingPickup(uniqueRows[matchedIndex],row);
+      dupes++;
+    }else{
+      const index=uniqueRows.length;
+      uniqueRows.push(row);
+      aliases.forEach(alias=>seen.set(alias,index));
+    }
   });
 
   if(!uniqueRows.length)throw Error("The SPX export contained no rows with a usable parcel identifier (SPX TN or Order ID).");
+
+  // Persist only genuinely new parcels or rows that change the existing record.
+  // Unchanged exports are successful no-ops and do not create another full batch.
   const normalizedImportRows=mergeRowsUnique(uniqueRows);
-  // Validate the local settings write before mutating the parcel batches. Once the
-  // batch is committed below, later UI refresh errors must never be reported as
-  // an import failure: the parcel data has already changed.
+  const deltaRows=[];let added=0,updated=0;
+  normalizedImportRows.forEach(row=>{
+    const existing=aliasesFor(row).map(alias=>existingByAlias.get(alias)).find(Boolean);
+    if(existing){
+      const merged=mergeParcelRowsPreservingPickup(existing,row);
+      if(parcelRowsEqual(existing,merged)){
+        dupes++;
+        return;
+      }
+      deltaRows.push(merged);
+      updated++;
+    }else{
+      deltaRows.push(row);
+      added++;
+    }
+  });
+
+  // Validate the local settings write before mutating the parcel batches. Once a
+  // delta batch is committed below, later UI refresh errors must never be reported
+  // as an import failure: the parcel data has already changed.
   saveTownSettings();
-  const newBatch={name:fileName,time:Date.now(),rows:normalizedImportRows,duplicates:dupes,updated,uploadedBy:role,source};
-  batches.unshift(newBatch);
-  
-  current=mergeAllBatches();
-  const persisted=await saveBatches();
+  let persisted=true;
+  if(deltaRows.length){
+    const newBatch={name:fileName,time:importTime,rows:deltaRows,duplicates:dupes,updated,uploadedBy:role,source};
+    batches.unshift(newBatch);
+    current=mergeAllBatches();
+    persisted=await saveBatches();
+  }else{
+    current=existingData;
+  }
 
   const warnings=[];
   try{render();}catch(error){warnings.push("Parcel data was imported, but the dashboard view could not refresh: "+String(error?.message||error));console.error("Parcel import committed; dashboard render failed:",error);}
-  try{window.__badocRenderForecastBoard?.();}catch(error){warnings.push("Forecast board refresh failed: "+String(error?.message||error));console.error("Parcel import committed; forecast render failed:",error);}
+  try{window.__badocRenderForecastBoard?.();}catch(error){warnings.push("Forecast board refresh failed: "+String(error?.message||error));console.error("Forecast board refresh failed:",error);}
   // Keep the user's current section selected after automatic SPX imports.
   // Manual/file imports retain the original behavior of returning to Planning Board.
   if(!/^spx-(?:inbound|delivery)$/i.test(String(source||""))){
-    try{showPage("dashboard");}catch(error){warnings.push("Navigation refresh failed: "+String(error?.message||error));console.error("Parcel import committed; navigation refresh failed:",error);}
+    try{showPage("dashboard");}catch(error){warnings.push("Navigation refresh failed: "+String(error?.message||error));console.error("Navigation refresh failed:",error);}
   }
   if(!persisted)warnings.push("The import is available in this session, but IndexedDB could not confirm a local save. Keep this tab open and retry storage before closing it.");
   return {total:normalizedImportRows.length,added,updated,duplicates:dupes,name:fileName,persisted,warnings};
