@@ -882,15 +882,11 @@ test('Pickup missing-task-number fallback matches a unique Pickup Point ID plus 
   const helper=extract('function fmResolvePickupTaskByAssignedTime(candidates,assignedTimeMs){','  const FM_PICKUP_BASELINE_KEYS={');
   const sandbox={
     fmValue:(row,aliases)=>String(row?.createTime??""),
-    fmDateTimeMs:value=>{
-      const match=String(value??"").match(/^(\\d{4})\\/(\\d{2})\\/(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})$/);
-      if(!match)return NaN;
-      return Date.UTC(Number(match[1]),Number(match[2])-1,Number(match[3]),Number(match[4]),Number(match[5]),Number(match[6]));
-    }
+    fmDateTimeMs:value=>Date.parse(String(value??"").replaceAll("/","-").replace(" ","T"))
   };
   vm.createContext(sandbox);
-  vm.runInContext(helper+"\\nthis.resolve=fmResolvePickupTaskByAssignedTime;",sandbox);
-  const assigned=Date.UTC(2026,11,15,3,56,16);
+  vm.runInContext(helper+String.fromCharCode(10)+"this.resolve=fmResolvePickupTaskByAssignedTime;this.clear=fmClearDuplicatePickupTaskMatches;",sandbox);
+  const assigned=Date.parse("2026-12-15T03:56:16");
   const task={pickupTaskNumber:"PT20261215KSFGW",createTime:"2026/12/15 03:56:16"};
   const unique=sandbox.resolve([task],assigned);
   assert.equal(unique.tasks.length,1);
@@ -900,20 +896,30 @@ test('Pickup missing-task-number fallback matches a unique Pickup Point ID plus 
   const ambiguous=sandbox.resolve([
     {pickupTaskNumber:"PT20261215KSFCS",createTime:"2026/12/15 03:54:26"},
     {pickupTaskNumber:"PT20261215KS9WH",createTime:"2026/12/15 03:54:26"}
-  ],Date.UTC(2026,11,15,3,54,26));
+  ],Date.parse("2026-12-15T03:54:26"));
   assert.equal(ambiguous.tasks.length,0);
   assert.equal(ambiguous.matchIssue,"ambiguous");
 
-  const mismatch=sandbox.resolve([task],Date.UTC(2026,11,15,3,56,17)+10000);
+  const mismatch=sandbox.resolve([task],Date.parse("2026-12-15T03:56:27"));
   assert.equal(mismatch.tasks.length,0);
   assert.equal(mismatch.matchIssue,"");
+
+  const sharedTask=task;
+  const duplicate=sandbox.clear([
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:""},
+    {tasks:[sharedTask],taskDisabled:false,matchIssue:""}
+  ]);
+  assert.equal(duplicate[0].tasks.length,0);
+  assert.equal(duplicate[1].tasks.length,0);
+  assert.equal(duplicate[0].matchIssue,"ambiguous");
+  assert.equal(duplicate[1].matchIssue,"ambiguous");
 });
 
 test('Cancelled orders with uniquely matched Accepted tasks are kept for Copy for Sheet',()=>{
-  assert.match(core,/fmIsCancelledPickupOrder\\(order\\)&&group\\.tasks\\?\\.length===1&&group\\.matchIssue!==\\"ambiguous\\"/);
-  assert.match(core,/firstMileCancelledOrderGroups\\.filter\\(candidate=>/);
-  assert.match(core,/const sameTaskObject=\\(candidate\\.tasks\\|\\|\\[\\]\\)\\.includes\\(task\\)/);
-  assert.match(core,/No verified pickup Order ID in SPX Tasks export/);
+  assert.ok(core.includes('return fmIsCancelledPickupOrder(order)&&group.tasks?.length===1&&group.matchIssue!=="ambiguous";'));
+  assert.ok(core.includes('const sameTaskObject=(candidate.tasks||[]).includes(task);'));
+  assert.ok(core.includes('if(order&&fmIsCancelledPickupOrder(order))return fmPickupOrderOnlyStatus(order)||"Cancelled";'));
+  assert.ok(core.includes('No verified pickup Order ID in SPX Tasks export'));
 });
 
 test('Pickup combined list excludes cancelled and disabled orders even when a task is disabled',()=>{
