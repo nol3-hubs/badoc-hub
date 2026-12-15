@@ -242,7 +242,8 @@ async function importParcelCsvText(text,fileName="export_forward_order.csv",sour
 
   // First collapse duplicates inside this one SPX file.
   const seen=new Map(),uniqueRows=[];let dupes=0;
-  const importTime=Date.now(),batchId=`${importTime.toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+  const latestBatchTime=(Array.isArray(batches)?batches:[]).reduce((latest,batch)=>Math.max(latest,Number(batch?.time)||0),0);
+  const importTime=Math.max(Date.now(),latestBatchTime+1),batchId=`${importTime.toString(36)}-${Math.random().toString(36).slice(2,8)}`;
   rows.forEach(raw=>{
     const aliases=aliasesFor(raw);if(!aliases.length)return;
     const row={...raw};
