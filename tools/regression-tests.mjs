@@ -45,8 +45,8 @@ function makeParcelImportHarness(){
     return {name:"Combined uploads",time:Date.now(),rows,valid:classified.valid,mis:classified.mis,combined:true};
   };
   vm.createContext(state);
-  vm.runInContext(extract('function parcelRowsEqual(a,b){','\\nasync function importParcelCsvText'),state);
-  vm.runInContext(extract('async function importParcelCsvText','\\nconst EXCEPTION_TN_KEY'),state);
+  vm.runInContext(extract('function parcelRowsEqual(a,b){','\nasync function importParcelCsvText'),state);
+  vm.runInContext(extract('async function importParcelCsvText','\nconst EXCEPTION_TN_KEY'),state);
   return state;
 }
 
