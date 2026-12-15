@@ -39,6 +39,26 @@ function addDays(key, amount) {
 }
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
+function shouldCaptureFinalEod({
+  isRecover,
+  afterMidnightRecovery,
+  markerDate,
+  operationalDate,
+  existingEod,
+  existingFinal,
+  readinessVerified
+}) {
+  if (isRecover) return !existingEod;
+  const markerIsStale = markerDate !== operationalDate;
+  // After midnight, never rebuild yesterday from the new day's live CFR1 data.
+  if (afterMidnightRecovery) return !markerIsStale && !existingEod;
+  // On the first scheduled reset (no shared marker yet), promote a same-date
+  // provisional pair only when its original source-readiness check was verified.
+  const canFinalizeFirstRunProvisional =
+    markerDate == null && existingEod && !existingFinal && readinessVerified === true;
+  return !existingFinal && (!markerIsStale || canFinalizeFirstRunProvisional);
+}
+
 const startedAt = manilaNow();
 // Manual preflight checks today's data; scheduled recovery after midnight captures yesterday's operations.
 const operationalDate = IS_RECOVER
@@ -279,15 +299,21 @@ try {
   const existingFinal = !!eodState.final;
   console.log('EOD state for ' + operationalDate + ': ' + JSON.stringify(eodState));
   const markerIsStale = markerDate !== operationalDate;
-  // Normal run: capture a fresh FINAL snapshot unless one already exists (retry after a partial
-  // failure) or the marker is stale (live data may mix days). Recovery: keep any existing
-  // snapshot, and only capture from live data when none exists.
-  // At 11 PM, refresh a provisional snapshot into a FINAL capture. After
-  // midnight, keep an already readiness-verified provisional snapshot instead
-  // of rebuilding the prior day from the new day's live CFR1 ledger.
+  // A normal 11 PM run must turn a provisional pair into a final capture.
+  // The first reset has no shared marker yet, so a same-date, readiness-verified
+  // provisional pair is a valid anchor for finalization after the fresh cloud pull.
+  // A dated stale marker remains fail-closed. After midnight, preserve any existing
+  // verified pair rather than rebuilding yesterday from the new day's live CFR1 ledger.
   const afterMidnightRecovery = startedAt.hour < 2;
-  const shouldCapture = IS_RECOVER ? !existingEod
-    : (!markerIsStale && (afterMidnightRecovery ? !existingEod : !existingFinal));
+  const shouldCapture = shouldCaptureFinalEod({
+    isRecover: IS_RECOVER,
+    afterMidnightRecovery,
+    markerDate,
+    operationalDate,
+    existingEod,
+    existingFinal,
+    readinessVerified: eodState.readinessVerified === true
+  });
   if (markerIsStale && !existingEod && !IS_RECOVER) {
     throw new Error(
       'SAFE SKIP: reset marker is ' + (markerDate || 'missing') + ' instead of ' + operationalDate +
@@ -296,9 +322,11 @@ try {
       'If you have checked the numbers, run this workflow manually with mode=recover-reset and confirm=RESET.'
     );
   }
-  if (markerIsStale && existingEod) {
+  if (markerIsStale && existingEod && !shouldCapture) {
     console.log('RECOVERY: date-specific Daily History and CFR snapshots are already verified for ' + operationalDate +
-      '; preserve those snapshots and continue to the guarded reset without recapturing mixed working data.');
+      '; preserve those snapshots and continue only when the run mode permits reusing this capture.');
+  } else if (markerDate == null && shouldCapture) {
+    console.log('FIRST RESET: shared reset marker is missing; upgrading the same-date readiness-verified provisional EOD pair to a final capture after the fresh cloud refresh.');
   }
 
   if (!windowOk(manilaNow())) throw new Error('SAFE STOP: cloud preflight finished outside the 11 PM operational reset window.');
@@ -373,6 +401,9 @@ try {
       }
       return {date:date,captureId:status.captureId,final:!!status.final,verified:true};
     }, operationalDate, "reverify existing EOD pair");
+    if (IS_SCHEDULED && !afterMidnightRecovery && !kept.final) {
+      throw new Error("SAFE STOP: a normal 11 PM scheduled reset requires a FINAL EOD capture. The existing snapshot is provisional; operational data remains intact.");
+    }
     console.log("Using existing verified EOD pair without recapturing: "+JSON.stringify(kept));
   }
 
