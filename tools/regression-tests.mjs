@@ -683,7 +683,8 @@ test('EOD save is blocked unless every required source is verified and reset pre
   assert.match(reset,/await hasVerifiedEod\(operationalDate\)/);
   assert.match(auto,/waitForEodSourceChecks/);
   assert.match(auto,/window\.__badocCheckEodReadiness/);
-  assert.match(auto,/afterMidnightRecovery \? !existingEod/);
+  assert.match(auto,/function shouldCaptureFinalEod\(/);
+  assert.match(auto,/if \(afterMidnightRecovery\) return !markerIsStale && !existingEod/);
 });
 
 
