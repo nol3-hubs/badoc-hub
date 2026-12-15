@@ -323,19 +323,13 @@
           window.__badocSharedPullNow(),
           new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 90 seconds. Check the Firebase connection and retry.")),90000))
         ]);
-        // Only a fully successful run is allowed to complete the one-time
-        // post-reset CFR1 membership rebuild and capture/repair the 3 PM snapshot.
-        const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
-        if(allSyncStepsSucceeded){
-          window.__badocSyncAllSnapshotReadyAt=Date.now();
-          window.updateOperationProgress?.();
-          window.__badocSyncAllSnapshotReadyAt=0;
-          states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
-        }else{
-          // Refresh ordinary dashboard status, but do not mark CFR1's full
-          // post-reset rebuild as complete when any required task failed/skipped.
-          window.updateOperationProgress?.();
-        }
+        // This marker is set only after every Sync All task and the final
+        // authoritative cloud pull have completed. The dashboard may now
+        // capture/repair today's immutable 3 PM population.
+        window.__badocSyncAllSnapshotReadyAt=Date.now();
+        window.updateOperationProgress?.();
+        window.__badocSyncAllSnapshotReadyAt=0;
+        states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
       }catch(error){
         console.warn("Sync All final shared cloud refresh failed:",error);
         states[0]=fail("SPX sync steps finished, but shared cloud refresh failed: "+(error&&error.message||"Unknown error"));
