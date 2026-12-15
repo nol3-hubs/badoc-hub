@@ -1,3 +1,27 @@
+function badocVolumeSnapshotNeedsRepair(snapshot,lastSync,liveRowCount){
+  if(!snapshot||!Array.isArray(snapshot.rows)||!lastSync)return false;
+  if(Number(lastSync.fail||0)!==0||Number(lastSync.skip||0)!==0)return false;
+  // New snapshots carry an explicit marker proving they were taken only after
+  // Sync All and its final shared-cloud refresh completed.
+  if(Number(snapshot.syncAllSnapshotReadyAt||0)>0)return false;
+  const capturedAt=Number(snapshot.capturedAt||snapshot.savedAt||0);
+  const completedAt=Number(lastSync.at||0);
+  if(!capturedAt||!completedAt||completedAt<capturedAt)return false;
+  const startedAt=Number(lastSync.startedAt||0);
+  // Legacy Sync All markers did not record startedAt. For those only, use a
+  // narrow completion window plus a large population mismatch as evidence of
+  // the known partial-snapshot race.
+  const capturedDuringSync=startedAt>0
+    ?capturedAt>=startedAt&&capturedAt<=completedAt
+    :completedAt-capturedAt<=15*60*1000;
+  if(!capturedDuringSync)return false;
+  const savedCount=snapshot.rows.length;
+  const currentCount=Math.max(0,Number(liveRowCount)||0);
+  const populationIsMateriallyLarger=currentCount>=Math.max(savedCount+50,savedCount*10);
+  return populationIsMateriallyLarger;
+}
+window.__badocVolumeSnapshotNeedsRepair=badocVolumeSnapshotNeedsRepair;
+
 window.updateOperationProgress=function(){
   const allRows=Array.isArray(current?.valid)?current.valid:[];
   const norm=v=>String(v??"").trim().replace(/[_-]+/g," ").replace(/\s+/g," ").toUpperCase();
