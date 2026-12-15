@@ -838,7 +838,7 @@ test('Standalone pickup tasks explicitly show when no matching order exists',()=
 
 
 test('Pickup Orders without a task number match by Pickup Point ID and exact Assigned/Create Time',()=>{
-  const start=core.indexOf('const orderGroups=orderRows.map(order=>{');
+  const start=core.indexOf('let orderGroups=orderRows.map(order=>{');
   const end=core.indexOf('// A single task cannot identify multiple orders',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const matching=core.slice(start,end);
