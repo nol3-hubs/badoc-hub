@@ -152,7 +152,7 @@ test('dashboard uses the latest Assigned Today Status instead of stale Parcel St
 test('daily volume snapshot repair detects a partial capture from the same completed Sync All run',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const start=runtime.indexOf('function badocVolumeSnapshotNeedsRepair(');
-  const end=runtime.indexOf('\\nwindow.__badocVolumeSnapshotNeedsRepair=',start);
+  const end=runtime.indexOf('\nwindow.__badocVolumeSnapshotNeedsRepair=',start);
   assert.notEqual(start,-1,'snapshot repair decision helper exists');
   assert.notEqual(end,-1,'snapshot repair helper boundary exists');
   const isolated={};
@@ -180,15 +180,15 @@ test('3 PM snapshot capture waits for Sync All and Assigned Today readiness and 
   const end=runtime.indexOf('// Volume Forecast:',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const capture=runtime.slice(start,end);
-  assert.match(capture,/window\\.__badocSyncAllInProgress!==true/);
-  assert.match(capture,/window\\.__badocOnholdExportsLoaded===true/);
-  assert.match(capture,/replaceCapturedAt:replaceVolumeSnapshotCapturedAt/);
-  assert.match(core,/window\\.__badocOnholdExportsLoaded=false/);
-  assert.match(core,/window\\.__badocOnholdExportsLoaded=true/);
-  assert.match(syncAll,/window\\.__badocSyncAllSnapshotReadyAt=Date\\.now\\(\\)/);
-  assert.match(syncAll,/startedAt,ok:nOk,skip:nSkip,fail:nFail/);
-  assert.match(cloud,/existingCapture!==expectedOldCapture/);
-  assert.match(cloud,/delete payloadData\\.replaceCapturedAt/);
+  assert.ok(capture.includes('window.__badocSyncAllInProgress!==true'));
+  assert.ok(capture.includes('window.__badocOnholdExportsLoaded===true'));
+  assert.ok(capture.includes('replaceCapturedAt:replaceVolumeSnapshotCapturedAt'));
+  assert.ok(core.includes('window.__badocOnholdExportsLoaded=false'));
+  assert.ok(core.includes('window.__badocOnholdExportsLoaded=true'));
+  assert.ok(syncAll.includes('window.__badocSyncAllSnapshotReadyAt=Date.now()'));
+  assert.ok(syncAll.includes('startedAt,ok:nOk,skip:nSkip,fail:nFail'));
+  assert.ok(cloud.includes('existingCapture!==expectedOldCapture'));
+  assert.ok(cloud.includes('delete payloadData.replaceCapturedAt'));
 });
 
 test('row merge preserves known town and pickup data when newer export is blank',()=>{
