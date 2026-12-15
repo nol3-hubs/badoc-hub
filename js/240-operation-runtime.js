@@ -22,18 +22,6 @@ function badocVolumeSnapshotNeedsRepair(snapshot,lastSync,liveRowCount){
 }
 window.__badocVolumeSnapshotNeedsRepair=badocVolumeSnapshotNeedsRepair;
 
-function badocCfr1MayRestoreFrozenMember({frozen,batchTime,frozenAt,fullSyncRebuildReady,isRuleA}={}){
-  if(!frozen)return true;
-  // After an explicit CFR1 reset, the first completely successful Sync All
-  // rebuilds Rule A from its authoritative Received Time cutoff. A late
-  // materialization timestamp must not discard these already-eligible rows.
-  // Rule B remains upload-time based and never uses this exception.
-  if(fullSyncRebuildReady===true&&isRuleA===true)return true;
-  const sourceTime=Number(batchTime)||0,freezeTime=Number(frozenAt)||0;
-  return sourceTime>0&&freezeTime>0&&sourceTime<=freezeTime;
-}
-window.__badocCfr1MayRestoreFrozenMember=badocCfr1MayRestoreFrozenMember;
-
 window.updateOperationProgress=function(){
   const allRows=Array.isArray(current?.valid)?current.valid:[];
   const norm=v=>String(v??"").trim().replace(/[_-]+/g," ").replace(/\s+/g," ").toUpperCase();
@@ -679,14 +667,6 @@ window.updateOperationProgress=function(){
     ...cfr1BatchRows,
     ...cfr1DashboardRows.map((r,i)=>({r,btime:0,batchTime:0,ri:i,source:"dashboard-merged"}))
   ];
-  const cfr1ResetGeneration=Number(cfr1Ledger._resetGeneration??window.__badocCfr1ResetGeneration??0);
-  const cfr1FullSyncRebuildReady=Number(window.__badocSyncAllSnapshotReadyAt||0)>0&&
-    cfr1ResetGeneration>0&&
-    Number(cfr1Ledger._fullSyncRebuildGeneration??-1)!==cfr1ResetGeneration&&
-    window.__badocOnholdExportsLoaded===true&&
-    cfr1BatchRows.length>0&&cfr1DashboardRows.length>0;
-  const cfr1RuleACandidateKeys=new Set(),cfr1RuleBCandidateKeys=new Set();
-  const cfr1FrozenBatchBlockedKeys=new Set(),cfr1FullSyncRebuiltKeys=new Set();
   const latestByKey=new Map();
   const cfr1PickupTimeByKey=new Map();
   // Existing CFR1 ledger entries may be keyed by Order ID, while newer SPX
@@ -789,6 +769,13 @@ window.updateOperationProgress=function(){
     // Exemptions are display-only for CFR1; they must not remove eligible
     // parcels from the daily CFR1 membership ledger.
     const r=x.r,key=cfr1Key(r); if(!key)return;
+    // A frozen ledger may be repaired from a batch that existed by 7:00 AM,
+    // but a later upload must never introduce a new member, even if its row
+    // carries an old received timestamp. Existing members remain refreshable.
+    if(cfr1Ledger.frozen===true && !cfr1Ledger.records[key]){
+      const frozenAt=Number(cfr1Ledger.frozenAt||cfr1Seven.getTime());
+      if(!batchTime || batchTime>frozenAt)return;
+    }
     const stationRaw=r?.["Current Station"] ?? r?.["Current station"] ?? r?.["CURRENT STATION"] ?? Object.entries(r||{}).find(([k,v])=>/^(current\s*station)$/i.test(String(k).trim())&&String(v??"").trim()!=="")?.[1] ?? "";
     const station=norm(stationRaw);
     const status=cfr1Status(r);
@@ -813,7 +800,6 @@ window.updateOperationProgress=function(){
       // Rule B is unscanned-only. Evaluate the status and station fields
       // from the uploaded file; do not require or check a received timestamp.
       rt=null;
-      cfr1RuleBCandidateKeys.add(key);
     }else{
       // Rule A: BADOC HUB station and received timestamp <= today's 4 AM.
       // Keep the original cutoff behavior; do not require the date to be today.
@@ -823,25 +809,6 @@ window.updateOperationProgress=function(){
       // may materialize the source batch after 7 AM; the parcel is still
       // eligible when its Current Station Received Time is at/before 4 AM.
       if(!rt || rt>cfr1Four)return;
-      cfr1RuleACandidateKeys.add(key);
-    }
-
-    // Preserve the 7:00 AM membership freeze during normal operation. The
-    // sole exception is the first fully successful Sync All after a CFR1
-    // reset: it rebuilds Rule A using the original received-time rule, then
-    // records the completed reset generation so later syncs cannot add IDs.
-    if(cfr1Ledger.frozen===true && !cfr1Ledger.records[key]){
-      const frozenAt=Number(cfr1Ledger.frozenAt||cfr1Seven.getTime());
-      const mayRestore=badocCfr1MayRestoreFrozenMember({
-        frozen:true,batchTime,frozenAt,
-        fullSyncRebuildReady:cfr1FullSyncRebuildReady,
-        isRuleA:!isRuleB
-      });
-      if(!mayRestore){
-        cfr1FrozenBatchBlockedKeys.add(key);
-        return;
-      }
-      if(cfr1FullSyncRebuildReady&&!isRuleB)cfr1FullSyncRebuiltKeys.add(key);
     }
     let prev=cfr1Ledger.records[key];
     // Tracking-number-only identities may later gain an OID. Migrate the
@@ -923,14 +890,6 @@ window.updateOperationProgress=function(){
       rec.latestBatchTime=latest.btime;
     }
   });
-  // The first successful full Sync All after a reset is the authoritative
-  // recovery point. Re-freeze the rebuilt membership and remember the reset
-  // generation; subsequent Sync All runs retain the normal 7:00 AM hard freeze.
-  if(cfr1FullSyncRebuildReady&&Object.keys(cfr1Ledger.records||{}).length>0){
-    cfr1Ledger.frozen=false;
-    cfr1FreezeLedger();
-    cfr1Ledger._fullSyncRebuildGeneration=cfr1ResetGeneration;
-  }
   // Keep the latest CFR1 ledger in memory only. Cloud Storage is the sole
   // persistent source for this ledger; no CFR1 ledger is written to localStorage.
   window.__badocCfr1LedgerMemory=cfr1Ledger;
@@ -989,13 +948,6 @@ window.updateOperationProgress=function(){
   window.__badocCfr1Debug={
     date:cfr1DateKey,
     ledgerRecords:Object.keys(cfr1Ledger.records||{}).length,
-    resetGeneration:cfr1ResetGeneration,
-    fullSyncRebuildReady:cfr1FullSyncRebuildReady,
-    fullSyncRebuildGeneration:Number(cfr1Ledger._fullSyncRebuildGeneration??0),
-    fullSyncRebuiltCount:cfr1FullSyncRebuiltKeys.size,
-    ruleACandidateCount:cfr1RuleACandidateKeys.size,
-    ruleBCandidateCount:cfr1RuleBCandidateKeys.size,
-    frozenBatchBlockedCount:cfr1FrozenBatchBlockedKeys.size,
     liveStatusRefreshMatches:cfr1LiveStatusRefreshMatches,
     uploadBatchCandidateRows:cfr1BatchRows.length,
     dashboardStatusRows:cfr1DashboardRows.length,
