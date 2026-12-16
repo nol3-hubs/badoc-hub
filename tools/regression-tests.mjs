@@ -672,7 +672,10 @@ test('EOD save is blocked unless every required source is verified and reset pre
   for(const source of ['parcelCount','assignedToday','ridersData','onHoldHistory','actualScanned','cfr1','linehaul']){
     assert.ok(eod.includes('"'+source+'"')||eod.includes(source+'Ready'),source+' is part of readiness verification');
   }
-  assert.match(eod,/if\(!readiness\.complete\)/);
+  assert.match(eod,/actualAttributedRecords\.length>0/,'EOD must wait for date-matched rider-attributed records');
+  assert.match(eod,/assignedReady&&Array\.isArray\(window\.__badocActualScannedAssignedLedgerRows\)/,'EOD requires the loaded Assigned Today ledger');
+  assert.match(eod,/const maxWaitMs=120000/,'EOD readiness has a bounded two-minute wait');
+  assert.match(eod,/setTimeout\(resolve,pollIntervalMs\)/,'EOD rechecks live source readiness while waiting');
   assert.match(eod,/await requireEodReadiness\(date\)/);
   assert.match(eod,/eodReadiness\?\.complete===true/);
   assert.match(cloud,/window\.__badocEodSharedCloudSources/);
