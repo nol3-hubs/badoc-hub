@@ -832,10 +832,21 @@
       actualScanData=window.__badocGetActualScannedByRidersData();
       if(!actualScanData||!Array.isArray(actualScanData.records))throw Error("Actual Scanned data builder returned an invalid record set");
     }catch(error){actualScanError=String(error?.message||error)}
-    const actualScanReady=!!actualScanData&&Array.isArray(actualScanData.records);
+    const actualDateRecords=actualScanData&&Array.isArray(actualScanData.records)
+      ?actualScanData.records.filter(record=>record&&String(record.date||"")===String(date)):[];
+    const actualAttributedRecords=actualDateRecords.filter(record=>record.hasScanner===true);
+    const actualSourceCount=Number(actualScanData?.sourceCount||0);
+    // A returned array only proves that the builder ran. It does not prove that
+    // the Assigned Today ledger has loaded or that this EOD date has rider data.
+    const actualScanReady=!!actualScanData&&Array.isArray(actualScanData.records)&&
+      actualSourceCount>0&&actualDateRecords.length>0&&actualAttributedRecords.length>0&&
+      assignedReady&&Array.isArray(window.__badocActualScannedAssignedLedgerRows)&&
+      window.__badocActualScannedAssignedLedgerRows.length>0;
     add("actualScanned","Actual Scanned by Riders data",actualScanReady,
-      actualScanReady?(actualScanData.records.length.toLocaleString()+" record(s) built"):(actualScanError||"Actual Scanned data is unavailable"),
-      {recordCount:actualScanReady?actualScanData.records.length:0});
+      actualScanReady?(actualAttributedRecords.length.toLocaleString()+" rider-attributed record(s) for "+date+" verified"):
+        (actualScanError||"waiting for the Assigned Today ledger and date-matched rider records to finish loading"),
+      {recordCount:actualScanReady?actualDateRecords.length:0,attributedCount:actualAttributedRecords.length,
+       sourceCount:actualSourceCount,date});
 
     let cfrCloudReady=false,cfrCloudError="";
     try{
@@ -877,12 +888,20 @@
   }
   window.__badocCheckEodReadiness=checkEodReadiness;
   async function requireEodReadiness(date){
-    const readiness=await checkEodReadiness(date);
-    window.__badocLastEodReadiness=readiness;
-    if(!readiness.complete){
-      throw new Error("EOD save blocked. Required data sources are not ready; no EOD file should be saved and no operational reset may run.\\n"+readiness.missing.map(item=>"• "+item).join("\\n"));
+    const startedAt=Date.now();
+    const maxWaitMs=120000;
+    const pollIntervalMs=2500;
+    let readiness=null;
+    while(Date.now()-startedAt<=maxWaitMs){
+      readiness=await checkEodReadiness(date);
+      window.__badocLastEodReadiness=readiness;
+      if(readiness.complete)return readiness;
+      // Wait for the actual EOD menu data sources to finish loading. This does
+      // not trigger Sync All or any external import; it only rechecks live state.
+      await new Promise(resolve=>setTimeout(resolve,pollIntervalMs));
     }
-    return readiness;
+    const missing=readiness?.missing||["EOD data sources did not become ready"];
+    throw new Error("EOD save blocked after waiting 2 minutes. Actual dashboard data is still incomplete; no EOD file should be saved and no operational reset may run.\\n"+missing.map(item=>"• "+item).join("\\n"));
   }
 
   // v40: preflight preview for manual Capture Now. Existing date records are updated in place (upsert), not stacked.
