@@ -4,7 +4,7 @@ on:
   # Free GitHub Actions schedule. The dashboard enforces the 1:30 AM
   # clear-start cutoff and 2:00 AM hard stop even if Actions starts late.
   schedule:
-    - cron: "*/15 23,0,1 * * *"
+    - cron: "*/15 15,16,17 * * *"
   workflow_dispatch:
     inputs:
       mode:
