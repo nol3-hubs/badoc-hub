@@ -1498,7 +1498,7 @@ test('free GitHub Actions cron is the automatic EOD trigger and manual recovery 
   assert.match(workflow,/schedule:/,'GitHub Actions provides the scheduled trigger');
   assert.ok(workflow.includes('cron: "*/15 23,0,1 * * *"'));
   assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
-  assert.match(workflow,/MODE: \\?\$\\?\{\\?\{ github\.event\.inputs\.mode/);
+  assert.ok(workflow.includes('MODE: ${{ github.event.inputs.mode }}'));
   assert.match(workflow,/node tools\/auto-reset\.mjs/);
   assert.match(workflow,/GITHUB_EVENT_NAME:.*github\.event_name/);
 });
