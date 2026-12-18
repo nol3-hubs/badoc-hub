@@ -1,8 +1,10 @@
 name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
-  # Firebase Cloud Scheduler is the sole automatic EOD/reset scheduler.
-  # Keep workflow_dispatch for Firebase-triggered runs and manual preflight/recovery.
+  # Free GitHub Actions schedule. The dashboard enforces the 1:30 AM
+  # clear-start cutoff and 2:00 AM hard stop even if Actions starts late.
+  schedule:
+    - cron: "*/15 23,0,1 * * *"
   workflow_dispatch:
     inputs:
       mode:
