@@ -1492,3 +1492,18 @@ test('daily reset CFR1 diagnostics identify whether a compact lease belongs to t
   assert.match(core,/This browser session/);
   assert.match(core,/Different browser\/session/);
 });
+
+test('Firebase Cloud Scheduler is the sole automatic EOD reset trigger',()=>{
+  const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
+  const firebaseFunction=readFileSync(resolve(root,'functions/index.js'),'utf8');
+  const firebaseConfig=readFileSync(resolve(root,'firebase.json'),'utf8');
+  assert.doesNotMatch(workflow,/^\s+schedule:/m,'GitHub cron must not duplicate Firebase scheduling');
+  assert.match(workflow,/workflow_dispatch:/,'Firebase must be able to dispatch the guarded workflow');
+  assert.match(firebaseFunction,/onSchedule\(/);
+  assert.match(firebaseFunction,/Asia\/Manila/);
+  assert.match(firebaseFunction,/schedule: "  );
+  assert.match(firebaseFunction,/mode: "eod-reset"/);
+  assert.match(firebaseFunction,/readResetMarker/);
+  assert.match(firebaseFunction,/workflow-active/);
+  assert.match(firebaseConfig,/"source": "functions"/);
+});
