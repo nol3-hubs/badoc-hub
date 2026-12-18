@@ -1496,7 +1496,7 @@ test('daily reset CFR1 diagnostics identify whether a compact lease belongs to t
 test('free GitHub Actions cron is the automatic EOD trigger and manual recovery remains available',()=>{
   const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
   assert.match(workflow,/schedule:/,'GitHub Actions provides the scheduled trigger');
-  assert.ok(workflow.includes('cron: "*/15 23,0,1 * * *"'));
+  assert.ok(workflow.includes('cron: "*/15 15,16,17 * * *"'));
   assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
   assert.ok(workflow.includes('MODE: ${{ github.event.inputs.mode }}'));
   assert.match(workflow,/node tools\/auto-reset\.mjs/);
