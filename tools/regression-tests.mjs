@@ -1501,7 +1501,7 @@ test('Firebase Cloud Scheduler is the sole automatic EOD reset trigger',()=>{
   assert.match(workflow,/workflow_dispatch:/,'Firebase must be able to dispatch the guarded workflow');
   assert.match(firebaseFunction,/onSchedule\(/);
   assert.match(firebaseFunction,/Asia\/Manila/);
-  assert.match(firebaseFunction,/schedule: "  );
+  assert.ok(firebaseFunction.includes('schedule: "*/15 23,0,1 * * *"'));
   assert.match(firebaseFunction,/mode: "eod-reset"/);
   assert.match(firebaseFunction,/readResetMarker/);
   assert.match(firebaseFunction,/workflow-active/);
