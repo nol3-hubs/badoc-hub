@@ -1,6 +1,8 @@
 # Badoc Hub — Firebase setup
 
-The app points at your Realtime Database:
+The app continues to use Firebase Realtime Database for shared dashboard data and EOD history.
+
+Database URL:
 `https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app`
 
 1. **Rules** — Firebase console → Realtime Database → Rules → paste, then Publish:
@@ -18,13 +20,20 @@ The app points at your Realtime Database:
 
 3. Open the hub from your GitHub link → Settings → *Test Cloud Connection*.
 
-## Automated EOD save + daily reset
+## Automated EOD save + daily reset (free scheduler)
 
-The Firebase-native scheduler and deployment instructions are in
-[`FIREBASE-EOD-SCHEDULER.md`](FIREBASE-EOD-SCHEDULER.md).
+EOD automation uses GitHub Actions' scheduled workflow in
+`.github/workflows/auto-reset.yml`; it does not require Firebase Cloud Functions,
+Cloud Scheduler, a Firebase Blaze upgrade, or a GitHub personal access token for
+the scheduler.
 
-The scheduled function uses Firebase Cloud Scheduler in `Asia/Manila` and dispatches
-the existing guarded GitHub workflow. Daily History, CFR summary, operational data,
-CFR1 reset, and the shared reset marker continue to use the existing Firebase
-Realtime Database adapter and safety checks. Do not remove the EOD verification,
-cross-device reset lock, 1:30 AM clear-start cutoff, or 2:00 AM hard stop.
+The workflow checks every 15 minutes during the Manila 11 PM, midnight, and 1 AM
+hours. GitHub may start scheduled jobs late, so the existing dashboard safeguards
+remain authoritative: both EOD files must be saved and read-back verified with the
+same capture ID before operational data is cleared; the clear must start by 1:30 AM
+and must stop by 2:00 AM. If readiness is incomplete or the safe window is missed,
+the reset must fail closed rather than clear data.
+
+Firebase Realtime Database remains in use for the dashboard's shared data, EOD
+history, locks, and reset marker. Keep the existing Firebase database rules and
+connection settings unchanged.
