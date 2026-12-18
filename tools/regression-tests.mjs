@@ -1493,17 +1493,12 @@ test('daily reset CFR1 diagnostics identify whether a compact lease belongs to t
   assert.match(core,/Different browser\/session/);
 });
 
-test('Firebase Cloud Scheduler is the sole automatic EOD reset trigger',()=>{
+test('free GitHub Actions cron is the automatic EOD trigger and manual recovery remains available',()=>{
   const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
-  const firebaseFunction=readFileSync(resolve(root,'functions/index.js'),'utf8');
-  const firebaseConfig=readFileSync(resolve(root,'firebase.json'),'utf8');
-  assert.doesNotMatch(workflow,/^\s+schedule:/m,'GitHub cron must not duplicate Firebase scheduling');
-  assert.match(workflow,/workflow_dispatch:/,'Firebase must be able to dispatch the guarded workflow');
-  assert.match(firebaseFunction,/onSchedule\(/);
-  assert.match(firebaseFunction,/Asia\/Manila/);
-  assert.ok(firebaseFunction.includes('schedule: "*/15 23,0,1 * * *"'));
-  assert.match(firebaseFunction,/mode: "eod-reset"/);
-  assert.match(firebaseFunction,/readResetMarker/);
-  assert.match(firebaseFunction,/workflow-active/);
-  assert.match(firebaseConfig,/"source": "functions"/);
+  assert.match(workflow,/schedule:/,'GitHub Actions provides the scheduled trigger');
+  assert.ok(workflow.includes('cron: "*/15 23,0,1 * * *"'));
+  assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
+  assert.match(workflow,/MODE: \\?\$\\?\{\\?\{ github\.event\.inputs\.mode/);
+  assert.match(workflow,/node tools\/auto-reset\.mjs/);
+  assert.match(workflow,/GITHUB_EVENT_NAME:.*github\.event_name/);
 });
