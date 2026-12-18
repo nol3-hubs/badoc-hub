@@ -10,10 +10,10 @@ Cloud Scheduler billing, or a GitHub token secret for scheduled dispatch.
 ## Schedule
 
 The workflow `.github/workflows/auto-reset.yml` runs every 15 minutes during
-11 PM, midnight, and 1 AM Manila time:
+11 PM, midnight, and 1 AM Manila time (15:00–17:45 UTC):
 
 ```cron
-*/15 23,0,1 * * *
+*/15 15,16,17 * * *
 ```
 
 GitHub scheduled jobs can start late or be delayed. The schedule is therefore a
