@@ -1,56 +1,47 @@
-# Badoc Hub — Firebase EOD scheduler
+# Badoc Hub — Free EOD scheduler
 
-Badoc Hub uses **Firebase Realtime Database** in project `badoc-hub-dashboard`, region
-`asia-southeast1`. Daily History and CFR summary files remain in the existing Firebase
-storage-shim layout under `badoc/blobs` and `badoc/meta`; this scheduler does not move,
-rewrite, or delete EOD history.
+Badoc Hub continues to use Firebase Realtime Database for shared dashboard data,
+Daily History, CFR summary files, reset locks, and the reset marker.
 
-## What runs
+Automatic EOD orchestration uses **GitHub Actions schedule**, not Firebase Cloud
+Functions or Cloud Scheduler. This avoids requiring the Firebase Blaze plan,
+Cloud Scheduler billing, or a GitHub token secret for scheduled dispatch.
 
-- Firebase Cloud Scheduler invokes `dispatchBadocEodReset` every 15 minutes during the
-  Manila 11:00 PM–1:15 AM window.
-- The function reads the existing Firebase reset marker and checks GitHub Actions for an
-  already queued/running reset before dispatching the existing guarded
-  `auto-reset.yml` workflow in `eod-reset` mode.
-- The existing workflow opens the published dashboard. The dashboard's existing EOD
-  capture and reset code continues to write/read the paired Daily History + CFR summary
-  in Firebase, verify the shared capture ID/readiness, acquire its cross-device reset
-  locks, and write the reset marker only after a successful clear.
-- The dashboard's 1:30 AM clear-start cutoff and 2:00 AM hard stop remain in force.
-- The Firebase scheduler stops dispatching after 1:15 AM. It skips dispatch if a reset
-  marker for that reset date already exists or another workflow run is queued/running.
+## Schedule
 
-This is deliberately a Firebase-scheduled orchestration of the existing tested reset
-path, not a premature rewrite of the dashboard's destructive reset logic into a new
-server-side implementation.
+The workflow `.github/workflows/auto-reset.yml` runs every 15 minutes during
+11 PM, midnight, and 1 AM Manila time:
 
-## One-time deployment
+```cron
+*/15 23,0,1 * * *
+```
 
-1. Use the Firebase project `badoc-hub-dashboard` and ensure it is on the **Blaze**
-   plan. Scheduled Cloud Functions require billing enabled.
-2. Install Firebase CLI and authenticate:
-   `npm install -g firebase-tools`
-   `firebase login`
-   `firebase use badoc-hub-dashboard`
-3. Create a fine-grained GitHub personal access token limited to
-   `nol3-hubs/badoc-hub` with **Actions: Read and write** permission. The token is
-   used only to dispatch the existing workflow and inspect active workflow runs.
-4. Store it as a Firebase secret (do not commit it):
-   `firebase functions:secrets:set BADOC_GITHUB_TOKEN`
-5. From the repository root, deploy:
-   `firebase deploy --only functions:dispatchBadocEodReset`
+GitHub scheduled jobs can start late or be delayed. The schedule is therefore a
+retry opportunity, not a guarantee of exact start time. The dashboard's existing
+safety logic remains authoritative:
 
-Firebase automatically provisions the Cloud Scheduler job for the scheduled function.
-The GitHub workflow remains available for manual preflight/recovery. Its built-in GitHub
-cron is removed to avoid duplicate scheduling; Firebase is the scheduler of record.
+- Save Daily History and CFR summary as a pair with one shared capture ID.
+- Verify both files by reading them back before any operational clear.
+- Require the existing EOD readiness checks and cross-device locks.
+- The clear must start by 1:30 AM Manila time.
+- The 2:00 AM hard stop remains in force.
+- If readiness is incomplete or the safe window is missed, fail closed; do not
+  clear operational data.
 
-## Validation
+## What remains on Firebase
 
-Run the function unit tests before deployment:
+Firebase Realtime Database remains the persistence layer for the dashboard's
+shared data and EOD history. This change only returns scheduling to GitHub Actions.
+It does not migrate or rewrite the dashboard's EOD capture/reset implementation.
 
-`cd functions && npm install && npm test`
+## Manual operation
 
-After deployment, verify the function's Cloud Logs and the Cloud Scheduler job. A
-successful dispatch only means GitHub accepted the workflow request; it does **not**
-mean EOD was saved or reset was completed. Confirm the GitHub workflow's final logs
-and the Firebase reset marker for the actual completion result.
+The workflow still supports `workflow_dispatch`:
+- `preflight` checks only and does not save/reset.
+- `eod-reset` runs the guarded EOD save/reset path.
+- `recover-reset` requires the explicit `RESET` confirmation and is still
+  subject to the same Manila time window and clear-start cutoff.
+
+A successful workflow dispatch or preflight is not proof of a completed reset.
+Confirm the final workflow logs and Firebase reset marker before treating EOD
+save/reset as complete.
