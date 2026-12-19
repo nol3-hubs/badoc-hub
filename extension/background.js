@@ -4216,8 +4216,12 @@ async function runFinanceSpxExportJob(job) {
       args:[job.reportKey,date,spec,String(job.startedAt||Date.now())],
       func:async(reportKey,selectedDate,config,progressToken)=>{
         const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        let currentStage="starting";
+        let currentProgressMessage="";
         const progress=(stage,message)=>{
-          const text=String(message||"").slice(0,320);
+          currentStage=String(stage||"").slice(0,64);
+          currentProgressMessage=String(message||"").slice(0,320);
+          const text=currentProgressMessage;
           try{
             window.postMessage({
               source:"BADOC_FINANCE_SPX_PROGRESS_V1",
@@ -4776,6 +4780,25 @@ async function runFinanceSpxExportJob(job) {
           window.open=nativeWindowOpen;
         }
 
+        }catch(error){
+          const failure={
+            ok:false,
+            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,700),
+            stage:currentStage,
+            progressMessage:currentProgressMessage,
+            reportKey:String(reportKey||""),
+            selectedDate:String(selectedDate||"")
+          };
+          progress("failed","SPX Finance failed during "+(currentStage||"page execution")+": "+failure.error);
+          try{
+            window.postMessage({
+              source:"BADOC_FINANCE_SPX_RESULT_V1",
+              token:String(progressToken||""),
+              reportKey:String(reportKey||""),
+              result:failure
+            },location.origin);
+          }catch(_){}
+          return failure;
         }finally{
           // Restore the SPX page the user had open before the Finance export.
           if(restoreRoute&&location.hash!==originalHash){
@@ -4786,27 +4809,49 @@ async function runFinanceSpxExportJob(job) {
       }
     });
     const directResult=Array.isArray(injected)
-      ?(injected.find(entry=>Number(entry?.frameId)===0)?.result||injected[0]?.result||null)
+      ?(injected.find(entry=>Number(entry?.frameId)===0)?.result??injected[0]?.result??null)
       :null;
-    let result=directResult?.ok?directResult:null;
+    let result=directResult&&typeof directResult==="object"&&typeof directResult.ok==="boolean"
+      ?directResult:null;
     if(!result&&job.pageResultPromise){
-      send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX page finished its export step. Confirming the result handoff…"});
-      result=await Promise.race([
-        job.pageResultPromise,
-        sleep(5000).then(()=>null)
-      ]);
+      send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX page is still processing Search/results. Waiting for its explicit completion response…"});
+      const resultDeadline=Date.now()+180000;
+      let lastWaitNotice=Date.now();
+      while(!result&&Date.now()<resultDeadline&&!job.cancelled){
+        const remaining=Math.max(1,resultDeadline-Date.now());
+        result=await Promise.race([
+          job.pageResultPromise,
+          sleep(Math.min(10000,remaining)).then(()=>null)
+        ]);
+        if(!result&&Date.now()-lastWaitNotice>=9000){
+          const elapsed=Math.round((180000-remaining)/1000);
+          send("BADOC_SPX_FINANCE_PROGRESS",{
+            message:"Still waiting for the SPX page result… "+elapsed+"s elapsed. Last SPX step: "+String(job.lastProgressMessage||"No page progress received.")
+          });
+          lastWaitNotice=Date.now();
+        }
+      }
     }
     job.resolvePageResult=null;
     job.pageResultPromise=null;
     if(!result?.ok){
       const frameSummary=Array.isArray(injected)
-        ?injected.map(entry=>"frame "+String(entry?.frameId)+": "+(entry?.result===undefined?"no returned value":typeof entry.result)).join(", ")
+        ?injected.map(entry=>{
+          const value=entry?.result;
+          const type=value===undefined?"no returned value":value===null?"null":typeof value;
+          const flag=value&&typeof value==="object"?" · ok="+String(value.ok):"";
+          return "frame "+String(entry?.frameId)+": "+type+flag;
+        }).join(", ")
         :"executeScript returned no frame results";
-      const lastStep=String(job.lastProgressMessage||"No page progress was received.");
-      const detail=result?.base64Omitted
-        ?" SPX captured a file larger than the fallback message limit; the direct page result was unavailable."
-        :"";
-      throw new Error("SPX Finance export did not return a readable completion result."+detail+" Execution: "+frameSummary+". Last SPX step: "+lastStep);
+      const lastStep=String(job.lastProgressMessage||result?.progressMessage||"No page progress was received.");
+      const pageError=String(result?.error||"").trim();
+      const pageStage=String(result?.stage||"").trim();
+      const detail=pageError
+        ?" SPX page error"+(pageStage?" at "+pageStage:"")+": "+pageError
+        :result?.base64Omitted
+          ?" SPX captured a file larger than the fallback message limit; the direct page result was unavailable."
+          :" No explicit success or failure result arrived from the SPX page within 180 seconds.";
+      throw new Error("SPX Finance page did not complete successfully."+detail+" Execution: "+frameSummary+". Last SPX step: "+lastStep);
     }
     let converted=null;
     let sourceFileName=String(result.fileName||("spx_"+job.reportKey+"_"+date+".csv"));
