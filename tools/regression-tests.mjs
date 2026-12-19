@@ -34,10 +34,10 @@ const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/ma
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.4');
-  assert.equal(firefoxExtensionManifest.version,'69.5.31');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.4"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.31"/);
+  assert.equal(chromeExtensionManifest.version,'2.5');
+  assert.equal(firefoxExtensionManifest.version,'69.5.32');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.5"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.32"/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -89,8 +89,15 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/SPX API responses:/);
     assert.match(jobBlock,/No SPX API responses were observed after the Export action/);
     assert.match(jobBlock,/collectExportOptions/);
-    assert.match(jobBlock,/el===exportButton\|\|exportButton\.contains\(el\)\|\|el\.contains\(exportButton\)/);
-    assert.match(jobBlock,/No separate export menu option was detected/);
+    assert.match(jobBlock,/initialVisiblePopups/);
+    assert.match(jobBlock,/associatedPopupIds/);
+    assert.match(jobBlock,/isNearExportButton/);
+    assert.match(jobBlock,/initialVisibleMenuItems/);
+    assert.match(jobBlock,/exportButton\.dispatchEvent\(new MouseEvent\("mouseover"/);
+    assert.match(jobBlock,/Ambiguous/);
+    assert.match(jobBlock,/exportActionStartedAt/);
+    assert.match(jobBlock,/Requests started after Export/);
+    assert.doesNotMatch(jobBlock,/querySelectorAll\("\[role=menuitem\],\.ant-dropdown-menu-item,\.el-dropdown-menu__item,\.ssc-dropdown-menu-item,\[class\*=dropdown-menu\] \[class\*=item\],li,button,a"\)/);
     assert.match(jobBlock,/progress\("download"/);
     assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT_V1/);
     assert.match(jobBlock,/result:failure/);
