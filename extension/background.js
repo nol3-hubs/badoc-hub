@@ -4158,7 +4158,43 @@ async function runFinanceSpxExportJob(job) {
       await sleep(500);
     }
     if(!loaded)throw new Error("The existing SPX tab is still loading. Wait for SPX to finish loading, then retry.");
-    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Existing SPX session ready. Applying "+spec.label+" date and report filters…"});
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Existing SPX session ready. Installing a live progress receiver in the existing SPX tab…"});
+    const progressReceiver=await chrome.scripting.executeScript({
+      target:{tabId},
+      world:"ISOLATED",
+      args:[String(job.startedAt||Date.now()),String(job.reportKey||"")],
+      func:(progressToken,reportKey)=>{
+        const api=globalThis.chrome;
+        if(!api?.runtime?.sendMessage)return {installed:false};
+        const key="__BADOC_FINANCE_PROGRESS_RECEIVER_V1__";
+        const previous=window[key];
+        if(previous?.handler)window.removeEventListener("message",previous.handler);
+        const handler=event=>{
+          const data=event.data;
+          if(event.source!==window||event.origin!==location.origin||!data||
+             data.source!=="BADOC_FINANCE_SPX_PROGRESS_V1"||
+             String(data.token||"")!==String(progressToken||"")||
+             String(data.reportKey||"")!==String(reportKey||""))return;
+          try{
+            const pending=api.runtime.sendMessage({
+              type:"BADOC_FINANCE_SPX_STAGE",
+              token:String(progressToken||""),
+              reportKey:String(reportKey||""),
+              stage:String(data.stage||""),
+              message:String(data.message||"")
+            });
+            if(pending&&typeof pending.catch==="function")pending.catch(()=>{});
+          }catch(_){}
+        };
+        window.addEventListener("message",handler);
+        window[key]={token:String(progressToken||""),handler};
+        return {installed:true};
+      }
+    });
+    if(!progressReceiver?.[0]?.result?.installed){
+      throw new Error("Could not install the live SPX Finance progress receiver in the existing SPX tab. Reload the extension and retry.");
+    }
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Live progress receiver connected. Applying "+spec.label+" date and report filters…"});
     const injected=await chrome.scripting.executeScript({
       target:{tabId},
       world:"MAIN",
