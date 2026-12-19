@@ -75,6 +75,8 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/getResultRows/);
     assert.match(jobBlock,/summarizeFinanceSearchPayload/);
     assert.match(jobBlock,/recordArrayPath/);
+    assert.match(jobBlock,/value\.length===0/);
+    assert.match(jobBlock,/apiCount!==null&&apiCount!==undefined/);
     assert.match(jobBlock,/payloadSummary/);
     assert.match(jobBlock,/isFinanceListPath/);
     assert.match(jobBlock,/SPX Finance API confirmed 0 records/);
