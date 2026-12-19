@@ -111,6 +111,9 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/initialVisibleMenuItems/);
     assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
     assert.match(jobBlock,/dispatchHover\(exportButton\)/);
+    assert.match(jobBlock,/const exportEventHandlers=\[\]/);
+    assert.match(jobBlock,/removeEventListener\(type,handler,true\)/);
+    assert.doesNotMatch(jobBlock,/countExportClick/);
     assert.match(jobBlock,/ambiguous/i);
     assert.match(jobBlock,/exportActionStartedAt/);
     assert.match(jobBlock,/Requests started after Export/);
