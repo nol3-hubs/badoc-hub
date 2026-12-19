@@ -81,7 +81,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/job\.pageResultPromise/);
     assert.match(jobBlock,/resultDeadline=Date\.now\(\)\+180000/);
     assert.match(jobBlock,/No explicit success or failure result arrived from the SPX page within 180 seconds/);
-    assert.match(jobBlock,/SPX page did not complete successfully/);
+    assert.match(jobBlock,/SPX Finance page did not complete successfully/);
     assert.match(jobBlock,/currentStage/);
     assert.match(jobBlock,/progressMessage:currentProgressMessage/);
     assert.match(jobBlock,/directResult/);
