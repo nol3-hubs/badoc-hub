@@ -57,8 +57,6 @@
         return Array.isArray(value)?value:[];
       }
 
-      const financeSpxDateInput=root.querySelector("#financeSpxReportDate");
-      if(financeSpxDateInput&&!financeSpxDateInput.value)financeSpxDateInput.value=assignmentTaskReportDate();
       let financeSpXReportButton=null;
       let financeSpXReportPending=false;
       let financeSpXReportWatchdog=null;
@@ -698,8 +696,7 @@
             }
             const reportKey=key==="finance-spx-eod"?"eod":key==="finance-spx-spp"?"spp":"spm";
             const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey];
-            const dateInput=root.querySelector("#financeSpxReportDate");
-            const selectedDate=String(dateInput?.value||assignmentTaskReportDate()).trim();
+            const selectedDate=String(assignmentTaskReportDate()).trim();
             if(!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)){
               setStatus(button,"Choose a valid report date first.","warn");
               return;
@@ -729,62 +726,6 @@
               finishFinanceSpXReportError("SPX bridge is not available on this dashboard page.");
             }else{
               postBadocSpxMessage("BADOC_START_FINANCE_SPX_EXPORT",{reportKey,selectedDate});
-            }
-          }else if(key==="finance-cod"){
-            // Build a complete COD-by-rider export from the same Parcel Count
-            // source as Rider Performance, independent of its current search filter.
-            const searchInput=document.getElementById("riderPerformanceSearch");
-            const previousSearch=searchInput?searchInput.value:"";
-            if(searchInput)searchInput.value="";
-            if(typeof renderRiderPerformance==="function")renderRiderPerformance();
-            const financeTable=document.querySelector("#dailyRiderPerformance .performance-table");
-            const financeBody=financeTable?.querySelector("tbody");
-            const financeRows=[];
-            let totalParcels=0,totalDelivered=0,totalCod=0;
-            const parseFinanceAmount=value=>{
-              const amount=Number(String(value??"").replace(/[^0-9.-]/g,""));
-              return Number.isFinite(amount)?amount:0;
-            };
-            if(financeBody){
-              Array.from(financeBody.querySelectorAll("tr")).forEach(row=>{
-                const cells=Array.from(row.querySelectorAll("td"));
-                if(cells.length<8)return;
-                const parcels=parseFinanceAmount(cells[4].textContent);
-                const delivered=parseFinanceAmount(cells[5].textContent);
-                const cod=parseFinanceAmount(cells[7].textContent);
-                totalParcels+=parcels;
-                totalDelivered+=delivered;
-                totalCod+=cod;
-                financeRows.push({
-                  "Rider ID":cells[0].innerText.trim(),
-                  "Rider Name":cells[1].innerText.trim(),
-                  "Agency":cells[2].innerText.trim(),
-                  "Parcels":parcels,
-                  "Delivered":delivered,
-                  "COD Amount":cells[7].innerText.trim()
-                });
-              });
-            }
-            if(searchInput){
-              searchInput.value=previousSearch;
-              if(typeof renderRiderPerformance==="function")renderRiderPerformance();
-            }
-            if(!financeRows.length){
-              setStatus(button,"No rider COD rows are available. Load Parcel Count data and confirm rider details first.","warn");
-            }else{
-              financeRows.push({
-                "Rider ID":"TOTAL",
-                "Rider Name":"",
-                "Agency":"",
-                "Parcels":totalParcels,
-                "Delivered":totalDelivered,
-                "COD Amount":"₱"+totalCod.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})
-              });
-              await copyText(
-                button,
-                rowsToTsv(financeRows),
-                "Copied COD summary for "+(financeRows.length-1).toLocaleString()+" rider(s) · "+totalParcels.toLocaleString()+" parcels · ₱"+totalCod.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+"."
-              );
             }
           }else if(key==="consolidated"){
             const result=typeof mergeAllBatches==="function"?mergeAllBatches():null;

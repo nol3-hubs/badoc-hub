@@ -41,12 +41,19 @@ test('Finance EOD, SPP, and SPM use their corresponding SPX pages and date/filte
     assert.match(source,/BADOC_SPX_FINANCE_CSV/);
     assert.match(source,/financeBufferToCsv/);
   }
-  assert.match(indexHtml,/id="financeSpxReportDate"/);
+  assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
+  assert.match(indexHtml,/Export today's SPX Finance records using the Manila date/);
   for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
+  assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
+  assert.match(reportsRuntime,/assignmentTaskReportDate\(\)/);
   assert.match(reportsRuntime,/BADOC_START_FINANCE_SPX_EXPORT/);
   assert.match(reportsRuntime,/BADOC_SPX_FINANCE_CSV/);
-  assert.match(financeChromeBridge,/BADOC_START_FINANCE_SPX_EXPORT/);
-  assert.match(financeFirefoxBridge,/BADOC_START_FINANCE_SPX_EXPORT/);
+  for(const bridge of [financeChromeBridge,financeFirefoxBridge]){
+    assert.match(bridge,/payload\.reportKey = String\(data\.reportKey/);
+    assert.match(bridge,/payload\.selectedDate = String\(data\.selectedDate/);
+    assert.match(bridge,/const payload = \{ type: data\.type \};/);
+    assert.doesNotMatch(bridge,/if \(!port\) \{[\s\S]*?payload\.reportKey/);
+  }
 });
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
 function extract(startMarker,endMarker){

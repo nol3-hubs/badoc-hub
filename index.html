@@ -656,15 +656,11 @@
     <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
       <div class="reports-group">
         <h3>Finance</h3>
-        <p class="reports-source-note">COD summary grouped by rider from the currently loaded Parcel Count data. This reports recorded parcel COD amounts; it does not confirm cash remittance, settlement, or payment reconciliation.</p>
-        <label class="reports-source-note" for="financeSpxReportDate" style="display:block;margin:10px 0 8px">SPX report date (Manila)
-          <input id="financeSpxReportDate" type="date" style="display:block;margin-top:6px;max-width:220px">
-        </label>
+        <p class="reports-source-note">Export today's SPX Finance records using the Manila date. Each report is filtered in SPX and copied as spreadsheet-ready rows.</p>
         <div class="reports-copy-grid" style="margin-top:12px">
           <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ EOD</button>
           <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ SPP</button>
           <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ SPM</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="finance-cod">⧉ COD Collection Summary</button>
         </div>
       </div>
       <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
