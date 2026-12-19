@@ -65,6 +65,12 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/progress\("date-filter"/);
     assert.match(jobBlock,/progress\("search"/);
     assert.match(jobBlock,/progress\("download"/);
+    assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT_V1/);
+    assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT/);
+    assert.match(jobBlock,/job\.pageResultPromise/);
+    assert.match(jobBlock,/directResult/);
+    assert.doesNotMatch(jobBlock,/SPX Finance page did not complete the export action/);
+    assert.match(source,/BADOC_FINANCE_SPX_RESULT/);
     assert.match(source,/BADOC_FINANCE_SPX_STAGE/);
     assert.match(source,/Number\(item\.spxTabId\) === tabId/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
