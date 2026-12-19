@@ -15,15 +15,14 @@ const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 const cloudSync=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
 const reportsRuntime=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
 
-test('Reports includes a Finance tab with a COD-by-rider export sourced from Rider Performance',()=>{
+test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila date',()=>{
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
-  assert.match(indexHtml,/data-report-copy="finance-cod"/);
-  assert.match(indexHtml,/recorded parcel COD amounts; it does not confirm cash remittance/);
-  assert.match(reportsRuntime,/key==="finance-cod"/);
-  assert.match(reportsRuntime,/renderRiderPerformance\(\)/);
-  assert.match(reportsRuntime,/dailyRiderPerformance \.performance-table/);
-  assert.match(reportsRuntime,/"COD Amount"/);
+  assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
+  assert.match(indexHtml,/Export today's SPX Finance records using the Manila date/);
+  for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
+  assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
+  assert.match(reportsRuntime,/assignmentTaskReportDate\(\)/);
 });
 const financeChrome=readFileSync(resolve(root,'extension/background.js'),'utf8');
 const financeFirefox=readFileSync(resolve(root,'extension-firefox/background.js'),'utf8');
