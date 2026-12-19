@@ -16,24 +16,9 @@
   let seq = 1;
 
   function onWindowMessage(event) {
-    if (event.source !== window || event.origin !== location.origin || !event.data) return;
+    if (event.source !== window || event.origin !== location.origin || !event.data ||
+        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V19") return;
     const data = event.data;
-    if (data.source === "BADOC_FINANCE_SPX_PROGRESS_V1") {
-      const token=String(data.token||"");
-      const reportKey=String(data.reportKey||"").trim().toLowerCase();
-      const stage=String(data.stage||"").slice(0,64);
-      const message=String(data.message||"").slice(0,320);
-      if (token && reportKey && message) {
-        try {
-          const request=chrome.runtime.sendMessage({
-            type:"BADOC_FINANCE_SPX_STAGE",token,reportKey,stage,message
-          });
-          if(request&&typeof request.catch==="function")request.catch(()=>{});
-        } catch (_) {}
-      }
-      return;
-    }
-    if (data.source !== "POOD_CHECKER_PAGE_BRIDGE_V19") return;
     if (!data.requestId || !pending.has(data.requestId)) return;
     const item = pending.get(data.requestId);
     item.finish(data.payload);
