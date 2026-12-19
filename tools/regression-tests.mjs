@@ -34,10 +34,10 @@ const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/ma
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.5');
-  assert.equal(firefoxExtensionManifest.version,'69.5.32');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.5"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.32"/);
+  assert.equal(chromeExtensionManifest.version,'2.6');
+  assert.equal(firefoxExtensionManifest.version,'69.5.33');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.6"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.33"/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -89,6 +89,16 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/Requests started after Export:/);
     assert.match(jobBlock,/No SPX API request was observed after the Export action/);
     assert.match(jobBlock,/collectExportOptions/);
+    assert.match(jobBlock,/exportButtonCandidates/);
+    assert.match(jobBlock,/ariaHasPopup/);
+    assert.match(jobBlock,/ariaControls/);
+    assert.match(jobBlock,/exportClickEventCount/);
+    assert.match(jobBlock,/postClickButtonState/);
+    assert.match(jobBlock,/popupDiagnostics/);
+    assert.match(jobBlock,/exportPopupDiagnostics/);
+    assert.match(jobBlock,/Export button candidates:/);
+    assert.match(jobBlock,/Visible popup diagnostics:/);
+    assert.match(jobBlock,/slice\(0,1800\)/);
     assert.match(jobBlock,/initialVisiblePopups/);
     assert.match(jobBlock,/associatedPopupIds/);
     assert.match(jobBlock,/isNearExportButton/);
