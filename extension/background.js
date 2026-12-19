@@ -4135,23 +4135,28 @@ async function runFinanceSpxExportJob(job) {
   let tabId=0;
   try {
     if(!spec)throw new Error("Unknown SPX Finance report. Choose EOD, SPP, or SPM.");
-    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Opening SPX Finance → "+spec.label+"…"});
-    const createOptions={url:SPX_ORIGIN+"/#/"+spec.route,active:false};
-    const windowId=Number(job?.ownerPort?.sender?.tab?.windowId);
-    if(Number.isFinite(windowId)&&windowId>=0)createOptions.windowId=windowId;
-    const tab=await chrome.tabs.create(createOptions);
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Using the existing signed-in SPX tab for "+spec.label+" (no new tab)…"});
+    const preferredWindowId=Number(job?.ownerPort?.sender?.tab?.windowId);
+    const spxTabs=await chrome.tabs.query({url:`${SPX_ORIGIN}/*`});
+    const usableTabs=spxTabs.filter(tab=>!tab.discarded&&Number.isInteger(Number(tab.id)));
+    const sameWindowTabs=Number.isFinite(preferredWindowId)&&preferredWindowId>=0
+      ?usableTabs.filter(tab=>Number(tab.windowId)===preferredWindowId):[];
+    const candidates=sameWindowTabs.length?sameWindowTabs:usableTabs;
+    // Prefer an inactive signed-in SPX tab so the user can keep working in Badoc Hub.
+    candidates.sort((a,b)=>Number(!!a.active)-Number(!!b.active)||(b.lastAccessed||0)-(a.lastAccessed||0));
+    const tab=candidates[0];
     tabId=Number(tab?.id||0);
     job.spxTabId=tabId;
-    if(!tabId)throw new Error("Could not open a background SPX tab.");
+    if(!tabId)throw new Error("No signed-in SPX tab was found. Open SPX and sign in first; Finance export will reuse that tab and will not open another one.");
     let loaded=false;
-    for(let attempt=0;attempt<90;attempt++){
+    for(let attempt=0;attempt<60;attempt++){
       if(job.cancelled)throw new Error("SPX Finance export was cancelled.");
       const current=await chrome.tabs.get(tabId);
       if(current?.status==="complete"){loaded=true;break;}
       await sleep(500);
     }
-    if(!loaded)throw new Error("The SPX Finance page did not finish loading within 45 seconds. Check the SPX sign-in session.");
-    send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" page loaded. Applying date and report filters…"});
+    if(!loaded)throw new Error("The existing SPX tab is still loading. Wait for SPX to finish loading, then retry.");
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Existing SPX session ready. Applying "+spec.label+" date and report filters…"});
     const injected=await chrome.scripting.executeScript({
       target:{tabId},
       world:"MAIN",
@@ -4174,7 +4179,13 @@ async function runFinanceSpxExportJob(job) {
         };
         if(location.origin!=="https://spx.shopee.ph")throw new Error("The export tab is not on the SPX portal.");
         await waitFor(()=>document.body&&document.body.innerText.length>20,30000,"SPX Finance content");
-        if(!location.hash.includes(config.route))throw new Error("SPX opened the wrong Finance page. Expected #/"+config.route+" but found "+location.hash+".");
+        const originalHash=location.hash||"#/";
+        const restoreRoute=!location.hash.includes(config.route);
+        try{
+          if(restoreRoute){
+            location.hash="#/"+config.route;
+            await waitFor(()=>location.hash.includes(config.route),30000,"SPX Finance route "+config.route);
+          }
         const findGroup=label=>{
           const wanted=norm(label);
           const candidates=Array.from(document.querySelectorAll("label,span,div,p,strong,b"))
@@ -4302,6 +4313,13 @@ async function runFinanceSpxExportJob(job) {
           contentType:blob.type||window.__badocFinanceCapturedType||"",size:blob.size,visibleRows,
           filtersApplied:filterSummary,reportKey,selectedDate
         };
+        }finally{
+          // Restore the SPX page the user had open before the Finance export.
+          if(restoreRoute&&location.hash!==originalHash){
+            location.hash=originalHash;
+            await sleep(350);
+          }
+        }
       }
     });
     const result=injected?.[0]?.result;
@@ -4320,7 +4338,7 @@ async function runFinanceSpxExportJob(job) {
     console.error("BADOC SPX Finance export failed:",error);
     send("BADOC_SPX_FINANCE_ERROR",{message:error?.message||String(error)});
   } finally {
-    if(tabId){try{await chrome.tabs.remove(tabId);}catch(_){}}
+    // The SPX tab belongs to the user. Never close or remove it.
     releaseActiveJob(job);
   }
 }

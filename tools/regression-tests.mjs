@@ -28,10 +28,19 @@ const financeChrome=readFileSync(resolve(root,'extension/background.js'),'utf8')
 const financeFirefox=readFileSync(resolve(root,'extension-firefox/background.js'),'utf8');
 const financeChromeBridge=readFileSync(resolve(root,'extension/content.js'),'utf8');
 const financeFirefoxBridge=readFileSync(resolve(root,'extension-firefox/content.js'),'utf8');
-test('Finance EOD, SPP, and SPM use their corresponding SPX pages and date/filter controls',()=>{
+test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
     assert.ok(financeChrome.includes(route),'Chrome Finance export route '+route);
     assert.ok(financeFirefox.includes(route),'Firefox Finance export route '+route);
+  }
+  for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
+    const jobBlock=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
+    assert.match(jobBlock,new RegExp(api+"\\.tabs\\.query"));
+    assert.match(jobBlock,/restoreRoute=!location\.hash\.includes\(config\.route\)/);
+    assert.match(jobBlock,/location\.hash="#\/"\+config\.route/);
+    assert.match(jobBlock,/location\.hash=originalHash/);
+    assert.doesNotMatch(jobBlock,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
+    assert.match(jobBlock,/existing signed-in SPX tab/);
   }
   for(const source of [financeChrome,financeFirefox]){
     for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){

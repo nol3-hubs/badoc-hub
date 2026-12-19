@@ -718,7 +718,7 @@
             button.textContent="Exporting "+label+"…";
             window.__badocOperationModalStart?.(
               "Exporting SPX "+label,
-              "Opening the "+label+" Finance page, applying the "+selectedDate+" filters, and requesting the SPX export…"
+              "Using your existing signed-in SPX tab, applying the "+selectedDate+" filters, and copying the SPX export. No new tab will open…"
             );
             clearFinanceSpXReportWatchdog();
             financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export did not finish within 12 minutes. Check that SPX is signed in and retry."),12*60*1000);
