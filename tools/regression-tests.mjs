@@ -33,11 +33,20 @@ const financeFirefoxSpXContent=readFileSync(resolve(root,'extension-firefox/pod-
 const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/manifest.json'),'utf8'));
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
+const embeddedBridgeFilesSource=readFileSync(resolve(root,'js/bridge-files.js'),'utf8');
+const embeddedBridgeFilesMatch=embeddedBridgeFilesSource.match(/^window\\.BADOC_BRIDGE_FILES=(.*);\\s*$/s);
+assert.ok(embeddedBridgeFilesMatch,'embedded Chrome bridge files are generated');
+const embeddedBridgeFiles=JSON.parse(embeddedBridgeFilesMatch[1]);
+const embeddedFinanceBackground=Buffer.from(embeddedBridgeFiles['background.js']||'','base64').toString('utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.7');
-  assert.equal(firefoxExtensionManifest.version,'69.5.34');
+  assert.equal(chromeExtensionManifest.version,'2.8');
+  assert.equal(firefoxExtensionManifest.version,'69.5.35');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.7"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.34"/);
+});
+test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
+  assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
+  assert.doesNotMatch(embeddedFinanceBackground,/countExportClick/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
