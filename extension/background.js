@@ -4419,11 +4419,11 @@ async function runFinanceSpxExportJob(job) {
             if(value==null||depth>8)return;
             if(Array.isArray(value)){
               const objectRows=value.filter(item=>item&&typeof item==="object"&&!Array.isArray(item));
-              if(objectRows.length){
-                const first=objectRows[0];
+              if(objectRows.length||value.length===0){
+                const first=objectRows[0]||null;
                 candidates.push({
                   path,count:objectRows.length,arrayLength:value.length,
-                  keys:Object.keys(first).slice(0,40)
+                  keys:first?Object.keys(first).slice(0,40):[]
                 });
               }
               value.slice(0,4).forEach((item,index)=>walk(item,path+"["+index+"]",depth+1));
@@ -4458,7 +4458,7 @@ async function runFinanceSpxExportJob(job) {
             topLevelKeys:payload&&typeof payload==="object"&&!Array.isArray(payload)?Object.keys(payload).slice(0,40):[],
             retcode:retcode==null?null:String(retcode).slice(0,60),
             message:rootMessages[0]||"",
-            recordCount:ranked[0]?.count??(total?Number(total.value):null),
+            recordCount:total?Number(total.value):(ranked[0]?.count??null),
             recordArrayPath:ranked[0]?.path||"",
             declaredTotal:total?Number(total.value):null,
             recordKeys:ranked[0]?.keys||[],
@@ -4602,10 +4602,10 @@ async function runFinanceSpxExportJob(job) {
         }
         if(!visibleRows){
           const apiCount=financePayload?.recordCount;
-          if(Number.isFinite(Number(apiCount))&&Number(apiCount)>0){
+          if(apiCount!==null&&apiCount!==undefined&&Number.isFinite(Number(apiCount))&&Number(apiCount)>0){
             visibleRows=Number(apiCount);
             progress("results","SPX Finance API returned "+visibleRows.toLocaleString()+" record(s) at "+(financePayload.recordArrayPath||"its data array")+". The page did not render standard table rows; continuing with the SPX export action.");
-          }else if(Number.isFinite(Number(apiCount))&&Number(apiCount)===0){
+          }else if(apiCount!==null&&apiCount!==undefined&&Number.isFinite(Number(apiCount))&&Number(apiCount)===0){
             throw new Error("SPX Finance API confirmed 0 records for "+config.label+" on "+selectedDate+". API response: "+String(financePayload?.message||"").slice(0,240)+". Data array: "+(financePayload.recordArrayPath||"not identified")+". Declared total: "+String(financePayload.declaredTotal??"not provided")+". Check the SPX date range and report filters.");
           }else{
             const responseDetails=financePayload
