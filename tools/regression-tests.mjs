@@ -86,7 +86,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/summarizeExportPayload/);
     assert.match(jobBlock,/taskAndFileKeys/);
     assert.match(jobBlock,/sameOrigin&&\/\^\\\/api\\\//);
-    assert.match(jobBlock,/SPX API responses:/);
+    assert.match(jobBlock,/Requests started after Export:/);
     assert.match(jobBlock,/No SPX API responses were observed after the Export action/);
     assert.match(jobBlock,/collectExportOptions/);
     assert.match(jobBlock,/initialVisiblePopups/);
