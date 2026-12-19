@@ -3094,6 +3094,7 @@ async function runFinanceSpxExportJob(job) {
           const collectExportOptions=()=>Array.from(document.querySelectorAll(
             "[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,.ssc-dropdown-menu-item,[class*=dropdown-menu] [class*=item],li,button,a"
           )).filter(visible).filter(el=>{
+            if(el===exportButton||exportButton.contains(el)||el.contains(exportButton))return false;
             const label=norm(el.innerText||el.textContent);
             return label&&label!=="export"&&label.length<=90&&/export|excel|csv|search result|current page|all data|download/i.test(label);
           }).sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
