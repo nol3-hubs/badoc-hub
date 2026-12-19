@@ -2435,17 +2435,29 @@ async function runFinanceSpxExportJob(job) {
         const handler=event=>{
           const data=event.data;
           if(event.source!==window||event.origin!==location.origin||!data||
-             data.source!=="BADOC_FINANCE_SPX_PROGRESS_V1"||
              String(data.token||"")!==String(progressToken||"")||
              String(data.reportKey||"")!==String(reportKey||""))return;
-          try{
-            const pending=api.runtime.sendMessage({
+          let message=null;
+          if(data.source==="BADOC_FINANCE_SPX_PROGRESS_V1"){
+            message={
               type:"BADOC_FINANCE_SPX_STAGE",
               token:String(progressToken||""),
               reportKey:String(reportKey||""),
               stage:String(data.stage||""),
               message:String(data.message||"")
-            });
+            };
+          }else if(data.source==="BADOC_FINANCE_SPX_RESULT_V1"){
+            message={
+              type:"BADOC_FINANCE_SPX_RESULT",
+              token:String(progressToken||""),
+              reportKey:String(reportKey||""),
+              result:data.result&&typeof data.result==="object"?data.result:null
+            };
+            window.removeEventListener("message",handler);
+            try{delete window[key];}catch(_){}
+          }else return;
+          try{
+            const pending=api.runtime.sendMessage(message);
             if(pending&&typeof pending.catch==="function")pending.catch(()=>{});
           }catch(_){}
         };
@@ -2458,6 +2470,9 @@ async function runFinanceSpxExportJob(job) {
       throw new Error("Could not install the live SPX Finance progress receiver in the existing SPX tab. Reload the extension and retry.");
     }
     send("BADOC_SPX_FINANCE_PROGRESS",{message:"Live progress receiver connected. Applying "+spec.label+" date and report filters…"});
+    let resolvePageResult;
+    job.pageResultPromise=new Promise(resolve=>{resolvePageResult=resolve;});
+    job.resolvePageResult=resolvePageResult;
     const injected=await extApi.scripting.executeScript({
       target:{tabId},
       world:"MAIN",
@@ -2871,13 +2886,29 @@ async function runFinanceSpxExportJob(job) {
             throw new Error("SPX Export did not return a file or export task. "+(routes?"Captured SPX requests: "+routes+". ":"")+"No download response was detected after the Export action.");
           }
           progress("file-captured", taskId>0 ? "SPX export task "+taskId+" was received." : "SPX export file response was received. Preparing the download…");
-          return {
+          const pageResult={
             ok:true,taskId,downloadUrl,base64,responseText,fileName,
             contentType:item?.contentType||capturedBlob?.type||"",
             contentDisposition:item?.contentDisposition||"",
             endpointPath:item?.path||"",httpStatus:Number(item?.status||0),
             visibleRows,filtersApplied:filterSummary,reportKey,selectedDate
           };
+          // Relay a completion envelope through the isolated-world receiver as a
+          // fallback when Chrome does not return the MAIN-world executeScript value.
+          const relayResult={...pageResult};
+          if(relayResult.base64&&relayResult.base64.length>2*1024*1024){
+            relayResult.base64="";
+            relayResult.base64Omitted=true;
+          }
+          try{
+            window.postMessage({
+              source:"BADOC_FINANCE_SPX_RESULT_V1",
+              token:String(progressToken||""),
+              reportKey:String(reportKey||""),
+              result:relayResult
+            },location.origin);
+          }catch(_){}
+          return pageResult;
         }finally{
           captureEnabled=false;
           window.fetch=nativeFetch;
@@ -2897,8 +2928,29 @@ async function runFinanceSpxExportJob(job) {
         }
       }
     });
-    const result=injected?.[0]?.result;
-    if(!result?.ok)throw new Error("SPX Finance page did not complete the export action.");
+    const directResult=Array.isArray(injected)
+      ?(injected.find(entry=>Number(entry?.frameId)===0)?.result||injected[0]?.result||null)
+      :null;
+    let result=directResult?.ok?directResult:null;
+    if(!result&&job.pageResultPromise){
+      send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX page finished its export step. Confirming the result handoff…"});
+      result=await Promise.race([
+        job.pageResultPromise,
+        sleep(5000).then(()=>null)
+      ]);
+    }
+    job.resolvePageResult=null;
+    job.pageResultPromise=null;
+    if(!result?.ok){
+      const frameSummary=Array.isArray(injected)
+        ?injected.map(entry=>"frame "+String(entry?.frameId)+": "+(entry?.result===undefined?"no returned value":typeof entry.result)).join(", ")
+        :"executeScript returned no frame results";
+      const lastStep=String(job.lastProgressMessage||"No page progress was received.");
+      const detail=result?.base64Omitted
+        ?" SPX captured a file larger than the fallback message limit; the direct page result was unavailable."
+        :"";
+      throw new Error("SPX Finance export did not return a readable completion result."+detail+" Execution: "+frameSummary+". Last SPX step: "+lastStep);
+    }
     let converted=null;
     let sourceFileName=String(result.fileName||("spx_"+job.reportKey+"_"+date+".csv"));
     if(Number(result.taskId)>0){
@@ -3546,6 +3598,21 @@ extApi.runtime.onConnect.addListener(port => {
 });
 
 extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "BADOC_FINANCE_SPX_RESULT") {
+    const tabId=Number(sender?.tab?.id)||0;
+    const token=String(message.token||"");
+    const job=[...activeJobs.values()].find(item =>
+      item.kind==="finance-spx-export" &&
+      Number(item.spxTabId)===tabId &&
+      String(item.startedAt||"")===token &&
+      String(item.reportKey||"")===String(message.reportKey||"")
+    );
+    if(job&&message.result&&typeof message.result==="object"){
+      job.pageResult=message.result;
+      try{job.resolvePageResult?.(message.result);}catch(_){}
+    }
+    return false;
+  }
   if (message?.type === "BADOC_FINANCE_SPX_STAGE") {
     const tabId = Number(sender?.tab?.id) || 0;
     const token=String(message.token||"");
@@ -3557,9 +3624,11 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     );
     if(job){
       const stageText=String(message.message||"SPX Finance export is running…").slice(0,320);
+      job.lastProgressStage=String(message.stage||"").slice(0,64);
+      job.lastProgressMessage=stageText;
       sendToPort(job.ownerPort,"BADOC_SPX_FINANCE_PROGRESS",{
         reportKey:job.reportKey,selectedDate:job.selectedDate||"",
-        stage:String(message.stage||"").slice(0,64),message:stageText
+        stage:job.lastProgressStage,message:stageText
       });
     }
     return false;
