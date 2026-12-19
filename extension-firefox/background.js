@@ -3083,13 +3083,59 @@ async function runFinanceSpxExportJob(job) {
         };
         try{
           progress("export-button", "SPX results are ready. Locating the Export button…");
-          const exportButton=await waitFor(()=>{
-            return Array.from(document.querySelectorAll("button,[role=button],.ant-btn"))
-              .filter(visible)
-              .find(el=>/^export\b/i.test(String(el.innerText||el.textContent||"").trim()));
-          },15000,"SPX Export button");
+          const exportButtonCandidates=()=>{
+            const selector='button,[role="button"],.ant-btn,[aria-haspopup],[class*="dropdown-trigger"],[class*="export"]';
+            const unique=new Set(Array.from(document.querySelectorAll(selector)).filter(visible));
+            return Array.from(unique).map(el=>{
+              const label=String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,90);
+              if(!/^export\b/i.test(label))return null;
+              const cls=String(el.className?.baseVal||el.className||"").slice(0,140);
+              const ariaHasPopup=String(el.getAttribute("aria-haspopup")||"");
+              const ariaControls=String(el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"");
+              const ariaExpanded=String(el.getAttribute("aria-expanded")||"");
+              const role=String(el.getAttribute("role")||"");
+              const parentChain=[];
+              let parent=el.parentElement;
+              for(let depth=0;parent&&depth<3;depth++,parent=parent.parentElement){
+                parentChain.push(parent.tagName.toLowerCase()+"."+
+                  String(parent.className?.baseVal||parent.className||"").replace(/\s+/g," ").slice(0,90));
+              }
+              let score=0;
+              if(ariaHasPopup)score+=80;
+              if(ariaControls)score+=75;
+              if(ariaExpanded)score+=25;
+              if(/dropdown|trigger|select/i.test(cls))score+=35;
+              if(/dropdown|trigger|select/i.test(parentChain.join(" ")))score+=20;
+              if(/ssc/i.test(cls))score+=8;
+              if(/^export$/i.test(label))score+=12;
+              if(role==="button")score+=8;
+              if(el.tagName==="BUTTON")score+=5;
+              if(el.disabled||el.getAttribute("aria-disabled")==="true")score-=100;
+              const rect=el.getBoundingClientRect();
+              return {
+                el,score,
+                summary:{
+                  tag:el.tagName.toLowerCase(),label,className:cls,role,
+                  ariaLabel:String(el.getAttribute("aria-label")||"").slice(0,80),
+                  title:String(el.getAttribute("title")||"").slice(0,80),
+                  ariaHasPopup,ariaControls,ariaExpanded,
+                  disabled:!!el.disabled,
+                  parentChain,
+                  rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)}
+                }
+              };
+            }).filter(Boolean).sort((a,b)=>b.score-a.score);
+          };
+          const exportButtonPick=await waitFor(()=>{
+            const candidates=exportButtonCandidates();
+            return candidates[0]||null;
+          },15000,"SPX Finance Export control");
+          const exportButton=exportButtonPick.el;
+          const exportButtonDiagnostics=exportButtonCandidates().slice(0,6).map(item=>({
+            score:item.score,...item.summary
+          }));
           captureEnabled=true;
-          progress("export-menu", "Opening the SPX Export menu…");
+          progress("export-menu", "Identified SPX Export control. Checking its dropdown behavior…");
           const popupSelector=[
             '[role="menu"]','[role="listbox"]','.ssc-dropdown','.ssc-dropdown-menu','.ant-dropdown',
             '.ant-dropdown-menu','.el-dropdown-menu','.el-popper','[data-popper-placement]',
@@ -3133,11 +3179,45 @@ async function runFinanceSpxExportJob(job) {
               return label&&label.length<=90&&/^(?:export|export\s+.*|excel|csv|download|search result|current page|all data)$/i.test(label);
             }).sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
           };
-          progress("export-menu","Opening the SPX Export menu and checking its associated popup…");
+          let exportClickEventCount=0;
+          const countExportClick=event=>{
+            if(event.target===exportButton||exportButton.contains(event.target))exportClickEventCount++;
+          };
+          exportButton.addEventListener("click",countExportClick,true);
+          const initialButtonState={
+            ariaExpanded:exportButton.getAttribute("aria-expanded"),
+            ariaHasPopup:exportButton.getAttribute("aria-haspopup"),
+            className:String(exportButton.className?.baseVal||exportButton.className||"").slice(0,140)
+          };
+          progress("export-menu","Opening the selected SPX Export control…");
           exportButton.dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true,view:window}));
           exportButton.dispatchEvent(new MouseEvent("mouseenter",{bubbles:false,cancelable:true,view:window}));
+          exportButton.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true,view:window,button:0}));
           exportButton.focus?.();
           exportButton.click();
+          await sleep(150);
+          const postClickButtonState={
+            ariaExpanded:exportButton.getAttribute("aria-expanded"),
+            ariaHasPopup:exportButton.getAttribute("aria-haspopup"),
+            className:String(exportButton.className?.baseVal||exportButton.className||"").slice(0,140)
+          };
+          const popupDiagnostics=()=>{
+            return Array.from(document.querySelectorAll(popupSelector)).filter(visible).slice(0,12).map(el=>{
+              const rect=el.getBoundingClientRect();
+              const childLabels=Array.from(el.querySelectorAll(
+                '[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item'
+              )).filter(visible).slice(0,8).map(item=>String(item.innerText||item.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
+              return {
+                tag:el.tagName.toLowerCase(),
+                id:String(el.id||"").slice(0,80),
+                className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,140),
+                role:String(el.getAttribute("role")||"").slice(0,40),
+                ariaLabel:String(el.getAttribute("aria-label")||"").slice(0,80),
+                rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)},
+                childLabels
+              };
+            });
+          };
           let exportOptions=[];
           const menuWaitStart=Date.now();
           while(Date.now()-menuWaitStart<6500&&!exportOptions.length){
@@ -3145,6 +3225,8 @@ async function runFinanceSpxExportJob(job) {
             if(!exportOptions.length)await sleep(200);
           }
           const exportOptionLabels=exportOptions.slice(0,8).map(el=>String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
+          const exportPopupDiagnostics=popupDiagnostics();
+          exportButton.removeEventListener("click",countExportClick);
           let selectedExportOption="";
           if(exportOptions.length){
             const preferred=exportOptions.find(el=>/export.*(?:all|excel|csv)|excel|csv|download|search result|current page|all data/i.test(norm(el.innerText||el.textContent)))||
@@ -3216,8 +3298,26 @@ async function runFinanceSpxExportJob(job) {
               }).join("; ");
             const menuText=exportOptions.length
               ?" Associated menu options: "+exportOptionLabels.join(" | ")+". Selected: "+(selectedExportOption||"none")+"."
-              :" No new associated Export dropdown option appeared after clicking the toolbar button.";
-            throw new Error("SPX Export action produced no recognized file or export task. "+(requests?"Requests started after Export: "+requests+". ":"No SPX API request was observed after the Export action. ")+menuText+" The toolbar click may not have opened the correct SPX export menu; no unrelated page menu item was clicked.");
+              :" No new associated Export dropdown option appeared.";
+            const safeButtonDetails=exportButtonDiagnostics.map(item=>
+              item.tag+" label="+JSON.stringify(item.label)+" class="+JSON.stringify(item.className)+
+              " role="+JSON.stringify(item.role)+" haspopup="+JSON.stringify(item.ariaHasPopup)+
+              " expanded="+JSON.stringify(item.ariaExpanded)+" controls="+JSON.stringify(item.ariaControls)+
+              " parents="+JSON.stringify(item.parentChain)
+            ).join(" || ");
+            const safePopupDetails=exportPopupDiagnostics.map(item=>
+              item.tag+"."+item.className+" role="+item.role+" id="+item.id+
+              " items="+JSON.stringify(item.childLabels)+" at="+item.rect.x+","+item.rect.y
+            ).join(" || ");
+            const clickDetails=" Export button click events observed: "+exportClickEventCount+
+              "; initial state="+JSON.stringify(initialButtonState)+
+              "; after-click state="+JSON.stringify(postClickButtonState)+".";
+            const domDetails=" Export button candidates: "+(safeButtonDetails||"none")+
+              ". Visible popup diagnostics: "+(safePopupDetails||"none")+".";
+            throw new Error("SPX Export action produced no recognized file or export task. "+
+              (requests?"Requests started after Export: "+requests+". ":"No SPX API request was observed after the Export action. ")+
+              menuText+clickDetails+domDetails+
+              " The extension did not detect a Finance export request. No unrelated page menu item was clicked.");
           }
           progress("file-captured", taskId>0 ? "SPX export task "+taskId+" was received." : "SPX export file response was received. Preparing the download…");
           const pageResult={
@@ -3256,7 +3356,7 @@ async function runFinanceSpxExportJob(job) {
         }catch(error){
           const failure={
             ok:false,
-            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,700),
+            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,1800),
             stage:currentStage,
             progressMessage:currentProgressMessage,
             reportKey:String(reportKey||""),
