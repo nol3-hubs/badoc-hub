@@ -4381,23 +4381,143 @@ async function runFinanceSpxExportJob(job) {
             .filter(visible)
             .find(el=>norm(el.innerText||el.value||el.getAttribute("aria-label"))==="search");
         },15000,"SPX Search button");
-        progress("search", "SPX filters are set. Running Search for "+selectedDate+"…");
-        searchButton.click();
-        await sleep(700);
-        let lastCount=-1,stable=0;
-        for(let attempt=0;attempt<120;attempt++){
-          const loading=Array.from(document.querySelectorAll(".ant-spin-spinning,.el-loading-mask,[aria-busy=true]")).some(visible);
-          const table=Array.from(document.querySelectorAll("table")).find(visible);
-          const count=table?.querySelectorAll("tbody tr").length??-1;
-          if(!loading&&count===lastCount)stable++;else stable=0;
-          lastCount=count;
-          if(attempt%10===0)progress("search", "SPX Search is running… "+(count>=0?count.toLocaleString()+" visible row(s).":"waiting for the results table."));
-          if(stable>=4)break;
-          await sleep(500);
+        // Watch the actual request lifecycle. A quiet-looking empty table is not
+        // a search result until SPX has completed its Search request and rendered it.
+        const searchRequests=[];
+        let searchTracking=true;
+        let searchRequestStarted=false;
+        let pendingSearchRequests=0;
+        let searchLastActivity=Date.now();
+        const beginSearchRequest=(method,url)=>{
+          if(!searchTracking)return null;
+          searchRequestStarted=true;
+          pendingSearchRequests++;
+          searchLastActivity=Date.now();
+          let path=String(url||"");
+          try{path=new URL(path,location.href).pathname;}catch(_){}
+          const request={method:String(method||"GET").toUpperCase(),path,status:0,finished:false};
+          searchRequests.push(request);
+          if(searchRequests.length>12)searchRequests.shift();
+          return request;
+        };
+        const finishSearchRequest=(request,status)=>{
+          if(!request||request.finished)return;
+          request.finished=true;
+          request.status=Number(status||0);
+          pendingSearchRequests=Math.max(0,pendingSearchRequests-1);
+          searchLastActivity=Date.now();
+        };
+        const nativeSearchFetch=window.fetch;
+        const nativeSearchXhrOpen=XMLHttpRequest.prototype.open;
+        const nativeSearchXhrSend=XMLHttpRequest.prototype.send;
+        window.fetch=function(input,init){
+          const url=String(input&&input.url?input.url:input||"");
+          const method=String(init?.method||(input&&input.method)||"GET").toUpperCase();
+          const request=beginSearchRequest(method,url);
+          let pending;
+          try{pending=nativeSearchFetch.apply(this,arguments);}
+          catch(error){finishSearchRequest(request,0);throw error;}
+          if(!request)return pending;
+          return pending.then(response=>{
+            finishSearchRequest(request,response.status);
+            return response;
+          },error=>{
+            finishSearchRequest(request,0);
+            throw error;
+          });
+        };
+        XMLHttpRequest.prototype.open=function(method,url){
+          this.__badocFinanceSearchRequest={method:String(method||"GET").toUpperCase(),url:String(url||"")};
+          return nativeSearchXhrOpen.apply(this,arguments);
+        };
+        XMLHttpRequest.prototype.send=function(){
+          const meta=this.__badocFinanceSearchRequest||{};
+          const request=beginSearchRequest(meta.method,meta.url);
+          if(request){
+            this.addEventListener("loadend",()=>finishSearchRequest(request,this.status),{once:true});
+          }
+          try{return nativeSearchXhrSend.apply(this,arguments);}
+          catch(error){finishSearchRequest(request,0);throw error;}
+        };
+        const getResultsTable=()=>Array.from(document.querySelectorAll("table"))
+          .find(table=>visible(table)&&table.querySelectorAll("thead th").length>0)||null;
+        const getResultRows=table=>Array.from(table?.querySelectorAll("tbody tr")||[])
+          .filter(row=>{
+            if(!visible(row))return false;
+            const cells=Array.from(row.querySelectorAll("td"));
+            if(!cells.length)return false;
+            const rowText=norm(row.innerText||row.textContent);
+            if(!rowText||/^(no data|no records|no results|暂无数据|没有数据)$/.test(rowText))return false;
+            return cells.some(cell=>norm(cell.innerText||cell.textContent)!=="");
+          });
+        let table=null;
+        let visibleRows=0;
+        try{
+          progress("search", "SPX filters are set. Running Search for "+selectedDate+"…");
+          const searchClickedAt=Date.now();
+          searchButton.click();
+          let lastProgressAt=searchClickedAt;
+          let lastRowsSignature=null;
+          let rowsStableSince=Date.now();
+          let settled=false;
+          while(Date.now()-searchClickedAt<90000){
+            const now=Date.now();
+            const loading=Array.from(document.querySelectorAll(".ant-spin-spinning,.el-loading-mask,.ssc-spin-spinning,[aria-busy=true]"))
+              .some(visible);
+            const currentTable=getResultsTable();
+            const currentRows=getResultRows(currentTable);
+            const rowsSignature=currentTable
+              ?currentRows.slice(0,25).map(row=>norm(row.innerText||row.textContent)).join("|")
+              :"<table-not-ready>";
+            if(rowsSignature!==lastRowsSignature){
+              lastRowsSignature=rowsSignature;
+              rowsStableSince=now;
+            }
+            const requestQuiet=searchRequestStarted&&pendingSearchRequests===0&&now-searchLastActivity>=1800;
+            const domQuiet=now-rowsStableSince>=1600;
+            if(searchRequestStarted&&requestQuiet&&domQuiet&&!loading&&now-searchClickedAt>=2200){
+              table=currentTable;
+              visibleRows=currentRows.length;
+              settled=true;
+              break;
+            }
+            if(!searchRequestStarted&&now-searchClickedAt>=15000){
+              const currentCount=currentRows.length;
+              throw new Error("SPX Search was clicked, but no Search network request was detected within 15 seconds. The table currently shows "+currentCount+" row(s), which is not treated as a confirmed result. Check whether SPX accepted the Search action and whether the page is responsive.");
+            }
+            if(now-lastProgressAt>=5000){
+              const pendingText=pendingSearchRequests+" request(s) still active";
+              const rowText=currentRows.length
+                ?currentRows.length.toLocaleString()+" visible data row(s) so far"
+                :"no data rows rendered yet; result count is not final";
+              progress("search",searchRequestStarted
+                ?"Waiting for SPX Search to finish… "+pendingText+"; "+rowText+"."
+                :"Waiting for SPX to start its Search request…");
+              lastProgressAt=now;
+            }
+            await sleep(250);
+          }
+          if(!settled){
+            const recent=searchRequests.slice(-6).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
+            throw new Error("SPX Search did not settle within 90 seconds. Pending requests: "+pendingSearchRequests+". Recent requests: "+(recent||"none captured")+".");
+          }
+        }finally{
+          searchTracking=false;
+          window.fetch=nativeSearchFetch;
+          XMLHttpRequest.prototype.open=nativeSearchXhrOpen;
+          XMLHttpRequest.prototype.send=nativeSearchXhrSend;
         }
-        progress("results", "SPX Search finished. Checking the results table and selected date…");
-        const table=await waitFor(()=>Array.from(document.querySelectorAll("table")).find(t=>visible(t)&&t.querySelectorAll("thead th").length>0),15000,"SPX results table");
-        const visibleRows=table.querySelectorAll("tbody tr").length;
+        progress("results", "SPX Search request completed. Confirming the rendered results…");
+        table=table||await waitFor(()=>getResultsTable(),15000,"SPX results table");
+        visibleRows=getResultRows(table).length;
+        if(!visibleRows){
+          const recent=searchRequests.slice(-8).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
+          const failed=searchRequests.filter(item=>item.status<200||item.status>=400);
+          const httpNote=failed.length
+            ?" Failed/non-success request(s): "+failed.map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ")+"."
+            :" Search request(s): "+(recent||"response detected, endpoint not captured")+".";
+          throw new Error("SPX Search completed but rendered 0 data rows for "+config.label+" on "+selectedDate+". The script has not started Export. Check the SPX date range and report filters in the portal."+httpNote);
+        }
         const confirmedDateGroup=findFormItem(config.dateLabel);
         const confirmedDateInputs=confirmedDateGroup
           ?Array.from(confirmedDateGroup.node.querySelectorAll("input")).filter(visible)
