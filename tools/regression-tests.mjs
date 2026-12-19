@@ -94,7 +94,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/isNearExportButton/);
     assert.match(jobBlock,/initialVisibleMenuItems/);
     assert.match(jobBlock,/exportButton\.dispatchEvent\(new MouseEvent\("mouseover"/);
-    assert.match(jobBlock,/Ambiguous/);
+    assert.match(jobBlock,/ambiguous/i);
     assert.match(jobBlock,/exportActionStartedAt/);
     assert.match(jobBlock,/Requests started after Export/);
     assert.doesNotMatch(jobBlock,/querySelectorAll\("\[role=menuitem\],\.ant-dropdown-menu-item,\.el-dropdown-menu__item,\.ssc-dropdown-menu-item,\[class\*=dropdown-menu\] \[class\*=item\],li,button,a"\)/);
