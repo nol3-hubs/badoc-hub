@@ -4404,10 +4404,74 @@ async function runFinanceSpxExportJob(job) {
           if(searchRequests.length>12)searchRequests.shift();
           return request;
         };
-        const finishSearchRequest=(request,status)=>{
+        const isFinanceListPath=value=>/\/api\/spx\/financev2\/adminapi\/ticket\/list(?:\/|$)/i.test(String(value||""));
+        const summarizeFinanceSearchPayload=bodyText=>{
+          const raw=String(bodyText||"");
+          if(!raw.trim())return {json:false,reason:"empty response body"};
+          if(raw.length>8*1024*1024)return {json:false,reason:"response body exceeds 8 MB inspection limit",bytes:raw.length};
+          let payload;
+          try{payload=JSON.parse(raw);}
+          catch(_){return {json:false,reason:"response was not valid JSON",preview:raw.slice(0,220).replace(/\s+/g," ")};}
+          const candidates=[];
+          const totals=[];
+          const rootMessages=[];
+          const walk=(value,path,depth)=>{
+            if(value==null||depth>8)return;
+            if(Array.isArray(value)){
+              const objectRows=value.filter(item=>item&&typeof item==="object"&&!Array.isArray(item));
+              if(objectRows.length){
+                const first=objectRows[0];
+                candidates.push({
+                  path,count:objectRows.length,arrayLength:value.length,
+                  keys:Object.keys(first).slice(0,40)
+                });
+              }
+              value.slice(0,4).forEach((item,index)=>walk(item,path+"["+index+"]",depth+1));
+              return;
+            }
+            if(typeof value!=="object")return;
+            for(const [key,child] of Object.entries(value)){
+              if(typeof child==="number"&&Number.isFinite(child)&&/(?:^total$|total.?count|total.?num|record.?count|row.?count|total.?records)/i.test(key)){
+                totals.push({path:path+"."+key,value:child});
+              }else if(typeof child==="string"&&/(?:^message$|^msg$|^error$)/i.test(key)&&child.trim()){
+                rootMessages.push(child.trim().slice(0,240));
+              }
+              if(child&&typeof child==="object")walk(child,path+"."+key,depth+1);
+            }
+          };
+          walk(payload,"$",0);
+          const ranked=candidates.sort((left,right)=>{
+            const score=item=>(
+              (/(?:^\$\.data|\.data\.|\.list|\.rows|\.records|\.items)/i.test(item.path)?100:0)+
+              Math.min(item.count,1000)
+            );
+            return score(right)-score(left);
+          });
+          const total=totals.sort((left,right)=>{
+            const score=item=>(/total.?count|total.?num|total.?records/i.test(item.path)?10:0)+(/\.data\./i.test(item.path)?5:0);
+            return score(right)-score(left);
+          })[0]||null;
+          const retcode=payload&&typeof payload==="object"&&!Array.isArray(payload)
+            ?(payload.retcode??payload.ret_code??payload.code??payload.errno??null):null;
+          return {
+            json:true,
+            topLevelKeys:payload&&typeof payload==="object"&&!Array.isArray(payload)?Object.keys(payload).slice(0,40):[],
+            retcode:retcode==null?null:String(retcode).slice(0,60),
+            message:rootMessages[0]||"",
+            recordCount:ranked[0]?.count??(total?Number(total.value):null),
+            recordArrayPath:ranked[0]?.path||"",
+            declaredTotal:total?Number(total.value):null,
+            recordKeys:ranked[0]?.keys||[],
+            candidates:ranked.slice(0,5).map(item=>({path:item.path,count:item.count,arrayLength:item.arrayLength,keys:item.keys}))
+          };
+        };
+        const finishSearchRequest=(request,status,bodyText)=>{
           if(!request||request.finished)return;
           request.finished=true;
           request.status=Number(status||0);
+          if(isFinanceListPath(request.path)){
+            request.payloadSummary=summarizeFinanceSearchPayload(bodyText);
+          }
           pendingSearchRequests=Math.max(0,pendingSearchRequests-1);
           searchLastActivity=Date.now();
         };
@@ -4422,8 +4486,13 @@ async function runFinanceSpxExportJob(job) {
           try{pending=nativeSearchFetch.apply(this,arguments);}
           catch(error){finishSearchRequest(request,0);throw error;}
           if(!request)return pending;
-          return pending.then(response=>{
-            finishSearchRequest(request,response.status);
+          return pending.then(async response=>{
+            if(isFinanceListPath(request.path)){
+              try{
+                const responseBody=await response.clone().text();
+                finishSearchRequest(request,response.status,responseBody);
+              }catch(_){finishSearchRequest(request,response.status,"");}
+            }else finishSearchRequest(request,response.status);
             return response;
           },error=>{
             finishSearchRequest(request,0);
@@ -4438,7 +4507,18 @@ async function runFinanceSpxExportJob(job) {
           const meta=this.__badocFinanceSearchRequest||{};
           const request=beginSearchRequest(meta.method,meta.url);
           if(request){
-            this.addEventListener("loadend",()=>finishSearchRequest(request,this.status),{once:true});
+            const xhr=this;
+            this.addEventListener("loadend",()=>{
+              let responseBody="";
+              if(isFinanceListPath(request.path)){
+                try{
+                  if(xhr.responseType==="json")responseBody=JSON.stringify(xhr.response??null);
+                  else if(!xhr.responseType||xhr.responseType==="text")responseBody=String(xhr.responseText||"");
+                  else if(xhr.response&&typeof xhr.response==="object")responseBody=JSON.stringify(xhr.response);
+                }catch(_){}
+              }
+              finishSearchRequest(request,xhr.status,responseBody);
+            },{once:true});
           }
           try{return nativeSearchXhrSend.apply(this,arguments);}
           catch(error){finishSearchRequest(request,0);throw error;}
@@ -4512,15 +4592,28 @@ async function runFinanceSpxExportJob(job) {
           XMLHttpRequest.prototype.send=nativeSearchXhrSend;
         }
         progress("results", "SPX Search request completed. Confirming the rendered results…");
-        table=table||await waitFor(()=>getResultsTable(),15000,"SPX results table");
-        visibleRows=getResultRows(table).length;
+        table=table||getResultsTable();
+        visibleRows=table?getResultRows(table).length:0;
+        const financeListRequest=[...searchRequests].reverse().find(item=>isFinanceListPath(item.path));
+        const financePayload=financeListRequest?.payloadSummary||null;
+        const financeRetcode=financePayload?.retcode;
+        if(financeRetcode!==null&&financeRetcode!==undefined&&financeRetcode!==""&&!/^(?:0|200|success)$/i.test(String(financeRetcode))){
+          throw new Error("SPX Finance Search API rejected the query despite HTTP "+financeListRequest.status+". API code: "+financeRetcode+". "+String(financePayload?.message||"").slice(0,240)+" Response keys: "+(financePayload?.topLevelKeys||[]).join(", ")+".");
+        }
         if(!visibleRows){
-          const recent=searchRequests.slice(-8).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
-          const failed=searchRequests.filter(item=>item.status<200||item.status>=400);
-          const httpNote=failed.length
-            ?" Failed/non-success request(s): "+failed.map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ")+"."
-            :" Search request(s): "+(recent||"response detected, endpoint not captured")+".";
-          throw new Error("SPX Search completed but rendered 0 data rows for "+config.label+" on "+selectedDate+". The script has not started Export. Check the SPX date range and report filters in the portal."+httpNote);
+          const apiCount=financePayload?.recordCount;
+          if(Number.isFinite(Number(apiCount))&&Number(apiCount)>0){
+            visibleRows=Number(apiCount);
+            progress("results","SPX Finance API returned "+visibleRows.toLocaleString()+" record(s) at "+(financePayload.recordArrayPath||"its data array")+". The page did not render standard table rows; continuing with the SPX export action.");
+          }else if(Number.isFinite(Number(apiCount))&&Number(apiCount)===0){
+            throw new Error("SPX Finance API confirmed 0 records for "+config.label+" on "+selectedDate+". API response: "+String(financePayload?.message||"").slice(0,240)+". Data array: "+(financePayload.recordArrayPath||"not identified")+". Declared total: "+String(financePayload.declaredTotal??"not provided")+". Check the SPX date range and report filters.");
+          }else{
+            const responseDetails=financePayload
+              ?"HTTP "+financeListRequest.status+" JSON="+financePayload.json+"; top-level keys: "+(financePayload.topLevelKeys||[]).join(", ")+"; message: "+String(financePayload.message||"none")+"; candidate arrays: "+(financePayload.candidates||[]).map(item=>item.path+" ("+item.count+")").join(", ")
+              :"No JSON body was captured from "+(financeListRequest?.method||"the Search")+" "+(financeListRequest?.path||"/api/spx/financev2/adminapi/ticket/list")+".";
+            const recent=searchRequests.slice(-8).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
+            throw new Error("SPX Search returned no visible table rows and the Finance API payload could not confirm a record count. "+responseDetails+". Other Search requests: "+recent+". Export was not started.");
+          }
         }
         const confirmedDateGroup=findFormItem(config.dateLabel);
         const confirmedDateInputs=confirmedDateGroup
