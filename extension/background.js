@@ -4643,31 +4643,63 @@ async function runFinanceSpxExportJob(job) {
           try{return /export|download/i.test(new URL(String(value||""),location.href).pathname);}
           catch(_){return /export|download/i.test(String(value||""));}
         };
-        const getTaskId=(value,depth=0)=>{
-          if(value==null||depth>6)return 0;
-          if(Array.isArray(value)){for(const item of value){const id=getTaskId(item,depth+1);if(id)return id;}return 0;}
+        const getTaskId=(value,depth=0,allowGenericId=false)=>{
+          if(value==null||depth>7)return 0;
+          if(Array.isArray(value)){for(const item of value){const id=getTaskId(item,depth+1,allowGenericId);if(id)return id;}return 0;}
           if(typeof value!=="object")return 0;
-          for(const key of ["task_id","taskId","export_task_id","exportTaskId"]){
+          const keys=["task_id","taskId","export_task_id","exportTaskId","export_id","exportId","export_task"];
+          if(allowGenericId)keys.push("id");
+          for(const key of keys){
             const id=Number(value[key]||0);
-            if(Number.isFinite(id)&&id>0)return id;
+            if(Number.isSafeInteger(id)&&id>0)return id;
           }
           for(const key of ["task","export_task","exportTask","data","result"]){
-            const id=getTaskId(value[key],depth+1);
+            const id=getTaskId(value[key],depth+1,allowGenericId);
             if(id)return id;
           }
           return 0;
         };
-        const getDownloadUrl=(value,depth=0)=>{
-          if(value==null||depth>6||typeof value!=="object")return "";
-          for(const key of ["download_url","signed_download_url","file_url","downloadUrl"]){
+        const getDownloadUrl=(value,depth=0,parentKey="")=>{
+          if(value==null||depth>7||typeof value!=="object")return "";
+          const keys=["download_url","signed_download_url","file_url","downloadUrl","signedUrl","fileUrl"];
+          if(/download|file|export/i.test(parentKey))keys.push("url");
+          for(const key of keys){
             const url=String(value[key]||"").trim();
             if(/^https?:\/\//i.test(url))return url;
           }
-          for(const key of ["data","result","task","export_task"]){
-            const url=getDownloadUrl(value[key],depth+1);
+          for(const key of ["data","result","task","export_task","exportTask","download","file"]){
+            const url=getDownloadUrl(value[key],depth+1,key);
             if(url)return url;
           }
           return "";
+        };
+        const summarizeExportPayload=(value)=>{
+          if(!value||typeof value!=="object")return {json:false,topLevelKeys:[]};
+          const interesting=[];
+          const visit=(node,path,depth)=>{
+            if(node==null||depth>6)return;
+            if(Array.isArray(node)){node.slice(0,4).forEach((item,index)=>visit(item,path+"["+index+"]",depth+1));return;}
+            if(typeof node!=="object")return;
+            for(const [key,child] of Object.entries(node)){
+              if(/task.?id|export.?id|download.?url|file.?url|signed.?url/i.test(key)){
+                interesting.push(path+"."+key);
+              }
+              if(child&&typeof child==="object")visit(child,path+"."+key,depth+1);
+            }
+          };
+          visit(value,"$",0);
+          const data=value.data&&typeof value.data==="object"?value.data:null;
+          const retcode=value.retcode??value.ret_code??value.code??value.errno??null;
+          return {
+            json:true,
+            topLevelKeys:Object.keys(value).slice(0,24),
+            dataKeys:data&&!Array.isArray(data)?Object.keys(data).slice(0,24):[],
+            retcode:retcode==null?"":String(retcode).slice(0,60),
+            message:String(value.message||value.msg||value.error||"").slice(0,180),
+            taskAndFileKeys:interesting.slice(0,16),
+            taskId:getTaskId(value,0,true),
+            downloadUrl:!!getDownloadUrl(value)
+          };
         };
         const toBase64=buffer=>{
           const bytes=new Uint8Array(buffer);
@@ -4682,26 +4714,40 @@ async function runFinanceSpxExportJob(job) {
         const recordResponse=async(meta,body)=>{
           if(!captureEnabled)return;
           const url=String(meta.url||"");
+          let path=url, sameOrigin=false;
+          try{
+            const parsedUrl=new URL(url,location.href);
+            path=parsedUrl.pathname;
+            sameOrigin=parsedUrl.origin===location.origin;
+          }catch(_){}
           let parsed=null;
-          if(typeof body.text==="string"){
-            try{parsed=JSON.parse(body.text);}catch(_){}
+          const bodyText=typeof body.text==="string"?body.text:"";
+          if(bodyText&&bodyText.length<=2*1024*1024){
+            try{parsed=JSON.parse(bodyText);}catch(_){}
           }
-          const taskId=getTaskId(parsed);
+          const exportPath=isExportPath(url);
+          const taskId=getTaskId(parsed,0,exportPath);
           const downloadUrl=getDownloadUrl(parsed);
           const type=String(meta.contentType||"").toLowerCase();
-          const isFile=/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd/i.test(type);
-          if(!isExportPath(url)&&!taskId&&!downloadUrl&&!isFile)return;
-          let path=url;
-          try{path=new URL(url,location.href).pathname;}catch(_){}
+          const isFile=/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd|application\/pdf/i.test(type);
+          const apiRequest=sameOrigin&&/^\/api\//i.test(path);
+          const summary=summarizeExportPayload(parsed);
+          if(apiRequest||exportPath||taskId||downloadUrl||isFile){
+            observedRequests.push({
+              path,method:String(meta.method||"GET").toUpperCase(),status:Number(meta.status||0),
+              contentType:type,summary
+            });
+            if(observedRequests.length>40)observedRequests.shift();
+          }
+          if(!exportPath&&!taskId&&!downloadUrl&&!isFile)return;
           capturedResponses.push({
             path,method:String(meta.method||"GET"),status:Number(meta.status||0),
             ok:!!meta.ok,contentType:type,contentDisposition:String(meta.contentDisposition||""),
             fileName:parseDispositionName(meta.contentDisposition)||capturedBlobName,
-            text:typeof body.text==="string"?body.text:"",
+            text:bodyText.slice(0,2*1024*1024),
             base64:typeof body.base64==="string"?body.base64:"",
-            taskId,downloadUrl
+            taskId,downloadUrl,summary
           });
-          observedRequests.push({path,method:String(meta.method||"GET"),status:Number(meta.status||0),contentType:type});
         };
         window.fetch=function(input,init){
           const requestUrl=String(input&&input.url?input.url:input||"");
@@ -4782,19 +4828,29 @@ async function runFinanceSpxExportJob(job) {
           captureEnabled=true;
           progress("export-menu", "Opening the SPX Export menu…");
           exportButton.click();
-          await sleep(450);
-          const exportOptions=Array.from(document.querySelectorAll("[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,li"))
-            .filter(visible)
-            .filter(el=>{
-              const text=norm(el.innerText||el.textContent);
-              return text&&text!=="export"&&/export|excel|csv|search result|current page|all data/i.test(text);
-            })
-            .sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
-          if(exportOptions.length){
-            const preferred=exportOptions.find(el=>/export all|all data|current search|search result|excel|csv/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
-            preferred.click();
+          const collectExportOptions=()=>Array.from(document.querySelectorAll(
+            "[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,.ssc-dropdown-menu-item,[class*=dropdown-menu] [class*=item],li,button,a"
+          )).filter(visible).filter(el=>{
+            const label=norm(el.innerText||el.textContent);
+            return label&&label!=="export"&&label.length<=90&&/export|excel|csv|search result|current page|all data|download/i.test(label);
+          }).sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
+          let exportOptions=[];
+          const menuWaitStart=Date.now();
+          while(Date.now()-menuWaitStart<5000&&!exportOptions.length){
+            exportOptions=collectExportOptions();
+            if(!exportOptions.length)await sleep(200);
           }
-          progress("download", "SPX Export selected. Waiting for the actual export file or task response…");
+          const exportOptionLabels=exportOptions.slice(0,8).map(el=>String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
+          let selectedExportOption="";
+          if(exportOptions.length){
+            const preferred=exportOptions.find(el=>/export all|all data|current search|search result|excel|csv|download/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
+            selectedExportOption=String(preferred.innerText||preferred.textContent||"").trim().replace(/\s+/g," ").slice(0,90);
+            progress("export-menu","SPX export menu opened. Selecting "+(selectedExportOption||"the available export option")+"…");
+            preferred.click();
+          }else{
+            progress("export-menu","No separate export menu option appeared. Checking whether the Export button starts a direct download…");
+          }
+          progress("download", "Export action triggered. Monitoring SPX API responses and file downloads…");
           const captureStart=Date.now();
           let lastCaptureProgressAt=0;
           while(Date.now()-captureStart<65000&&!capturedResponses.length&&!capturedBlob&&!capturedHref){
@@ -4836,8 +4892,20 @@ async function runFinanceSpxExportJob(job) {
             base64=toBase64(new TextEncoder().encode(responseText).buffer);
           }
           if(!taskId&&!downloadUrl&&!base64){
-            const routes=observedRequests.slice(-8).map(item=>item.method+" "+item.path+" ["+item.status+"]").join("; ");
-            throw new Error("SPX Export did not return a file or export task. "+(routes?"Captured SPX requests: "+routes+". ":"")+"No download response was detected after the Export action.");
+            const requests=observedRequests.slice(-12).map(item=>{
+              const summary=item.summary||{};
+              const keys=(summary.taskAndFileKeys||[]).join(",");
+              return item.method+" "+item.path+" [HTTP "+item.status+"; "+(item.contentType||"unknown content type")+
+                (summary.topLevelKeys?.length?"; keys="+summary.topLevelKeys.join(","):"")+
+                (summary.dataKeys?.length?"; data="+summary.dataKeys.join(","):"")+
+                (summary.retcode?"; code="+summary.retcode:"")+
+                (summary.message?"; message="+summary.message:"")+
+                (keys?"; task/file keys="+keys:"")+"]";
+            }).join("; ");
+            const menuText=exportOptions.length
+              ?" Menu options detected: "+exportOptionLabels.join(" | ")+". Selected: "+(selectedExportOption||"none")+"."
+              :" No separate export menu option was detected after clicking the Export button.";
+            throw new Error("SPX Export action produced no recognized file or export task. "+(requests?"SPX API responses: "+requests+". ":"No SPX API responses were observed after the Export action. ")+menuText+" The extension has not created an export file.");
           }
           progress("file-captured", taskId>0 ? "SPX export task "+taskId+" was received." : "SPX export file response was received. Preparing the download…");
           const pageResult={
