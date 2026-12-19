@@ -34,10 +34,10 @@ const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/ma
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'1.9');
-  assert.equal(firefoxExtensionManifest.version,'69.5.26');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="1\.9"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.26"/);
+  assert.equal(chromeExtensionManifest.version,'2.0');
+  assert.equal(firefoxExtensionManifest.version,'69.5.27');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.0"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.27"/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -64,6 +64,15 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/addEventListener\("message",handler\)/);
     assert.match(jobBlock,/progress\("date-filter"/);
     assert.match(jobBlock,/progress\("search"/);
+    assert.match(jobBlock,/const searchRequests=\[\]/);
+    assert.match(jobBlock,/beginSearchRequest/);
+    assert.match(jobBlock,/pendingSearchRequests===0/);
+    assert.match(jobBlock,/searchLastActivity/);
+    assert.match(jobBlock,/no data rows rendered yet; result count is not final/);
+    assert.match(jobBlock,/SPX Search completed but rendered 0 data rows/);
+    assert.match(jobBlock,/no Search network request was detected/);
+    assert.match(jobBlock,/XMLHttpRequest\.prototype\.open/);
+    assert.match(jobBlock,/getResultRows/);
     assert.match(jobBlock,/progress\("download"/);
     assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT_V1/);
     assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT/);
