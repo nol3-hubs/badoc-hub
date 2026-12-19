@@ -27,8 +27,7 @@ EOD automation uses GitHub Actions' scheduled workflow in
 Cloud Scheduler, a Firebase Blaze upgrade, or a GitHub personal access token for
 the scheduler.
 
-The workflow checks every 15 minutes during the Manila 11 PM, midnight, and 1 AM (15:00–17:45 UTC)
-hours. GitHub may start scheduled jobs late, so the existing dashboard safeguards
+The workflow uses staggered scheduled attempts: a 9:00 PM Manila kickoff that waits until 11:00 PM, then retries at 11:05 PM, 11:25 PM, 11:45 PM, 11:55 PM, 12:07 AM, 12:23 AM, 12:53 AM, and 1:10 AM. GitHub may still start scheduled jobs late, so the existing dashboard safeguards
 remain authoritative: both EOD files must be saved and read-back verified with the
 same capture ID before operational data is cleared; the clear must start by 1:30 AM
 and must stop by 2:00 AM. If readiness is incomplete or the safe window is missed,
