@@ -1,8 +1,8 @@
 (function(){
 const BRIDGE_VERSION="1";
   const BRIDGE_CHECK_TIMEOUT=5000;
-  const REQUIRED_CHROME_VERSION="2.4";
-  const REQUIRED_FIREFOX_VERSION="69.5.31";
+  const REQUIRED_CHROME_VERSION="2.5";
+  const REQUIRED_FIREFOX_VERSION="69.5.32";
   let installedPackageVersion="";
   const isFirefox=/Firefox\//i.test(navigator.userAgent);
   // Android uses cloud-only mode; desktop extension polling is disabled there.
