@@ -3220,9 +3220,12 @@ async function runFinanceSpxExportJob(job) {
           const eventTargets=[
             ["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot]
           ].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
+          const exportEventHandlers=[];
           for(const [kind,el] of eventTargets){
             for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter"]){
-              el.addEventListener(type,countExportEvent(kind),true);
+              const handler=countExportEvent(kind);
+              el.addEventListener(type,handler,true);
+              exportEventHandlers.push({el,type,handler});
             }
           }
           const getButtonState=el=>el?{
@@ -3282,7 +3285,9 @@ async function runFinanceSpxExportJob(job) {
           }
           const exportOptionLabels=exportOptions.slice(0,8).map(el=>String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
           const exportPopupDiagnostics=popupDiagnostics();
-          exportButton.removeEventListener("click",countExportClick);
+          for(const {el,type,handler} of exportEventHandlers){
+            el.removeEventListener(type,handler,true);
+          }
           let selectedExportOption="";
           if(exportOptions.length){
             const preferred=exportOptions.find(el=>/export.*(?:all|excel|csv)|excel|csv|download|search result|current page|all data/i.test(norm(el.innerText||el.textContent)))||
