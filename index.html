@@ -614,6 +614,7 @@
       <button type="button" class="reports-tab" id="report-tab-pickup" role="tab" aria-selected="false" aria-controls="report-panel-pickup" tabindex="-1" data-report-tab="pickup">Pickup</button>
       <button type="button" class="reports-tab" id="report-tab-performance" role="tab" aria-selected="false" aria-controls="report-panel-performance" tabindex="-1" data-report-tab="performance">Performance</button>
       <button type="button" class="reports-tab" id="report-tab-consolidated" role="tab" aria-selected="false" aria-controls="report-panel-consolidated" tabindex="-1" data-report-tab="consolidated">Consolidated</button>
+      <button type="button" class="reports-tab" id="report-tab-finance" role="tab" aria-selected="false" aria-controls="report-panel-finance" tabindex="-1" data-report-tab="finance">Finance</button>
     </div>
 
     <div id="report-panel-nol3" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-nol3" data-report-panel="nol3">
@@ -650,6 +651,16 @@
     </div>
     <div id="report-panel-consolidated" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-consolidated" data-report-panel="consolidated" hidden>
       <div class="reports-group"><h3>Consolidated</h3><div class="reports-copy-grid" style="margin-top:12px"><button type="button" class="reports-copy-btn" data-report-copy="consolidated">⧉ Consolidated</button></div></div>
+      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+    </div>
+    <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
+      <div class="reports-group">
+        <h3>Finance</h3>
+        <p class="reports-source-note">COD summary grouped by rider from the currently loaded Parcel Count data. This reports recorded parcel COD amounts; it does not confirm cash remittance, settlement, or payment reconciliation.</p>
+        <div class="reports-copy-grid" style="margin-top:12px">
+          <button type="button" class="reports-copy-btn" data-report-copy="finance-cod">⧉ COD Collection Summary</button>
+        </div>
+      </div>
       <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
     </div>
   </div>

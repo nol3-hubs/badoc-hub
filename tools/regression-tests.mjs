@@ -13,6 +13,18 @@ const settingsCenter=readFileSync(resolve(root,'js/570-settings-center.js'),'utf
 const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
 const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 const cloudSync=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
+const reportsRuntime=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
+
+test('Reports includes a Finance tab with a COD-by-rider export sourced from Rider Performance',()=>{
+  assert.match(indexHtml,/data-report-tab="finance"/);
+  assert.match(indexHtml,/data-report-panel="finance"/);
+  assert.match(indexHtml,/data-report-copy="finance-cod"/);
+  assert.match(indexHtml,/recorded parcel COD amounts; it does not confirm cash remittance/);
+  assert.match(reportsRuntime,/key==="finance-cod"/);
+  assert.match(reportsRuntime,/renderRiderPerformance\(\)/);
+  assert.match(reportsRuntime,/dailyRiderPerformance \.performance-table/);
+  assert.match(reportsRuntime,/"COD Amount"/);
+});
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
