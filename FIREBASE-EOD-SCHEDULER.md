@@ -9,12 +9,23 @@ Cloud Scheduler billing, or a GitHub token secret for scheduled dispatch.
 
 ## Schedule
 
-The workflow `.github/workflows/auto-reset.yml` runs every 15 minutes during
-11 PM, midnight, and 1 AM Manila time (15:00–17:45 UTC):
+The workflow `.github/workflows/auto-reset.yml` uses staggered retry slots (all times Manila):
 
-```cron
-*/15 15,16,17 * * *
-```
+| Schedule | Manila time | Purpose |
+|---|---:|---|
+| `0 13 * * *` | 9:00 PM | Start early; wait until 11:00 PM |
+| `5 15 * * *` | 11:05 PM | Primary save/reset attempt |
+| `25 15 * * *` | 11:25 PM | Retry |
+| `45 15 * * *` | 11:45 PM | Retry |
+| `55 15 * * *` | 11:55 PM | Final pre-midnight retry |
+| `7 16 * * *` | 12:07 AM | Recovery retry |
+| `23 16 * * *` | 12:23 AM | Recovery retry |
+| `53 16 * * *` | 12:53 AM | Recovery retry |
+| `10 17 * * *` | 1:10 AM | Last scheduled retry |
+
+The early kickoff lets the hosted runner wait for the 11:00 PM Manila window.
+The later slots provide additional opportunities if a previous scheduled attempt
+does not complete.
 
 GitHub scheduled jobs can start late or be delayed. The schedule is therefore a
 retry opportunity, not a guarantee of exact start time. The dashboard's existing
