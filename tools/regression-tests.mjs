@@ -69,7 +69,8 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/pendingSearchRequests===0/);
     assert.match(jobBlock,/searchLastActivity/);
     assert.match(jobBlock,/no data rows rendered yet; result count is not final/);
-    assert.match(jobBlock,/SPX Search completed but rendered 0 data rows/);
+    assert.match(jobBlock,/SPX Finance API confirmed 0 records/);
+    assert.match(jobBlock,/SPX Search returned no visible table rows and the Finance API payload could not confirm a record count/);
     assert.match(jobBlock,/no Search network request was detected/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.open/);
     assert.match(jobBlock,/getResultRows/);
