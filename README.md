@@ -6,10 +6,14 @@ Repository for the Badoc Hub parcel operations dashboard and its SPX browser ext
 
 ## Current extension versions
 
-- **Chrome:** 1.7.12
-- **Firefox:** 69.5.24
+- **Chrome:** 1.8
+- **Firefox:** 69.5.25
 
 The extension source packages are maintained in `extension/` and `extension-firefox/`. Chrome's built-in installer is generated from `extension/` into `js/bridge-files.js` by `tools/sync_bridge.py`. The packaging workflows publish ZIP/XPI files and SHA-256 checksums in `downloads/`.
+
+## Extension version policy
+
+Chrome releases advance in the requested sequence: **1.8 → 1.9 → 2.0 → 2.1**, then continue by increasing the minor number. Use a patch suffix only when a correction must ship without advancing the planned release number. Firefox retains its independent, monotonically increasing version track so updates are never treated as downgrades.
 
 ## Application structure
 
