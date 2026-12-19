@@ -57,7 +57,11 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.ok(jobBlock.includes('const startValue=String(confirmedDateInputs[0].value||"").trim();'),'Finance filter summary must define its start date value');
     assert.ok(jobBlock.includes('const endValue=String(confirmedDateInputs[1].value||"").trim();'),'Finance filter summary must define its end date value');
     assert.match(jobBlock,/const capturedResponses=\[\]/);
+    assert.match(jobBlock,/world:"ISOLATED"/);
+    assert.match(jobBlock,/__BADOC_FINANCE_PROGRESS_RECEIVER_V1__/);
     assert.match(jobBlock,/BADOC_FINANCE_SPX_PROGRESS_V1/);
+    assert.match(jobBlock,/BADOC_FINANCE_SPX_STAGE/);
+    assert.match(jobBlock,/addEventListener\("message",handler\)/);
     assert.match(jobBlock,/progress\("date-filter"/);
     assert.match(jobBlock,/progress\("search"/);
     assert.match(jobBlock,/progress\("download"/);
@@ -82,8 +86,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.ok(source.includes('Fully Collected'));
   }
   for(const source of [financeChromeSpXContent,financeFirefoxSpXContent]){
-    assert.match(source,/BADOC_FINANCE_SPX_PROGRESS_V1/);
-    assert.match(source,/BADOC_FINANCE_SPX_STAGE/);
+    assert.doesNotMatch(source,/BADOC_FINANCE_SPX_PROGRESS_V1/);
   }
   for(const source of [financeChrome,financeFirefox]){
     for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){
