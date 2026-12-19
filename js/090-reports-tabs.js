@@ -57,6 +57,30 @@
         return Array.isArray(value)?value:[];
       }
 
+      const financeSpxDateInput=root.querySelector("#financeSpxReportDate");
+      if(financeSpxDateInput&&!financeSpxDateInput.value)financeSpxDateInput.value=assignmentTaskReportDate();
+      let financeSpXReportButton=null;
+      let financeSpXReportPending=false;
+      let financeSpXReportWatchdog=null;
+      function clearFinanceSpXReportWatchdog(){
+        if(financeSpXReportWatchdog)clearTimeout(financeSpXReportWatchdog);
+        financeSpXReportWatchdog=null;
+      }
+      function finishFinanceSpXReportError(message){
+        clearFinanceSpXReportWatchdog();
+        financeSpXReportPending=false;
+        const failure=String(message||"SPX Finance export failed.");
+        const button=financeSpXReportButton;
+        financeSpXReportButton=null;
+        if(button){
+          const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[button.dataset.financeReportKey]||"SPX Export";
+          button.disabled=false;
+          button.textContent="⧉ "+label;
+          setStatus(button,failure,"error");
+        }
+        window.__badocOperationModalFinish?.("SPX Finance Export Failed",failure,[],"error");
+      }
+
       let assignmentTaskReportButton=null;
       let assignmentTaskExportPending=false;
       let assignmentTaskReportWatchdog=null;
@@ -290,6 +314,62 @@
         }
         if(data.type==="BADOC_SPX_ERROR"&&data.kind==="batch-search-result"){
           finishBatchSearchReportError(data.message||"SPX Batch Search Result export failed.");
+          return;
+        }
+        if(data.type==="BADOC_SPX_FINANCE_PROGRESS"){
+          if(financeSpXReportButton){
+            clearFinanceSpXReportWatchdog();
+            financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export stopped reporting progress. Check the SPX tab and extension service worker, then retry."),12*60*1000);
+            const message=data.message||"Exporting Finance report from SPX…";
+            setStatus(financeSpXReportButton,message,"info");
+            window.__badocOperationModalUpdate?.(message);
+          }
+          return;
+        }
+        if(data.type==="BADOC_SPX_FINANCE_CSV"){
+          clearFinanceSpXReportWatchdog();
+          (async()=>{
+            try{
+              const csvText=String(data.csvText||"");
+              const rows=typeof parseCsvText==="function"?parseCsvText(csvText):[];
+              const reportKey=String(data.reportKey||"");
+              const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey]||"Finance";
+              const button=financeSpXReportButton||root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
+              if(!rows.length){
+                financeSpXReportPending=false;
+                financeSpXReportButton=null;
+                if(button){
+                  button.disabled=false;
+                  button.textContent="⧉ "+label;
+                  setStatus(button,"SPX returned no rows for "+String(data.selectedDate||"")+" with the selected filters.","warn");
+                }
+                window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows","No rows were returned for "+String(data.selectedDate||"")+".",[],"info");
+                return;
+              }
+              const payload=rowsToTsv(rows);
+              if(!payload)throw new Error("The SPX "+label+" export could not be converted to spreadsheet rows.");
+              const copied=await copyText(button,payload,"Copied "+rows.length.toLocaleString()+" filtered "+label+" SPX row(s) for "+String(data.selectedDate||"")+" · "+String(data.fileName||"SPX export")+".");
+              if(!copied)throw new Error("The SPX export loaded, but clipboard copying failed. Check browser clipboard permissions and retry.");
+              financeSpXReportPending=false;
+              financeSpXReportButton=null;
+              const summary="SPX "+label+" export completed · "+rows.length.toLocaleString()+" row(s) copied for "+String(data.selectedDate||"")+" · Filters: "+String(data.filtersApplied||"SPX screen filters")+".";
+              if(button){
+                button.disabled=false;
+                button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";
+                setStatus(button,summary,"success");
+              }
+              window.__badocOperationModalFinish?.(
+                "SPX "+label+" Copied",
+                summary,
+                [["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["SPX file",String(data.fileName||"")]],
+                "success"
+              );
+            }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
+          })();
+          return;
+        }
+        if(data.type==="BADOC_SPX_FINANCE_ERROR"){
+          finishFinanceSpXReportError(data.message||"SPX Finance export failed.");
           return;
         }
         if(data.type==="BADOC_SPX_ASSIGNMENT_TASK_PROGRESS"){
@@ -611,6 +691,45 @@
             const payload=tableToTsv(table);
             const count=table?table.querySelectorAll("tbody tr").length:0;
             await copyText(button,payload,count?"Copied "+count.toLocaleString()+" rider performance row(s).":"");
+          }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
+            if(financeSpXReportPending){
+              setStatus(button,"An SPX Finance export is already running. Wait for it to finish.","warn");
+              return;
+            }
+            const reportKey=key==="finance-spx-eod"?"eod":key==="finance-spx-spp"?"spp":"spm";
+            const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey];
+            const dateInput=root.querySelector("#financeSpxReportDate");
+            const selectedDate=String(dateInput?.value||assignmentTaskReportDate()).trim();
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)){
+              setStatus(button,"Choose a valid report date first.","warn");
+              return;
+            }
+            const ensureBridge=window.__badocEnsureSpxBridge;
+            if(typeof ensureBridge!=="function"){
+              setStatus(button,"The SPX extension check is unavailable. Refresh Badoc Hub and retry.","error");
+              return;
+            }
+            setStatus(button,"Checking SPX extension and preparing "+label+" export…","info");
+            const ready=await ensureBridge();
+            if(!ready){
+              setStatus(button,"Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.","error");
+              return;
+            }
+            financeSpXReportPending=true;
+            financeSpXReportButton=button;
+            button.dataset.financeReportKey=reportKey;
+            button.textContent="Exporting "+label+"…";
+            window.__badocOperationModalStart?.(
+              "Exporting SPX "+label,
+              "Opening the "+label+" Finance page, applying the "+selectedDate+" filters, and requesting the SPX export…"
+            );
+            clearFinanceSpXReportWatchdog();
+            financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export did not finish within 12 minutes. Check that SPX is signed in and retry."),12*60*1000);
+            if(typeof postBadocSpxMessage!=="function"){
+              finishFinanceSpXReportError("SPX bridge is not available on this dashboard page.");
+            }else{
+              postBadocSpxMessage("BADOC_START_FINANCE_SPX_EXPORT",{reportKey,selectedDate});
+            }
           }else if(key==="finance-cod"){
             // Build a complete COD-by-rider export from the same Parcel Count
             // source as Rider Performance, independent of its current search filter.
@@ -675,7 +794,7 @@
         }catch(error){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");
         }finally{
-          if((key==="assignment-task"&&assignmentTaskExportPending)||(key==="batch-search-result"&&batchSearchExportPending)){
+          if((key==="assignment-task"&&assignmentTaskExportPending)||(key==="batch-search-result"&&batchSearchExportPending)||(key.startsWith("finance-spx-")&&financeSpXReportPending)){
             button.disabled=true;
           }else{
             button.disabled=false;

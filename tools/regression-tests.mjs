@@ -25,6 +25,29 @@ test('Reports includes a Finance tab with a COD-by-rider export sourced from Rid
   assert.match(reportsRuntime,/dailyRiderPerformance \.performance-table/);
   assert.match(reportsRuntime,/"COD Amount"/);
 });
+const financeChrome=readFileSync(resolve(root,'extension/background.js'),'utf8');
+const financeFirefox=readFileSync(resolve(root,'extension-firefox/background.js'),'utf8');
+const financeChromeBridge=readFileSync(resolve(root,'extension/content.js'),'utf8');
+const financeFirefoxBridge=readFileSync(resolve(root,'extension-firefox/content.js'),'utf8');
+test('Finance EOD, SPP, and SPM use their corresponding SPX pages and date/filter controls',()=>{
+  for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
+    assert.ok(financeChrome.includes(route),'Chrome Finance export route '+route);
+    assert.ok(financeFirefox.includes(route),'Firefox Finance export route '+route);
+  }
+  for(const source of [financeChrome,financeFirefox]){
+    for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){
+      assert.ok(source.includes(label),'SPX Finance filter '+label);
+    }
+    assert.match(source,/BADOC_SPX_FINANCE_CSV/);
+    assert.match(source,/financeBufferToCsv/);
+  }
+  assert.match(indexHtml,/id="financeSpxReportDate"/);
+  for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
+  assert.match(reportsRuntime,/BADOC_START_FINANCE_SPX_EXPORT/);
+  assert.match(reportsRuntime,/BADOC_SPX_FINANCE_CSV/);
+  assert.match(financeChromeBridge,/BADOC_START_FINANCE_SPX_EXPORT/);
+  assert.match(financeFirefoxBridge,/BADOC_START_FINANCE_SPX_EXPORT/);
+});
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
 function extract(startMarker,endMarker){
   const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);

@@ -4098,6 +4098,233 @@ function finishFirstMileExport(job, kind, date, taskId, csv, label) {
   });
 }
 
+
+const BADOC_FINANCE_SPX_REPORTS = {
+  eod: { label:"EOD", route:"shippingFeeReceiptTicket/list", dateLabel:"Update Time", dateTime:true, filters:[["Status","All"]] },
+  spp: { label:"SPP", route:"shippingFeeCollection/orderModuleHub", dateLabel:"COD Delivered Time", dateTime:true, filters:[["COD Collection Method","QRPH"],["COD Settlement Method","QRPH"]] },
+  spm: { label:"SPM", route:"shippingFeeCollection/driverModuleHub", dateLabel:"Date", dateTime:false, filters:[["Collection Status","All"]] }
+};
+
+async function financeBufferToCsv(buffer, fallbackName) {
+  const bytes=new Uint8Array(buffer);
+  if(!bytes.length)throw new Error("SPX returned an empty Finance export file.");
+  let text="";
+  if(bytes.length>3&&bytes[0]===0x50&&bytes[1]===0x4b){
+    if(typeof xlsxToRows!=="function")throw new Error("SPX returned an XLSX workbook, but the extension spreadsheet reader is unavailable.");
+    const rows=await xlsxToRows(buffer);
+    const cell=value=>{
+      const raw=String(value??"");
+      return /[",\r\n]/.test(raw)?'"'+raw.replace(/"/g,'""')+'"':raw;
+    };
+    text=rows.map(row=>row.map(cell).join(",")).join("\r\n");
+  }else{
+    text=new TextDecoder("utf-8").decode(bytes);
+  }
+  text=String(text||"").replace(/^\uFEFF/,"");
+  const trimmed=text.trim();
+  if(!trimmed)throw new Error("SPX Finance export contained no CSV text.");
+  if(/^(\{|\[|<!doctype|<html)/i.test(trimmed))throw new Error("SPX returned a JSON or HTML response instead of a Finance export file.");
+  const name=String(fallbackName||"spx_finance_export").split(/[\\/]/).pop().replace(/\.(?:xlsx?|csv|txt)$/i,"").replace(/[^a-z0-9._-]+/gi,"_")||"spx_finance_export";
+  return {text,fileName:name+".csv"};
+}
+
+async function runFinanceSpxExportJob(job) {
+  const spec=BADOC_FINANCE_SPX_REPORTS[job.reportKey];
+  const date=/^\d{4}-\d{2}-\d{2}$/.test(String(job.selectedDate||""))?job.selectedDate:phDateString();
+  const send=(type,data={})=>sendToPort(job.ownerPort,type,{reportKey:job.reportKey,selectedDate:date,...data});
+  let tabId=0;
+  try {
+    if(!spec)throw new Error("Unknown SPX Finance report. Choose EOD, SPP, or SPM.");
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"Opening SPX Finance → "+spec.label+"…"});
+    const createOptions={url:SPX_ORIGIN+"/#/"+spec.route,active:false};
+    const windowId=Number(job?.ownerPort?.sender?.tab?.windowId);
+    if(Number.isFinite(windowId)&&windowId>=0)createOptions.windowId=windowId;
+    const tab=await chrome.tabs.create(createOptions);
+    tabId=Number(tab?.id||0);
+    job.spxTabId=tabId;
+    if(!tabId)throw new Error("Could not open a background SPX tab.");
+    let loaded=false;
+    for(let attempt=0;attempt<90;attempt++){
+      if(job.cancelled)throw new Error("SPX Finance export was cancelled.");
+      const current=await chrome.tabs.get(tabId);
+      if(current?.status==="complete"){loaded=true;break;}
+      await sleep(500);
+    }
+    if(!loaded)throw new Error("The SPX Finance page did not finish loading within 45 seconds. Check the SPX sign-in session.");
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" page loaded. Applying date and report filters…"});
+    const injected=await chrome.scripting.executeScript({
+      target:{tabId},
+      world:"MAIN",
+      args:[job.reportKey,date,spec],
+      func:async(reportKey,selectedDate,config)=>{
+        const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const norm=value=>String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase();
+        const visible=el=>{
+          if(!el||!el.isConnected)return false;
+          const rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+          return rect.width>0&&rect.height>0&&style.display!=="none"&&style.visibility!=="hidden";
+        };
+        const waitFor=async(test,timeout=30000,label="SPX page")=>{
+          const start=Date.now();
+          while(Date.now()-start<timeout){
+            try{const value=test();if(value)return value;}catch(_){}
+            await sleep(250);
+          }
+          throw new Error(label+" was not ready.");
+        };
+        if(location.origin!=="https://spx.shopee.ph")throw new Error("The export tab is not on the SPX portal.");
+        await waitFor(()=>document.body&&document.body.innerText.length>20,30000,"SPX Finance content");
+        if(!location.hash.includes(config.route))throw new Error("SPX opened the wrong Finance page. Expected #/"+config.route+" but found "+location.hash+".");
+        const findGroup=label=>{
+          const wanted=norm(label);
+          const candidates=Array.from(document.querySelectorAll("label,span,div,p,strong,b"))
+            .filter(el=>visible(el)&&norm(el.innerText||el.textContent)===wanted)
+            .sort((a,b)=>(a.children.length-b.children.length)||(a.outerHTML.length-b.outerHTML.length));
+          for(const candidate of candidates){
+            let parent=candidate;
+            for(let depth=0;parent&&depth<9;depth++,parent=parent.parentElement){
+              const inputs=Array.from(parent.querySelectorAll("input")).filter(visible);
+              const hasSelect=!!parent.querySelector("[role=combobox],.ant-select-selector,.el-select");
+              if(inputs.length>=2&&inputs.length<=4)return {node:parent,inputs};
+              if(hasSelect||(inputs.length===1&&/select|picker|date/i.test(String(parent.className||""))))return {node:parent,inputs};
+            }
+          }
+          return null;
+        };
+        const dateGroup=await waitFor(()=>findGroup(config.dateLabel),25000,config.dateLabel+" date filter");
+        if(dateGroup.inputs.length<2)throw new Error("Could not find both date-range inputs for "+config.dateLabel+".");
+        const slashDate=selectedDate.replace(/-/g,"/");
+        const startValue=config.dateTime?slashDate+" 00:00:00":slashDate;
+        const endValue=config.dateTime?slashDate+" 23:59:59":slashDate;
+        const setNativeValue=(input,value)=>{
+          const descriptor=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
+          if(descriptor?.set)descriptor.set.call(input,value);else input.value=value;
+          input.dispatchEvent(new Event("input",{bubbles:true}));
+          input.dispatchEvent(new Event("change",{bubbles:true}));
+          input.dispatchEvent(new Event("blur",{bubbles:true}));
+        };
+        const inputDateMatches=input=>String(input.value||"").replace(/-/g,"/").includes(slashDate);
+        if(!dateGroup.inputs.slice(0,2).every(inputDateMatches)){
+          dateGroup.inputs[0].readOnly=false;
+          dateGroup.inputs[1].readOnly=false;
+          setNativeValue(dateGroup.inputs[0],startValue);
+          setNativeValue(dateGroup.inputs[1],endValue);
+          await sleep(250);
+        }
+        if(!dateGroup.inputs.slice(0,2).every(inputDateMatches)){
+          throw new Error("SPX did not accept the selected date in "+config.dateLabel+". Current values: "+dateGroup.inputs.slice(0,2).map(x=>x.value).join(" → "));
+        }
+        const ensureFilter=async(label,value)=>{
+          const group=findGroup(label);
+          if(!group)throw new Error("Could not locate the SPX "+label+" filter.");
+          const currentText=norm((group.node.innerText||group.node.textContent)+" "+Array.from(group.inputs).map(input=>input.value).join(" "));
+          if(currentText.includes(norm(value)))return;
+          const control=group.node.querySelector("[role=combobox],.ant-select-selector,.el-input__inner,input")||group.node;
+          control.click();
+          await sleep(250);
+          const options=Array.from(document.querySelectorAll("[role=option],.ant-select-item-option,.el-select-dropdown__item,li,[role=menuitem]"))
+            .filter(visible);
+          const option=options.find(el=>norm(el.innerText||el.textContent)===norm(value));
+          if(!option)throw new Error("SPX "+label+" must be set to "+value+". The option was not found.");
+          option.click();
+          await sleep(250);
+          const updated=findGroup(label);
+          const updatedText=norm((updated?.node.innerText||updated?.node.textContent||"")+" "+Array.from(updated?.inputs||[]).map(input=>input.value).join(" "));
+          if(!updated||!updatedText.includes(norm(value)))throw new Error("SPX "+label+" did not change to "+value+".");
+        };
+        for(const [label,value] of (config.filters||[]))await ensureFilter(label,value);
+        const searchButton=await waitFor(()=>{
+          return Array.from(document.querySelectorAll("button,[role=button],input[type=button]"))
+            .filter(visible)
+            .find(el=>norm(el.innerText||el.value||el.getAttribute("aria-label"))==="search");
+        },15000,"SPX Search button");
+        searchButton.click();
+        await sleep(700);
+        let lastCount=-1,stable=0;
+        for(let attempt=0;attempt<120;attempt++){
+          const loading=Array.from(document.querySelectorAll(".ant-spin-spinning,.el-loading-mask,[aria-busy=true]")).some(visible);
+          const table=Array.from(document.querySelectorAll("table")).find(visible);
+          const count=table?.querySelectorAll("tbody tr").length??-1;
+          if(!loading&&count===lastCount)stable++;else stable=0;
+          lastCount=count;
+          if(stable>=4)break;
+          await sleep(500);
+        }
+        const table=await waitFor(()=>Array.from(document.querySelectorAll("table")).find(t=>visible(t)&&t.querySelectorAll("thead th").length>0),15000,"SPX results table");
+        const visibleRows=table.querySelectorAll("tbody tr").length;
+        const filterSummary=config.dateLabel+" "+startValue+" → "+endValue+"; "+(config.filters||[]).map(item=>item.join(" = ")).join("; ");
+        const originalCreate=URL.createObjectURL.bind(URL);
+        window.__badocFinanceCapturedBlob=null;
+        window.__badocFinanceCapturedName="";
+        window.__badocFinanceCapturedHref="";
+        URL.createObjectURL=function(blob){
+          if(blob instanceof Blob){
+            window.__badocFinanceCapturedBlob=blob;
+            window.__badocFinanceCapturedType=blob.type||"";
+          }
+          return originalCreate(blob);
+        };
+        const originalAnchorClick=HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click=function(){
+          window.__badocFinanceCapturedName=this.download||window.__badocFinanceCapturedName;
+          window.__badocFinanceCapturedHref=this.href||window.__badocFinanceCapturedHref;
+          return originalAnchorClick.call(this);
+        };
+        const exportButton=await waitFor(()=>{
+          return Array.from(document.querySelectorAll("button,[role=button],.ant-btn"))
+            .filter(visible)
+            .find(el=>/^export\b/i.test(String(el.innerText||el.textContent||"").trim()));
+        },15000,"SPX Export button");
+        exportButton.click();
+        await sleep(450);
+        const exportOptions=Array.from(document.querySelectorAll("[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,li"))
+          .filter(visible)
+          .filter(el=>/export/i.test(norm(el.innerText||el.textContent)));
+        if(exportOptions.length){
+          const preferred=exportOptions.find(el=>/all|current search|search result|excel|csv/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
+          preferred.click();
+        }
+        const captureStart=Date.now();
+        while(Date.now()-captureStart<90000&&!window.__badocFinanceCapturedBlob)await sleep(300);
+        let blob=window.__badocFinanceCapturedBlob;
+        if(!blob&&window.__badocFinanceCapturedHref&&/^https?:/i.test(window.__badocFinanceCapturedHref)){
+          const response=await fetch(window.__badocFinanceCapturedHref,{credentials:"include",cache:"no-store"});
+          if(!response.ok)throw new Error("SPX export download failed (HTTP "+response.status+").");
+          blob=await response.blob();
+        }
+        if(!blob)throw new Error("SPX Search returned "+visibleRows+" visible row(s), but the Export action did not produce a downloadable file. Check the SPX Export menu options.");
+        if(blob.size>35*1024*1024)throw new Error("SPX export is "+Math.round(blob.size/1024/1024)+" MB; the 35 MB safe transfer limit was reached.");
+        const buffer=await blob.arrayBuffer(),bytes=new Uint8Array(buffer);
+        let binary="";
+        for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+        return {
+          ok:true,base64:btoa(binary),fileName:window.__badocFinanceCapturedName||("spx_"+reportKey+"_"+selectedDate),
+          contentType:blob.type||window.__badocFinanceCapturedType||"",size:blob.size,visibleRows,
+          filtersApplied:filterSummary,reportKey,selectedDate
+        };
+      }
+    });
+    const result=injected?.[0]?.result;
+    if(!result?.ok||typeof result.base64!=="string")throw new Error("SPX Finance page returned no export file.");
+    const binary=atob(result.base64),bytes=new Uint8Array(binary.length);
+    for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
+    const converted=await financeBufferToCsv(bytes.buffer,result.fileName||("spx_"+job.reportKey+"_"+date+".csv"));
+    const rowCount=Math.max(0,converted.text.split(/\r?\n/).filter(Boolean).length-1);
+    send("BADOC_SPX_FINANCE_CSV",{
+      csvText:converted.text,fileName:converted.fileName,rowCount,
+      size:Number(result.size||0),visibleRows:Number(result.visibleRows||0),
+      filtersApplied:String(result.filtersApplied||"")
+    });
+    send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" export ready · "+rowCount.toLocaleString()+" data row(s)."});
+  } catch(error) {
+    console.error("BADOC SPX Finance export failed:",error);
+    send("BADOC_SPX_FINANCE_ERROR",{message:error?.message||String(error)});
+  } finally {
+    if(tabId){try{await chrome.tabs.remove(tabId);}catch(_){}}
+    releaseActiveJob(job);
+  }
+}
+
 async function runParcelSecondaryJob(job) {
   try {
     job.startedAt = Date.now();
@@ -4637,6 +4864,23 @@ chrome.runtime.onConnect.addListener(port => {
       const job = reserveActiveJob(kind, port, { selectedDate: String(message?.selectedDate || "").trim() });
       if (!job) { failBusy(kind); return; }
       void runFirstMileExportJob(job);
+      return;
+    }
+
+    if (type === "BADOC_START_FINANCE_SPX_EXPORT") {
+      const reportKey=String(message?.reportKey||"").trim().toLowerCase();
+      const selectedDate=String(message?.selectedDate||"").trim();
+      if(!BADOC_FINANCE_SPX_REPORTS[reportKey]||!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)){
+        sendToPort(port,"BADOC_SPX_FINANCE_ERROR",{reportKey,message:"Choose a valid EOD, SPP, or SPM report date."});
+        return;
+      }
+      const job=reserveActiveJob("finance-spx-export",port,{reportKey,selectedDate,startedAt:Date.now()});
+      if(!job){
+        sendToPort(port,"BADOC_SPX_FINANCE_ERROR",{reportKey,message:"Another SPX export is already running. Wait for it to finish and retry."});
+        return;
+      }
+      sendToPort(port,"BADOC_SPX_FINANCE_PROGRESS",{reportKey,message:"Extension accepted the "+reportKey.toUpperCase()+" Finance export request…"});
+      void runFinanceSpxExportJob(job);
       return;
     }
 

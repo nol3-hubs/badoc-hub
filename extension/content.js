@@ -213,6 +213,7 @@
       "BADOC_START_FIRST_MILE_TASKS_SYNC",
       "BADOC_START_ASSIGNMENT_TASK_EXPORT",
       "BADOC_START_BATCH_SEARCH_EXPORT",
+      "BADOC_START_FINANCE_SPX_EXPORT",
       "BADOC_LOOKUP_PICKUP_INFO",
       "BADOC_ABORT_SYNC",    ]);
     if (!supported.has(data.type)) return;
@@ -225,9 +226,20 @@
         });
         return;
       }
+      if (data.type === "BADOC_START_FINANCE_SPX_EXPORT") {
+        emit("BADOC_SPX_COMMAND_FORWARDED", { kind:"finance-spx-export", reportKey:String(data.reportKey||""), message:"SPX Finance export command forwarded to the extension background." });
+      }
       if (data.type === "BADOC_START_ASSIGNMENT_TASK_EXPORT") {
         emit("BADOC_SPX_ASSIGNMENT_TASK_ERROR", { kind: "assignment-task", message: "Badoc Hub Extension background connection is unavailable. Reload the extension and refresh Badoc Hub." });
         return;
+      }
+      if (data.type === "BADOC_START_FINANCE_SPX_EXPORT") {
+        emit("BADOC_SPX_FINANCE_ERROR", { reportKey:String(data.reportKey||""), message:"Badoc Hub Extension background connection is unavailable. Reload the extension and refresh Badoc Hub." });
+        return;
+      }
+      if (data.type === "BADOC_START_FINANCE_SPX_EXPORT") {
+        payload.reportKey=String(data.reportKey||"").trim().toLowerCase();
+        payload.selectedDate=String(data.selectedDate||"");
       }
       if (data.type === "BADOC_START_BATCH_SEARCH_EXPORT") {
         emit("BADOC_SPX_BATCH_SEARCH_ERROR", { kind: "batch-search-result", message: "Badoc Hub Extension background connection is unavailable. Reload the extension and refresh Badoc Hub." });
@@ -300,7 +312,9 @@
         });
       }
     } catch (error) {
-      if (data.type === "BADOC_START_ASSIGNMENT_TASK_EXPORT") {
+      if (data.type === "BADOC_START_FINANCE_SPX_EXPORT") {
+        emit("BADOC_SPX_FINANCE_ERROR", { reportKey:String(data.reportKey||""), message:error?.message||String(error) });
+      } else if (data.type === "BADOC_START_ASSIGNMENT_TASK_EXPORT") {
         emit("BADOC_SPX_ASSIGNMENT_TASK_ERROR", { kind: "assignment-task", message: error?.message || String(error) });
       } else if (data.type === "BADOC_START_BATCH_SEARCH_EXPORT") {
         emit("BADOC_SPX_BATCH_SEARCH_ERROR", { kind: "batch-search-result", message: error?.message || String(error) });
