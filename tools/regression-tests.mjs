@@ -34,10 +34,10 @@ const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/ma
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.6');
-  assert.equal(firefoxExtensionManifest.version,'69.5.33');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.6"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.33"/);
+  assert.equal(chromeExtensionManifest.version,'2.7');
+  assert.equal(firefoxExtensionManifest.version,'69.5.34');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.7"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.34"/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -90,9 +90,15 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/No SPX API request was observed after the Export action/);
     assert.match(jobBlock,/collectExportOptions/);
     assert.match(jobBlock,/exportButtonCandidates/);
-    assert.match(jobBlock,/ariaHasPopup/);
-    assert.match(jobBlock,/ariaControls/);
-    assert.match(jobBlock,/exportClickEventCount/);
+    assert.match(jobBlock,/exportDropdownRoot=exportButton\.closest\("\.ssc-dropdown"\)/);
+    assert.match(jobBlock,/exportDropdownReference=exportButton\.closest\("\.ssc-dropdown-reference"\)/);
+    assert.match(jobBlock,/describeDropdownStructure/);
+    assert.match(jobBlock,/exportDropdownRoot\&\&visible\(exportDropdownRoot\)/);
+    assert.match(jobBlock,/\.ssc-dropdown-item/);
+    assert.match(jobBlock,/\.ssc-menu-item/);
+    assert.match(jobBlock,/exportEventCounts/);
+    assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
+    assert.match(jobBlock,/new PointerEvent\("pointerenter"/);
     assert.match(jobBlock,/postClickButtonState/);
     assert.match(jobBlock,/popupDiagnostics/);
     assert.match(jobBlock,/exportPopupDiagnostics/);
