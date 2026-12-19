@@ -1509,6 +1509,6 @@ test('free GitHub Actions EOD schedule keeps staggered retry slots inside the Ma
   for(const cron of expectedCrons)assert.ok(workflow.includes(cron),'missing scheduled retry '+cron);
   assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
   assert.ok(workflow.includes('MODE: ${{ github.event.inputs.mode }}'));
-  assert.match(workflow,/node tools\\/auto-reset\\.mjs/);
-  assert.match(workflow,/GITHUB_EVENT_NAME:.*github\\.event_name/);
+  assert.ok(workflow.includes('node tools/auto-reset.mjs'));
+  assert.ok(workflow.includes('GITHUB_EVENT_NAME: ${{ github.event_name }}'));
 });
