@@ -4162,9 +4162,23 @@ async function runFinanceSpxExportJob(job) {
     const injected=await chrome.scripting.executeScript({
       target:{tabId},
       world:"MAIN",
-      args:[job.reportKey,date,spec],
-      func:async(reportKey,selectedDate,config)=>{
+      args:[job.reportKey,date,spec,String(job.startedAt||Date.now())],
+      func:async(reportKey,selectedDate,config,progressToken)=>{
         const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const progress=(stage,message)=>{
+          const text=String(message||"").slice(0,320);
+          try{
+            window.postMessage({
+              source:"BADOC_FINANCE_SPX_PROGRESS_V1",
+              token:String(progressToken||""),
+              reportKey:String(reportKey||""),
+              selectedDate:String(selectedDate||""),
+              stage:String(stage||"").slice(0,64),
+              message:text,
+              updatedAt:Date.now()
+            },location.origin);
+          }catch(_){}
+        };
         const norm=value=>String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase();
         const visible=el=>{
           if(!el||!el.isConnected)return false;
@@ -4173,21 +4187,30 @@ async function runFinanceSpxExportJob(job) {
         };
         const waitFor=async(test,timeout=30000,label="SPX page")=>{
           const start=Date.now();
+          let lastProgressAt=0;
           while(Date.now()-start<timeout){
             try{const value=test();if(value)return value;}catch(_){}
+            const elapsed=Date.now()-start;
+            if(elapsed-lastProgressAt>=5000){
+              progress("waiting", "Waiting for "+label+"… "+Math.max(1,Math.ceil((timeout-elapsed)/1000))+"s remaining.");
+              lastProgressAt=elapsed;
+            }
             await sleep(250);
           }
-          throw new Error(label+" was not ready.");
+          throw new Error(label+" was not ready after "+Math.ceil(timeout/1000)+" seconds.");
         };
         if(location.origin!=="https://spx.shopee.ph")throw new Error("The export tab is not on the SPX portal.");
+        progress("page", "SPX page detected. Checking that Finance content is ready…");
         await waitFor(()=>document.body&&document.body.innerText.length>20,30000,"SPX Finance content");
         const originalHash=location.hash||"#/";
         const restoreRoute=!location.hash.includes(config.route);
         try{
+          progress("route", restoreRoute ? "Opening SPX "+config.label+" Finance page…" : "SPX "+config.label+" Finance page is already open.");
           if(restoreRoute){
             location.hash="#/"+config.route;
             await waitFor(()=>location.hash.includes(config.route),30000,"SPX Finance route "+config.route);
           }
+          progress("route-ready", "SPX "+config.label+" Finance page opened. Locating its filters…");
         const findFormItem=label=>{
           const wanted=norm(label);
           const labelNode=Array.from(document.querySelectorAll(".ssc-form-item-label"))
@@ -4204,10 +4227,12 @@ async function runFinanceSpxExportJob(job) {
           input.dispatchEvent(new Event("change",{bubbles:true}));
           input.dispatchEvent(new Event("blur",{bubbles:true}));
         };
+        progress("date-filter", "Looking for the SPX "+config.dateLabel+" date filter…");
         const dateGroup=await waitFor(()=>findFormItem(config.dateLabel),25000,config.dateLabel+" date filter");
         const getDateInputs=()=>Array.from(dateGroup.node.querySelectorAll("input")).filter(visible);
         let dateInputs=getDateInputs();
         if(dateInputs.length!==2)throw new Error("Expected two "+config.dateLabel+" date-range fields; found "+dateInputs.length+".");
+        progress("date-range", "Reading the "+config.dateLabel+" date range for "+selectedDate+"…");
         const slashDate=selectedDate.replace(/-/g,"/");
         const targetDay=String(Number(selectedDate.slice(8,10)));
         const startTime="00:00:00";
@@ -4218,6 +4243,7 @@ async function runFinanceSpxExportJob(job) {
         const needsDate=!dateInputs.every(inputDateMatches);
         const needsTime=!!config.dateTime&&dateInputs.some((input,index)=>extractTime(input.value)!==expectedTimes[index]);
         if(needsDate||needsTime){
+          progress("calendar", "Opening the SPX "+config.dateLabel+" calendar…");
           dateInputs[0].click();
           await waitFor(()=>Array.from(document.querySelectorAll("li.ssc-date-table-date-cell-wrap")).some(visible),15000,config.dateLabel+" calendar");
           if(needsDate){
@@ -4226,6 +4252,7 @@ async function runFinanceSpxExportJob(job) {
               .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
             if(!dateCells.length)throw new Error("SPX calendar does not show day "+targetDay+" for "+selectedDate+".");
             // SPX opens the selected start month on the left and the next month on the right.
+            progress("calendar-day", "Selecting "+selectedDate+" in the SPX "+config.dateLabel+" calendar…");
             dateCells[0].click();
             await sleep(300);
           }
@@ -4234,6 +4261,7 @@ async function runFinanceSpxExportJob(job) {
               .filter(input=>visible(input)&&/^\d{2}:\d{2}:\d{2}$/.test(String(input.value||"")))
               .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
             if(timeInputs.length!==2)throw new Error("Expected two visible "+config.dateLabel+" time fields; found "+timeInputs.length+".");
+            progress("date-time", "Setting the full-day "+config.dateLabel+" time range…");
             setNativeValue(timeInputs[0],startTime);
             setNativeValue(timeInputs[1],endTime);
             await sleep(250);
@@ -4259,7 +4287,9 @@ async function runFinanceSpxExportJob(job) {
             throw new Error("SPX did not retain the full-day "+config.dateLabel+" time range. Current values: "+retainedTimes.join(" → "));
           }
         }
+        progress("date-confirmed", "SPX "+config.dateLabel+" date range confirmed. Applying report filters…");
         const ensureFilter=async(label,value)=>{
+          progress("filter", "Setting SPX "+label+" to "+value+"…");
           let group=findFormItem(label);
           if(!group&&reportKey==="spp"&&(label==="COD Collection Method"||label==="COD Settlement Method")){
             const moreNode=Array.from(document.querySelectorAll("span,div,button,a"))
@@ -4294,11 +4324,13 @@ async function runFinanceSpxExportJob(job) {
           await waitFor(()=>norm(control.textContent)===wanted,5000,"SPX "+label+" = "+value);
         };
         for(const [label,value] of (config.filters||[]))await ensureFilter(label,value);
+        progress("search-button", "Finding the SPX Search button…");
         const searchButton=await waitFor(()=>{
           return Array.from(document.querySelectorAll("button,[role=button],input[type=button]"))
             .filter(visible)
             .find(el=>norm(el.innerText||el.value||el.getAttribute("aria-label"))==="search");
         },15000,"SPX Search button");
+        progress("search", "SPX filters are set. Running Search for "+selectedDate+"…");
         searchButton.click();
         await sleep(700);
         let lastCount=-1,stable=0;
@@ -4308,9 +4340,11 @@ async function runFinanceSpxExportJob(job) {
           const count=table?.querySelectorAll("tbody tr").length??-1;
           if(!loading&&count===lastCount)stable++;else stable=0;
           lastCount=count;
+          if(attempt%10===0)progress("search", "SPX Search is running… "+(count>=0?count.toLocaleString()+" visible row(s).":"waiting for the results table."));
           if(stable>=4)break;
           await sleep(500);
         }
+        progress("results", "SPX Search finished. Checking the results table and selected date…");
         const table=await waitFor(()=>Array.from(document.querySelectorAll("table")).find(t=>visible(t)&&t.querySelectorAll("thead th").length>0),15000,"SPX results table");
         const visibleRows=table.querySelectorAll("tbody tr").length;
         const confirmedDateGroup=findFormItem(config.dateLabel);
@@ -4471,12 +4505,14 @@ async function runFinanceSpxExportJob(job) {
           return nativeWindowOpen.apply(this,arguments);
         };
         try{
+          progress("export-button", "SPX results are ready. Locating the Export button…");
           const exportButton=await waitFor(()=>{
             return Array.from(document.querySelectorAll("button,[role=button],.ant-btn"))
               .filter(visible)
               .find(el=>/^export\b/i.test(String(el.innerText||el.textContent||"").trim()));
           },15000,"SPX Export button");
           captureEnabled=true;
+          progress("export-menu", "Opening the SPX Export menu…");
           exportButton.click();
           await sleep(450);
           const exportOptions=Array.from(document.querySelectorAll("[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,li"))
@@ -4490,8 +4526,17 @@ async function runFinanceSpxExportJob(job) {
             const preferred=exportOptions.find(el=>/export all|all data|current search|search result|excel|csv/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
             preferred.click();
           }
+          progress("download", "SPX Export selected. Waiting for the actual export file or task response…");
           const captureStart=Date.now();
-          while(Date.now()-captureStart<65000&&!capturedResponses.length&&!capturedBlob&&!capturedHref)await sleep(250);
+          let lastCaptureProgressAt=0;
+          while(Date.now()-captureStart<65000&&!capturedResponses.length&&!capturedBlob&&!capturedHref){
+            const elapsed=Date.now()-captureStart;
+            if(elapsed-lastCaptureProgressAt>=5000){
+              progress("download", "Waiting for SPX to return the export file… "+Math.floor(elapsed/1000)+"s.");
+              lastCaptureProgressAt=elapsed;
+            }
+            await sleep(250);
+          }
           await Promise.race([Promise.allSettled(pendingCaptures),sleep(1500)]);
           const ranked=capturedResponses.filter(item=>!/(?:export_task\/list|list_for_portal)/i.test(item.path))
             .sort((a,b)=>Number(!!b.taskId)-Number(!!a.taskId)||Number(b.method==="POST")-Number(a.method==="POST"));
@@ -4526,6 +4571,7 @@ async function runFinanceSpxExportJob(job) {
             const routes=observedRequests.slice(-8).map(item=>item.method+" "+item.path+" ["+item.status+"]").join("; ");
             throw new Error("SPX Export did not return a file or export task. "+(routes?"Captured SPX requests: "+routes+". ":"")+"No download response was detected after the Export action.");
           }
+          progress("file-captured", taskId>0 ? "SPX export task "+taskId+" was received." : "SPX export file response was received. Preparing the download…");
           return {
             ok:true,taskId,downloadUrl,base64,responseText,fileName,
             contentType:item?.contentType||capturedBlob?.type||"",
@@ -5364,6 +5410,24 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "BADOC_FINANCE_SPX_STAGE") {
+    const tabId = Number(sender?.tab?.id) || 0;
+    const token=String(message.token||"");
+    const job=[...activeJobs.values()].find(item =>
+      item.kind === "finance-spx-export" &&
+      Number(item.spxTabId) === tabId &&
+      String(item.startedAt||"") === token &&
+      String(item.reportKey||"") === String(message.reportKey||"")
+    );
+    if(job){
+      const stageText=String(message.message||"SPX Finance export is running…").slice(0,320);
+      sendToPort(job.ownerPort,"BADOC_SPX_FINANCE_PROGRESS",{
+        reportKey:job.reportKey,selectedDate:job.selectedDate||"",
+        stage:String(message.stage||"").slice(0,64),message:stageText
+      });
+    }
+    return false;
+  }
   if (message?.type === "BADOC_BATCH_SEARCH_STAGE") {
     const tabId = Number(sender?.tab?.id) || 0;
     const job = [...activeJobs.values()].find(item =>
