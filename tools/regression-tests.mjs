@@ -51,7 +51,9 @@ test('Finance EOD, SPP, and SPM use their corresponding SPX pages and date/filte
     assert.match(bridge,/payload\.reportKey = String\(data\.reportKey/);
     assert.match(bridge,/payload\.selectedDate = String\(data\.selectedDate/);
     assert.match(bridge,/const payload = \{ type: data\.type \};/);
-    assert.doesNotMatch(bridge,/if \(!port\) \{[\s\S]*?payload\.reportKey/);
+    const noPortBranch=bridge.match(/if \(!port\) \{([\s\S]*?)\n    \}\n    try \{/);
+    assert.ok(noPortBranch,"extension no-port branch is present");
+    assert.doesNotMatch(noPortBranch[1],/payload\.reportKey/);
   }
 });
 const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
