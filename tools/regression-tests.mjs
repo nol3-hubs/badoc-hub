@@ -41,6 +41,10 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/location\.hash=originalHash/);
     assert.doesNotMatch(jobBlock,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
     assert.match(jobBlock,/existing signed-in SPX tab/);
+    assert.ok(jobBlock.includes('const confirmedDateGroup=findFormItem(config.dateLabel);'),'Finance export must re-read the visible date filter after Search');
+    assert.ok(jobBlock.includes('confirmedDateInputs.every(inputDateMatches)'),'Finance export must confirm both date-range values remain selected');
+    assert.ok(jobBlock.includes('const startValue=String(confirmedDateInputs[0].value||"").trim();'),'Finance filter summary must define its start date value');
+    assert.ok(jobBlock.includes('const endValue=String(confirmedDateInputs[1].value||"").trim();'),'Finance filter summary must define its end date value');
     assert.match(jobBlock,/const capturedResponses=\[\]/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
     assert.match(jobBlock,/window\.fetch=function/);
