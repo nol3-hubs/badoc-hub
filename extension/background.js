@@ -4883,9 +4883,30 @@ async function runFinanceSpxExportJob(job) {
             '[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item'
           )).filter(visible));
           const anchorRect=exportButton.getBoundingClientRect();
-          const popupIds=String(exportButton.getAttribute("aria-controls")||exportButton.getAttribute("aria-owns")||"")
-            .split(/\s+/).filter(Boolean);
+          const exportDropdownRoot=exportButton.closest(".ssc-dropdown");
+          const exportDropdownReference=exportButton.closest(".ssc-dropdown-reference")||
+            exportButton.parentElement||exportButton;
+          const popupIds=[
+            String(exportButton.getAttribute("aria-controls")||exportButton.getAttribute("aria-owns")||""),
+            String(exportDropdownReference.getAttribute?.("aria-controls")||exportDropdownReference.getAttribute?.("aria-owns")||""),
+            String(exportDropdownRoot?.getAttribute?.("aria-controls")||exportDropdownRoot?.getAttribute?.("aria-owns")||"")
+          ].join(" ").split(/\s+/).filter(Boolean);
           const associatedPopupIds=new Set(popupIds);
+          const describeDropdownStructure=root=>{
+            if(!root)return [];
+            const nodes=[root,...Array.from(root.querySelectorAll("*"))].slice(0,36);
+            return nodes.map(el=>{
+              const rect=el.getBoundingClientRect();
+              return {
+                tag:el.tagName.toLowerCase(),
+                className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),
+                role:String(el.getAttribute("role")||"").slice(0,32),
+                visible:visible(el),
+                text:String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,72),
+                rect:{x:Math.round(rect.x),y:Math.round(rect.y),w:Math.round(rect.width),h:Math.round(rect.height)}
+              };
+            });
+          };
           const isNearExportButton=el=>{
             const rect=el.getBoundingClientRect();
             const horizontalGap=Math.max(0,anchorRect.left-rect.right,rect.left-anchorRect.right);
@@ -4899,10 +4920,22 @@ async function runFinanceSpxExportJob(job) {
                 (!initialVisiblePopups.has(root)&&isNearExportButton(root));
               return related;
             });
+            // SSC keeps its dropdown wrapper mounted and visible even while the
+            // popup content is closed. Always inspect this specific existing root
+            // after the trigger receives hover/click events.
+            if(exportDropdownRoot&&visible(exportDropdownRoot)&&!roots.includes(exportDropdownRoot)){
+              roots.push(exportDropdownRoot);
+            }
             const candidates=new Set();
+            const menuSelector=[
+              '[role="menuitem"]','[role="option"]','.ssc-dropdown-menu-item',
+              '.ssc-dropdown-item','.ssc-menu-item','.ant-dropdown-menu-item',
+              '.el-dropdown-menu__item','[class*="dropdown-item"]',
+              '[class*="menu-item"]','li','button','a','[tabindex]'
+            ].join(",");
             for(const root of roots){
-              if(root.matches('[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item'))candidates.add(root);
-              root.querySelectorAll('[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item,li,button,a').forEach(el=>candidates.add(el));
+              if(root.matches(menuSelector))candidates.add(root);
+              root.querySelectorAll(menuSelector).forEach(el=>candidates.add(el));
             }
             // Some SPX versions render a portal menu item without a semantic menu
             // wrapper. Only accept a newly visible, known menu-item class near the
@@ -4916,27 +4949,50 @@ async function runFinanceSpxExportJob(job) {
               return label&&label.length<=90&&/^(?:export|export\s+.*|excel|csv|download|search result|current page|all data)$/i.test(label);
             }).sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
           };
-          let exportClickEventCount=0;
-          const countExportClick=event=>{
-            if(event.target===exportButton||exportButton.contains(event.target))exportClickEventCount++;
+          const exportEventCounts={button:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},reference:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},dropdown:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0}};
+          const countExportEvent=kind=>event=>{
+            const counts=exportEventCounts[kind];
+            if(Object.prototype.hasOwnProperty.call(counts,event.type))counts[event.type]++;
           };
-          exportButton.addEventListener("click",countExportClick,true);
+          const eventTargets=[
+            ["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot]
+          ].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
+          for(const [kind,el] of eventTargets){
+            for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter"]){
+              el.addEventListener(type,countExportEvent(kind),true);
+            }
+          }
+          const getButtonState=el=>el?{
+            ariaExpanded:el.getAttribute("aria-expanded"),
+            ariaHasPopup:el.getAttribute("aria-haspopup"),
+            ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",
+            className:String(el.className?.baseVal||el.className||"").slice(0,140)
+          }:null;
           const initialButtonState={
-            ariaExpanded:exportButton.getAttribute("aria-expanded"),
-            ariaHasPopup:exportButton.getAttribute("aria-haspopup"),
-            className:String(exportButton.className?.baseVal||exportButton.className||"").slice(0,140)
+            button:getButtonState(exportButton),
+            reference:getButtonState(exportDropdownReference),
+            dropdown:getButtonState(exportDropdownRoot)
           };
-          progress("export-menu","Opening the selected SPX Export control…");
-          exportButton.dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true,view:window}));
-          exportButton.dispatchEvent(new MouseEvent("mouseenter",{bubbles:false,cancelable:true,view:window}));
-          exportButton.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true,view:window,button:0}));
+          const dispatchHover=(el)=>{
+            if(!el)return;
+            try{el.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,cancelable:true,pointerType:"mouse",isPrimary:true}));}catch(_){}
+            try{el.dispatchEvent(new PointerEvent("pointerenter",{bubbles:false,cancelable:false,pointerType:"mouse",isPrimary:true}));}catch(_){}
+            el.dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true,view:window}));
+            el.dispatchEvent(new MouseEvent("mouseenter",{bubbles:false,cancelable:false,view:window}));
+          };
+          progress("export-menu","Hovering the SSC dropdown reference and opening its Export control…");
+          dispatchHover(exportDropdownRoot);
+          dispatchHover(exportDropdownReference);
+          dispatchHover(exportButton);
           exportButton.focus?.();
+          exportButton.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true,view:window,button:0}));
+          exportButton.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,cancelable:true,view:window,button:0}));
           exportButton.click();
-          await sleep(150);
+          await sleep(180);
           const postClickButtonState={
-            ariaExpanded:exportButton.getAttribute("aria-expanded"),
-            ariaHasPopup:exportButton.getAttribute("aria-haspopup"),
-            className:String(exportButton.className?.baseVal||exportButton.className||"").slice(0,140)
+            button:getButtonState(exportButton),
+            reference:getButtonState(exportDropdownReference),
+            dropdown:getButtonState(exportDropdownRoot)
           };
           const popupDiagnostics=()=>{
             return Array.from(document.querySelectorAll(popupSelector)).filter(visible).slice(0,12).map(el=>{
@@ -5046,11 +5102,13 @@ async function runFinanceSpxExportJob(job) {
               item.tag+"."+item.className+" role="+item.role+" id="+item.id+
               " items="+JSON.stringify(item.childLabels)+" at="+item.rect.x+","+item.rect.y
             ).join(" || ");
-            const clickDetails=" Export button click events observed: "+exportClickEventCount+
+            const dropdownTree=describeDropdownStructure(exportDropdownRoot);
+            const clickDetails=" Export events observed: "+JSON.stringify(exportEventCounts)+
               "; initial state="+JSON.stringify(initialButtonState)+
               "; after-click state="+JSON.stringify(postClickButtonState)+".";
             const domDetails=" Export button candidates: "+(safeButtonDetails||"none")+
-              ". Visible popup diagnostics: "+(safePopupDetails||"none")+".";
+              ". Visible popup diagnostics: "+(safePopupDetails||"none")+
+              ". Selected SSC dropdown structure: "+JSON.stringify(dropdownTree)+".";
             throw new Error("SPX Export action produced no recognized file or export task. "+
               (requests?"Requests started after Export: "+requests+". ":"No SPX API request was observed after the Export action. ")+
               menuText+clickDetails+domDetails+
