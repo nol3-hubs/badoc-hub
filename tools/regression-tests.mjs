@@ -34,10 +34,10 @@ const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/ma
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.1');
-  assert.equal(firefoxExtensionManifest.version,'69.5.28');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.1"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.28"/);
+  assert.equal(chromeExtensionManifest.version,'2.2');
+  assert.equal(firefoxExtensionManifest.version,'69.5.29');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.2"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.29"/);
 });
 test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -73,6 +73,13 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/no Search network request was detected/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.open/);
     assert.match(jobBlock,/getResultRows/);
+    assert.match(jobBlock,/summarizeFinanceSearchPayload/);
+    assert.match(jobBlock,/recordArrayPath/);
+    assert.match(jobBlock,/payloadSummary/);
+    assert.match(jobBlock,/isFinanceListPath/);
+    assert.match(jobBlock,/SPX Finance API confirmed 0 records/);
+    assert.match(jobBlock,/SPX Finance API returned /);
+    assert.match(jobBlock,/response body exceeds 8 MB inspection limit/);
     assert.match(jobBlock,/progress\("download"/);
     assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT_V1/);
     assert.match(jobBlock,/result:failure/);
