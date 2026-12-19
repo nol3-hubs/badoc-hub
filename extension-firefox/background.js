@@ -2576,6 +2576,15 @@ async function runFinanceSpxExportJob(job) {
         }
         const table=await waitFor(()=>Array.from(document.querySelectorAll("table")).find(t=>visible(t)&&t.querySelectorAll("thead th").length>0),15000,"SPX results table");
         const visibleRows=table.querySelectorAll("tbody tr").length;
+        const confirmedDateGroup=findFormItem(config.dateLabel);
+        const confirmedDateInputs=confirmedDateGroup
+          ?Array.from(confirmedDateGroup.node.querySelectorAll("input")).filter(visible)
+          :[];
+        if(confirmedDateInputs.length!==2||!confirmedDateInputs.every(inputDateMatches)){
+          throw new Error("SPX "+config.dateLabel+" changed after Search. Expected "+selectedDate+" for both date-range fields; current values: "+confirmedDateInputs.map(input=>input.value).join(" → ")+".");
+        }
+        const startValue=String(confirmedDateInputs[0].value||"").trim();
+        const endValue=String(confirmedDateInputs[1].value||"").trim();
         const filterSummary=config.dateLabel+" "+startValue+" → "+endValue+"; "+(config.filters||[]).map(item=>item.join(" = ")).join("; ");
 
         const capturedResponses=[];
