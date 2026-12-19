@@ -4104,7 +4104,7 @@ function finishFirstMileExport(job, kind, date, taskId, csv, label) {
 const BADOC_FINANCE_SPX_REPORTS = {
   eod: { label:"EOD", route:"shippingFeeReceiptTicket/list", dateLabel:"Update Time", dateTime:true, filters:[["Status","All"]] },
   spp: { label:"SPP", route:"shippingFeeCollection/orderModuleHub", dateLabel:"COD Delivered Time", dateTime:true, filters:[["COD Collection Method","QRPH"],["COD Settlement Method","QRPH"]] },
-  spm: { label:"SPM", route:"shippingFeeCollection/driverModuleHub", dateLabel:"Date", dateTime:false, filters:[["Collection Status","All"]] }
+  spm: { label:"SPM", route:"shippingFeeCollection/driverModuleHub", dateLabel:"Date", dateTime:false, filters:[["Collection Status","Fully Collected"]] }
 };
 
 async function financeBufferToCsv(buffer, fallbackName) {
@@ -4188,27 +4188,15 @@ async function runFinanceSpxExportJob(job) {
             location.hash="#/"+config.route;
             await waitFor(()=>location.hash.includes(config.route),30000,"SPX Finance route "+config.route);
           }
-        const findGroup=label=>{
+        const findFormItem=label=>{
           const wanted=norm(label);
-          const candidates=Array.from(document.querySelectorAll("label,span,div,p,strong,b"))
-            .filter(el=>visible(el)&&norm(el.innerText||el.textContent)===wanted)
-            .sort((a,b)=>(a.children.length-b.children.length)||(a.outerHTML.length-b.outerHTML.length));
-          for(const candidate of candidates){
-            let parent=candidate;
-            for(let depth=0;parent&&depth<9;depth++,parent=parent.parentElement){
-              const inputs=Array.from(parent.querySelectorAll("input")).filter(visible);
-              const hasSelect=!!parent.querySelector("[role=combobox],.ant-select-selector,.el-select");
-              if(inputs.length>=2&&inputs.length<=4)return {node:parent,inputs};
-              if(hasSelect||(inputs.length===1&&/select|picker|date/i.test(String(parent.className||""))))return {node:parent,inputs};
-            }
-          }
-          return null;
+          const labelNode=Array.from(document.querySelectorAll(".ssc-form-item-label"))
+            .find(el=>visible(el)&&norm(el.textContent)===wanted);
+          if(!labelNode)return null;
+          const node=labelNode.closest(".ssc-form-item");
+          if(!node)return null;
+          return {node,label:labelNode,content:node.querySelector(".ssc-form-item-content")};
         };
-        const dateGroup=await waitFor(()=>findGroup(config.dateLabel),25000,config.dateLabel+" date filter");
-        if(dateGroup.inputs.length<2)throw new Error("Could not find both date-range inputs for "+config.dateLabel+".");
-        const slashDate=selectedDate.replace(/-/g,"/");
-        const startValue=config.dateTime?slashDate+" 00:00:00":slashDate;
-        const endValue=config.dateTime?slashDate+" 23:59:59":slashDate;
         const setNativeValue=(input,value)=>{
           const descriptor=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
           if(descriptor?.set)descriptor.set.call(input,value);else input.value=value;
@@ -4216,34 +4204,94 @@ async function runFinanceSpxExportJob(job) {
           input.dispatchEvent(new Event("change",{bubbles:true}));
           input.dispatchEvent(new Event("blur",{bubbles:true}));
         };
+        const dateGroup=await waitFor(()=>findFormItem(config.dateLabel),25000,config.dateLabel+" date filter");
+        const getDateInputs=()=>Array.from(dateGroup.node.querySelectorAll("input")).filter(visible);
+        let dateInputs=getDateInputs();
+        if(dateInputs.length!==2)throw new Error("Expected two "+config.dateLabel+" date-range fields; found "+dateInputs.length+".");
+        const slashDate=selectedDate.replace(/-/g,"/");
+        const targetDay=String(Number(selectedDate.slice(8,10)));
+        const startTime="00:00:00";
+        const endTime="23:59:59";
         const inputDateMatches=input=>String(input.value||"").replace(/-/g,"/").includes(slashDate);
-        if(!dateGroup.inputs.slice(0,2).every(inputDateMatches)){
-          dateGroup.inputs[0].readOnly=false;
-          dateGroup.inputs[1].readOnly=false;
-          setNativeValue(dateGroup.inputs[0],startValue);
-          setNativeValue(dateGroup.inputs[1],endValue);
-          await sleep(250);
+        const extractTime=value=>(String(value||"").match(/\b\d{2}:\d{2}:\d{2}\b/)||[])[0]||"";
+        const expectedTimes=[startTime,endTime];
+        const needsDate=!dateInputs.every(inputDateMatches);
+        const needsTime=!!config.dateTime&&dateInputs.some((input,index)=>extractTime(input.value)!==expectedTimes[index]);
+        if(needsDate||needsTime){
+          dateInputs[0].click();
+          await waitFor(()=>Array.from(document.querySelectorAll("li.ssc-date-table-date-cell-wrap")).some(visible),15000,config.dateLabel+" calendar");
+          if(needsDate){
+            const dateCells=Array.from(document.querySelectorAll("li.ssc-date-table-date-cell-wrap"))
+              .filter(el=>visible(el)&&norm(el.textContent)===targetDay)
+              .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+            if(!dateCells.length)throw new Error("SPX calendar does not show day "+targetDay+" for "+selectedDate+".");
+            // SPX opens the selected start month on the left and the next month on the right.
+            dateCells[0].click();
+            await sleep(300);
+          }
+          if(config.dateTime){
+            const timeInputs=Array.from(document.querySelectorAll("input"))
+              .filter(input=>visible(input)&&/^\d{2}:\d{2}:\d{2}$/.test(String(input.value||"")))
+              .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+            if(timeInputs.length!==2)throw new Error("Expected two visible "+config.dateLabel+" time fields; found "+timeInputs.length+".");
+            setNativeValue(timeInputs[0],startTime);
+            setNativeValue(timeInputs[1],endTime);
+            await sleep(250);
+            if(timeInputs[0].value!==startTime||timeInputs[1].value!==endTime){
+              throw new Error("SPX did not retain the "+config.dateLabel+" time range.");
+            }
+          }
+          const confirmNode=Array.from(document.querySelectorAll("span,div,button"))
+            .filter(el=>visible(el)&&norm(el.textContent)==="matukoy")
+            .sort((a,b)=>a.outerHTML.length-b.outerHTML.length)[0];
+          if(!confirmNode)throw new Error("SPX "+config.dateLabel+" calendar confirmation control (matukoy) was not found.");
+          confirmNode.click();
+          await sleep(500);
+          dateInputs=getDateInputs();
         }
-        if(!dateGroup.inputs.slice(0,2).every(inputDateMatches)){
-          throw new Error("SPX did not accept the selected date in "+config.dateLabel+". Current values: "+dateGroup.inputs.slice(0,2).map(x=>x.value).join(" → "));
+        if(dateInputs.length!==2||!dateInputs.every(inputDateMatches)){
+          throw new Error("SPX did not retain "+config.dateLabel+" = "+selectedDate+". Current values: "+dateInputs.map(x=>x.value).join(" → "));
+        }
+        if(config.dateTime){
+          const retainedTimes=dateInputs.map(input=>extractTime(input.value));
+          if(retainedTimes.every(Boolean)&&
+             (retainedTimes[0]!==startTime||retainedTimes[1]!==endTime)){
+            throw new Error("SPX did not retain the full-day "+config.dateLabel+" time range. Current values: "+retainedTimes.join(" → "));
+          }
         }
         const ensureFilter=async(label,value)=>{
-          const group=findGroup(label);
+          let group=findFormItem(label);
+          if(!group&&reportKey==="spp"&&(label==="COD Collection Method"||label==="COD Settlement Method")){
+            const moreNode=Array.from(document.querySelectorAll("span,div,button,a"))
+              .filter(el=>visible(el)&&norm(el.textContent)==="more")
+              .sort((a,b)=>a.outerHTML.length-b.outerHTML.length)[0];
+            if(!moreNode)throw new Error("SPX More filter control was not found before "+label+".");
+            (moreNode.closest("button,[role=button],a")||moreNode).click();
+            await waitFor(()=>findFormItem(label),10000,"SPX expanded "+label+" filter");
+            group=findFormItem(label);
+          }
           if(!group)throw new Error("Could not locate the SPX "+label+" filter.");
-          const currentText=norm((group.node.innerText||group.node.textContent)+" "+Array.from(group.inputs).map(input=>input.value).join(" "));
-          if(currentText.includes(norm(value)))return;
-          const control=group.node.querySelector("[role=combobox],.ant-select-selector,.el-input__inner,input")||group.node;
+          const control=group.node.querySelector(".ssc-select-reference");
+          if(!control)throw new Error("SPX "+label+" is not an available custom dropdown.");
+          if(norm(control.textContent)===norm(value))return;
+          const controlRect=control.getBoundingClientRect();
           control.click();
-          await sleep(250);
-          const options=Array.from(document.querySelectorAll("[role=option],.ant-select-item-option,.el-select-dropdown__item,li,[role=menuitem]"))
-            .filter(visible);
-          const option=options.find(el=>norm(el.innerText||el.textContent)===norm(value));
-          if(!option)throw new Error("SPX "+label+" must be set to "+value+". The option was not found.");
-          option.click();
-          await sleep(250);
-          const updated=findGroup(label);
-          const updatedText=norm((updated?.node.innerText||updated?.node.textContent||"")+" "+Array.from(updated?.inputs||[]).map(input=>input.value).join(" "));
-          if(!updated||!updatedText.includes(norm(value)))throw new Error("SPX "+label+" did not change to "+value+".");
+          await sleep(300);
+          const wanted=norm(value);
+          const option=Array.from(document.querySelectorAll("span,li,div"))
+            .filter(el=>visible(el)&&norm(el.textContent)===wanted&&
+              !Array.from(el.children).some(child=>norm(child.textContent)===wanted))
+            .map(el=>{
+              const rect=el.getBoundingClientRect();
+              const dx=Math.max(controlRect.left-rect.right,0,rect.left-controlRect.right);
+              const dy=Math.max(controlRect.top-rect.bottom,0,rect.top-controlRect.bottom);
+              return {el,dx,dy,distance:dx+dy};
+            })
+            .filter(item=>item.dx<=180&&item.dy<=380)
+            .sort((a,b)=>a.distance-b.distance)[0];
+          if(!option)throw new Error("SPX "+label+" dropdown did not show the exact option "+value+".");
+          option.el.click();
+          await waitFor(()=>norm(control.textContent)===wanted,5000,"SPX "+label+" = "+value);
         };
         for(const [label,value] of (config.filters||[]))await ensureFilter(label,value);
         const searchButton=await waitFor(()=>{

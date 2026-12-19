@@ -50,6 +50,17 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.doesNotMatch(jobBlock,/SPX Finance page returned no export file/);
   }
   for(const source of [financeChrome,financeFirefox]){
+    assert.ok(source.includes('filters:[["Collection Status","Fully Collected"]]'),'SPM must select Fully Collected only');
+    assert.ok(source.includes('filters:[["Status","All"]]'),'EOD must preserve Status = All');
+    assert.ok(source.includes('filters:[["COD Collection Method","QRPH"],["COD Settlement Method","QRPH"]]'),'SPP must use QRPH for both COD method filters');
+    assert.ok(source.includes('li.ssc-date-table-date-cell-wrap'),'Finance dates must use SPX calendar day cells');
+    assert.ok(source.includes('matukoy'),'Finance date selection must confirm the SPX date picker');
+    assert.ok(source.includes('.ssc-select-reference'),'Finance dropdowns must target SPX custom select controls');
+    assert.ok(source.includes('COD Collection Method'));
+    assert.ok(source.includes('COD Settlement Method'));
+    assert.ok(source.includes('Fully Collected'));
+  }
+  for(const source of [financeChrome,financeFirefox]){
     for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){
       assert.ok(source.includes(label),'SPX Finance filter '+label);
     }
