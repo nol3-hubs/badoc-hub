@@ -1493,12 +1493,22 @@ test('daily reset CFR1 diagnostics identify whether a compact lease belongs to t
   assert.match(core,/Different browser\/session/);
 });
 
-test('free GitHub Actions cron is the automatic EOD trigger and manual recovery remains available',()=>{
+test('free GitHub Actions EOD schedule keeps staggered retry slots inside the Manila window',()=>{
   const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
-  assert.match(workflow,/schedule:/,'GitHub Actions provides the scheduled trigger');
-  assert.ok(workflow.includes('cron: "*/15 15,16,17 * * *"'));
+  const expectedCrons=[
+    "cron: '0 13 * * *'",
+    "cron: '5 15 * * *'",
+    "cron: '25 15 * * *'",
+    "cron: '45 15 * * *'",
+    "cron: '55 15 * * *'",
+    "cron: '7 16 * * *'",
+    "cron: '23 16 * * *'",
+    "cron: '53 16 * * *'",
+    "cron: '10 17 * * *'"
+  ];
+  for(const cron of expectedCrons)assert.ok(workflow.includes(cron),'missing scheduled retry '+cron);
   assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
   assert.ok(workflow.includes('MODE: ${{ github.event.inputs.mode }}'));
-  assert.match(workflow,/node tools\/auto-reset\.mjs/);
-  assert.match(workflow,/GITHUB_EVENT_NAME:.*github\.event_name/);
+  assert.match(workflow,/node tools\\/auto-reset\\.mjs/);
+  assert.match(workflow,/GITHUB_EVENT_NAME:.*github\\.event_name/);
 });
