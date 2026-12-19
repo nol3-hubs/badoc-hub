@@ -41,6 +41,13 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/location\.hash=originalHash/);
     assert.doesNotMatch(jobBlock,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
     assert.match(jobBlock,/existing signed-in SPX tab/);
+    assert.match(jobBlock,/const capturedResponses=\[\]/);
+    assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
+    assert.match(jobBlock,/window\.fetch=function/);
+    assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);
+    assert.match(jobBlock,/getSignedDownloadUrl\(taskId/);
+    assert.match(jobBlock,/extensionFetchBuffer\(signedUrl/);
+    assert.doesNotMatch(jobBlock,/SPX Finance page returned no export file/);
   }
   for(const source of [financeChrome,financeFirefox]){
     for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){

@@ -876,6 +876,8 @@ async function waitForAssignedTodayExportTask(taskId, startSec, job, label) {
         sendToPort(job.ownerPort,"BADOC_SPX_BATCH_SEARCH_PROGRESS",{
           kind:"batch-search-result",message,selectedDate:job.selectedDate||""
         });
+      }else if(job.kind==="finance-spx-export"){
+        sendToPort(job.ownerPort,"BADOC_SPX_FINANCE_PROGRESS",{taskId,message});
       }else{
         progress(message,{phase:"pod-assigned-task",kind:job.kind,taskId,source:label});
         notifyPodCheckerAssignedProgress(message);
@@ -4264,55 +4266,226 @@ async function runFinanceSpxExportJob(job) {
         const table=await waitFor(()=>Array.from(document.querySelectorAll("table")).find(t=>visible(t)&&t.querySelectorAll("thead th").length>0),15000,"SPX results table");
         const visibleRows=table.querySelectorAll("tbody tr").length;
         const filterSummary=config.dateLabel+" "+startValue+" → "+endValue+"; "+(config.filters||[]).map(item=>item.join(" = ")).join("; ");
-        const originalCreate=URL.createObjectURL.bind(URL);
-        window.__badocFinanceCapturedBlob=null;
-        window.__badocFinanceCapturedName="";
-        window.__badocFinanceCapturedHref="";
-        URL.createObjectURL=function(blob){
-          if(blob instanceof Blob){
-            window.__badocFinanceCapturedBlob=blob;
-            window.__badocFinanceCapturedType=blob.type||"";
+
+        const capturedResponses=[];
+        const pendingCaptures=[];
+        const observedRequests=[];
+        let captureEnabled=false;
+        let capturedBlob=null;
+        let capturedBlobName="";
+        let capturedHref="";
+        const nativeFetch=window.fetch;
+        const nativeXhrOpen=XMLHttpRequest.prototype.open;
+        const nativeXhrSend=XMLHttpRequest.prototype.send;
+        const nativeCreateObjectURL=URL.createObjectURL;
+        const nativeAnchorClick=HTMLAnchorElement.prototype.click;
+        const nativeWindowOpen=window.open;
+        const isExportPath=value=>{
+          try{return /export|download/i.test(new URL(String(value||""),location.href).pathname);}
+          catch(_){return /export|download/i.test(String(value||""));}
+        };
+        const getTaskId=(value,depth=0)=>{
+          if(value==null||depth>6)return 0;
+          if(Array.isArray(value)){for(const item of value){const id=getTaskId(item,depth+1);if(id)return id;}return 0;}
+          if(typeof value!=="object")return 0;
+          for(const key of ["task_id","taskId","export_task_id","exportTaskId"]){
+            const id=Number(value[key]||0);
+            if(Number.isFinite(id)&&id>0)return id;
           }
-          return originalCreate(blob);
+          for(const key of ["task","export_task","exportTask","data","result"]){
+            const id=getTaskId(value[key],depth+1);
+            if(id)return id;
+          }
+          return 0;
         };
-        const originalAnchorClick=HTMLAnchorElement.prototype.click;
+        const getDownloadUrl=(value,depth=0)=>{
+          if(value==null||depth>6||typeof value!=="object")return "";
+          for(const key of ["download_url","signed_download_url","file_url","downloadUrl"]){
+            const url=String(value[key]||"").trim();
+            if(/^https?:\/\//i.test(url))return url;
+          }
+          for(const key of ["data","result","task","export_task"]){
+            const url=getDownloadUrl(value[key],depth+1);
+            if(url)return url;
+          }
+          return "";
+        };
+        const toBase64=buffer=>{
+          const bytes=new Uint8Array(buffer);
+          let binary="";
+          for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+          return btoa(binary);
+        };
+        const parseDispositionName=value=>{
+          const match=String(value||"").match(/filename\*?=(?:UTF-8''|")?([^;"\r\n]+)/i);
+          return match?.[1]?decodeURIComponent(match[1].replace(/["']/g,"").trim()):"";
+        };
+        const recordResponse=async(meta,body)=>{
+          if(!captureEnabled)return;
+          const url=String(meta.url||"");
+          let parsed=null;
+          if(typeof body.text==="string"){
+            try{parsed=JSON.parse(body.text);}catch(_){}
+          }
+          const taskId=getTaskId(parsed);
+          const downloadUrl=getDownloadUrl(parsed);
+          const type=String(meta.contentType||"").toLowerCase();
+          const isFile=/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd/i.test(type);
+          if(!isExportPath(url)&&!taskId&&!downloadUrl&&!isFile)return;
+          let path=url;
+          try{path=new URL(url,location.href).pathname;}catch(_){}
+          capturedResponses.push({
+            path,method:String(meta.method||"GET"),status:Number(meta.status||0),
+            ok:!!meta.ok,contentType:type,contentDisposition:String(meta.contentDisposition||""),
+            fileName:parseDispositionName(meta.contentDisposition)||capturedBlobName,
+            text:typeof body.text==="string"?body.text:"",
+            base64:typeof body.base64==="string"?body.base64:"",
+            taskId,downloadUrl
+          });
+          observedRequests.push({path,method:String(meta.method||"GET"),status:Number(meta.status||0),contentType:type});
+        };
+        window.fetch=function(input,init){
+          const requestUrl=String(input&&input.url?input.url:input||"");
+          const requestMethod=String(init?.method||(input&&input.method)||"GET").toUpperCase();
+          const promise=nativeFetch.apply(this,arguments);
+          if(captureEnabled){
+            const capture=promise.then(async response=>{
+              try{
+                const clone=response.clone();
+                const contentType=clone.headers.get("content-type")||"";
+                const disposition=clone.headers.get("content-disposition")||"";
+                const type=contentType.toLowerCase();
+                if(/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd/i.test(type)){
+                  await recordResponse({url:response.url||requestUrl,method:requestMethod,status:response.status,ok:response.ok,contentType,contentDisposition:disposition},{base64:toBase64(await clone.arrayBuffer())});
+                }else{
+                  await recordResponse({url:response.url||requestUrl,method:requestMethod,status:response.status,ok:response.ok,contentType,contentDisposition:disposition},{text:await clone.text()});
+                }
+              }catch(_){}
+            }).catch(()=>{});
+            pendingCaptures.push(capture);
+          }
+          return promise;
+        };
+        XMLHttpRequest.prototype.open=function(method,url){
+          this.__badocFinanceMeta={method:String(method||"GET").toUpperCase(),url:String(url||"")};
+          return nativeXhrOpen.apply(this,arguments);
+        };
+        XMLHttpRequest.prototype.send=function(body){
+          if(captureEnabled){
+            const xhr=this,meta=xhr.__badocFinanceMeta||{method:"GET",url:""};
+            const capture=new Promise(resolve=>{
+              xhr.addEventListener("loadend",async()=>{
+                try{
+                  const contentType=xhr.getResponseHeader("content-type")||"";
+                  const disposition=xhr.getResponseHeader("content-disposition")||"";
+                  let payload={};
+                  if(xhr.response instanceof Blob)payload.base64=toBase64(await xhr.response.arrayBuffer());
+                  else if(xhr.response instanceof ArrayBuffer)payload.base64=toBase64(xhr.response);
+                  else if(xhr.responseType==="json")payload.text=JSON.stringify(xhr.response??{});
+                  else{
+                    try{payload.text=String(xhr.responseText||"");}
+                    catch(_){payload.text=typeof xhr.response==="string"?xhr.response:"";}
+                  }
+                  await recordResponse({url:xhr.responseURL||meta.url,method:meta.method,status:xhr.status,ok:xhr.status>=200&&xhr.status<300,contentType,contentDisposition:disposition},payload);
+                }catch(_){}
+                resolve();
+              },{once:true});
+            });
+            pendingCaptures.push(capture);
+          }
+          return nativeXhrSend.apply(this,arguments);
+        };
+        URL.createObjectURL=function(blob){
+          if(captureEnabled&&blob instanceof Blob){
+            capturedBlob=blob;
+            capturedBlobName=String(blob.name||capturedBlobName||"");
+          }
+          return nativeCreateObjectURL.apply(this,arguments);
+        };
         HTMLAnchorElement.prototype.click=function(){
-          window.__badocFinanceCapturedName=this.download||window.__badocFinanceCapturedName;
-          window.__badocFinanceCapturedHref=this.href||window.__badocFinanceCapturedHref;
-          return originalAnchorClick.call(this);
+          if(captureEnabled){
+            capturedBlobName=this.download||capturedBlobName;
+            capturedHref=this.href||capturedHref;
+          }
+          return nativeAnchorClick.apply(this,arguments);
         };
-        const exportButton=await waitFor(()=>{
-          return Array.from(document.querySelectorAll("button,[role=button],.ant-btn"))
+        window.open=function(url){
+          if(captureEnabled&&url){capturedHref=String(url);return null;}
+          return nativeWindowOpen.apply(this,arguments);
+        };
+        try{
+          const exportButton=await waitFor(()=>{
+            return Array.from(document.querySelectorAll("button,[role=button],.ant-btn"))
+              .filter(visible)
+              .find(el=>/^export\b/i.test(String(el.innerText||el.textContent||"").trim()));
+          },15000,"SPX Export button");
+          captureEnabled=true;
+          exportButton.click();
+          await sleep(450);
+          const exportOptions=Array.from(document.querySelectorAll("[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,li"))
             .filter(visible)
-            .find(el=>/^export\b/i.test(String(el.innerText||el.textContent||"").trim()));
-        },15000,"SPX Export button");
-        exportButton.click();
-        await sleep(450);
-        const exportOptions=Array.from(document.querySelectorAll("[role=menuitem],.ant-dropdown-menu-item,.el-dropdown-menu__item,li"))
-          .filter(visible)
-          .filter(el=>/export/i.test(norm(el.innerText||el.textContent)));
-        if(exportOptions.length){
-          const preferred=exportOptions.find(el=>/all|current search|search result|excel|csv/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
-          preferred.click();
+            .filter(el=>{
+              const text=norm(el.innerText||el.textContent);
+              return text&&text!=="export"&&/export|excel|csv|search result|current page|all data/i.test(text);
+            })
+            .sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
+          if(exportOptions.length){
+            const preferred=exportOptions.find(el=>/export all|all data|current search|search result|excel|csv/i.test(norm(el.innerText||el.textContent)))||exportOptions[0];
+            preferred.click();
+          }
+          const captureStart=Date.now();
+          while(Date.now()-captureStart<65000&&!capturedResponses.length&&!capturedBlob&&!capturedHref)await sleep(250);
+          await Promise.race([Promise.allSettled(pendingCaptures),sleep(1500)]);
+          const ranked=capturedResponses.filter(item=>!/(?:export_task\/list|list_for_portal)/i.test(item.path))
+            .sort((a,b)=>Number(!!b.taskId)-Number(!!a.taskId)||Number(b.method==="POST")-Number(a.method==="POST"));
+          const item=ranked[0]||capturedResponses[capturedResponses.length-1]||null;
+          let taskId=Number(item?.taskId||0);
+          let downloadUrl=String(item?.downloadUrl||"");
+          let base64=String(item?.base64||"");
+          const fileName=String(item?.fileName||capturedBlobName||("spx_"+reportKey+"_"+selectedDate));
+          const responseText=String(item?.text||"");
+          if(!taskId&&responseText){
+            try{
+              const json=JSON.parse(responseText);
+              taskId=getTaskId(json);
+              downloadUrl=downloadUrl||getDownloadUrl(json);
+              const detail=String(json?.message||json?.msg||json?.error||"").trim();
+              if(!taskId&&!downloadUrl&&(json?.retcode!==undefined&&Number(json.retcode)!==0)){
+                throw new Error("SPX export request failed: "+(detail||("retcode "+json.retcode))+".");
+              }
+            }catch(error){
+              if(error instanceof Error&&/SPX export request failed/.test(error.message))throw error;
+            }
+          }
+          if(!base64&&capturedBlob){
+            if(capturedBlob.size>35*1024*1024)throw new Error("SPX export is "+Math.round(capturedBlob.size/1024/1024)+" MB; the 35 MB safe transfer limit was reached.");
+            base64=toBase64(await capturedBlob.arrayBuffer());
+          }
+          if(!downloadUrl&&capturedHref&&/^https?:\/\//i.test(capturedHref))downloadUrl=capturedHref;
+          if(!taskId&&!downloadUrl&&!base64&&responseText&&!/^\s*(\{|\[|<!doctype|<html)/i.test(responseText)){
+            base64=toBase64(new TextEncoder().encode(responseText).buffer);
+          }
+          if(!taskId&&!downloadUrl&&!base64){
+            const routes=observedRequests.slice(-8).map(item=>item.method+" "+item.path+" ["+item.status+"]").join("; ");
+            throw new Error("SPX Export did not return a file or export task. "+(routes?"Captured SPX requests: "+routes+". ":"")+"No download response was detected after the Export action.");
+          }
+          return {
+            ok:true,taskId,downloadUrl,base64,responseText,fileName,
+            contentType:item?.contentType||capturedBlob?.type||"",
+            contentDisposition:item?.contentDisposition||"",
+            endpointPath:item?.path||"",httpStatus:Number(item?.status||0),
+            visibleRows,filtersApplied:filterSummary,reportKey,selectedDate
+          };
+        }finally{
+          captureEnabled=false;
+          window.fetch=nativeFetch;
+          XMLHttpRequest.prototype.open=nativeXhrOpen;
+          XMLHttpRequest.prototype.send=nativeXhrSend;
+          URL.createObjectURL=nativeCreateObjectURL;
+          HTMLAnchorElement.prototype.click=nativeAnchorClick;
+          window.open=nativeWindowOpen;
         }
-        const captureStart=Date.now();
-        while(Date.now()-captureStart<90000&&!window.__badocFinanceCapturedBlob)await sleep(300);
-        let blob=window.__badocFinanceCapturedBlob;
-        if(!blob&&window.__badocFinanceCapturedHref&&/^https?:/i.test(window.__badocFinanceCapturedHref)){
-          const response=await fetch(window.__badocFinanceCapturedHref,{credentials:"include",cache:"no-store"});
-          if(!response.ok)throw new Error("SPX export download failed (HTTP "+response.status+").");
-          blob=await response.blob();
-        }
-        if(!blob)throw new Error("SPX Search returned "+visibleRows+" visible row(s), but the Export action did not produce a downloadable file. Check the SPX Export menu options.");
-        if(blob.size>35*1024*1024)throw new Error("SPX export is "+Math.round(blob.size/1024/1024)+" MB; the 35 MB safe transfer limit was reached.");
-        const buffer=await blob.arrayBuffer(),bytes=new Uint8Array(buffer);
-        let binary="";
-        for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
-        return {
-          ok:true,base64:btoa(binary),fileName:window.__badocFinanceCapturedName||("spx_"+reportKey+"_"+selectedDate),
-          contentType:blob.type||window.__badocFinanceCapturedType||"",size:blob.size,visibleRows,
-          filtersApplied:filterSummary,reportKey,selectedDate
-        };
+
         }finally{
           // Restore the SPX page the user had open before the Finance export.
           if(restoreRoute&&location.hash!==originalHash){
@@ -4323,15 +4496,55 @@ async function runFinanceSpxExportJob(job) {
       }
     });
     const result=injected?.[0]?.result;
-    if(!result?.ok||typeof result.base64!=="string")throw new Error("SPX Finance page returned no export file.");
-    const binary=atob(result.base64),bytes=new Uint8Array(binary.length);
-    for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
-    const converted=await financeBufferToCsv(bytes.buffer,result.fileName||("spx_"+job.reportKey+"_"+date+".csv"));
+    if(!result?.ok)throw new Error("SPX Finance page did not complete the export action.");
+    let converted=null;
+    let sourceFileName=String(result.fileName||("spx_"+job.reportKey+"_"+date+".csv"));
+    if(Number(result.taskId)>0){
+      const taskId=Number(result.taskId);
+      send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX accepted "+spec.label+" export task "+taskId+". Waiting for the signed export file…",taskId});
+      const waitStartSec=Math.max(0,Math.floor((job.startedAt-10*60*1000)/1000));
+      const completedInfo=await waitForAssignedTodayExportTask(taskId,waitStartSec,job,"Finance "+spec.label);
+      const mediaId=String(completedInfo.task?.media_id||completedInfo.task?.export_media_id||completedInfo.task?.mediaId||"");
+      const signedUrl=await getSignedDownloadUrl(taskId,completedInfo.source,mediaId);
+      send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" export task "+taskId+" is complete. Downloading the signed file…",taskId});
+      const downloaded=await extensionFetchBuffer(signedUrl,{headers:{"Accept":"*/*"}});
+      if(!downloaded.ok)throw new Error("SPX Finance signed download failed (HTTP "+downloaded.status+").");
+      sourceFileName=fileNameFromSignedUrl(signedUrl)||sourceFileName;
+      converted=await financeBufferToCsv(downloaded.buffer,sourceFileName);
+    }else if(String(result.downloadUrl||"").trim()){
+      const downloadUrl=new URL(String(result.downloadUrl),SPX_ORIGIN);
+      if(downloadUrl.protocol!=="https:")throw new Error("SPX Finance returned an unsafe download URL.");
+      send("BADOC_SPX_FINANCE_PROGRESS",{message:"Downloading the SPX "+spec.label+" export file…"});
+      const downloaded=await extensionFetchBuffer(downloadUrl.href,{headers:{"Accept":"*/*"}});
+      if(!downloaded.ok)throw new Error("SPX Finance download failed (HTTP "+downloaded.status+").");
+      converted=await financeBufferToCsv(downloaded.buffer,sourceFileName);
+    }else if(String(result.base64||"")){
+      const binary=atob(result.base64),bytes=new Uint8Array(binary.length);
+      for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);
+      converted=await financeBufferToCsv(bytes.buffer,sourceFileName);
+    }else if(String(result.responseText||"")){
+      const raw=String(result.responseText);
+      const parsed=parseJsonResponse("SPX "+spec.label+" export response",{status:result.httpStatus,text:raw,contentType:result.contentType});
+      const taskId=getExportTaskId(parsed);
+      if(taskId>0){
+        const waitStartSec=Math.max(0,Math.floor((job.startedAt-10*60*1000)/1000));
+        const completedInfo=await waitForAssignedTodayExportTask(taskId,waitStartSec,job,"Finance "+spec.label);
+        const mediaId=String(completedInfo.task?.media_id||completedInfo.task?.export_media_id||"");
+        const signedUrl=await getSignedDownloadUrl(taskId,completedInfo.source,mediaId);
+        const downloaded=await extensionFetchBuffer(signedUrl,{headers:{"Accept":"*/*"}});
+        if(!downloaded.ok)throw new Error("SPX Finance signed download failed (HTTP "+downloaded.status+").");
+        converted=await financeBufferToCsv(downloaded.buffer,fileNameFromSignedUrl(signedUrl)||sourceFileName);
+      }else{
+        throw new Error("SPX "+spec.label+" export response did not contain a downloadable task ID.");
+      }
+    }
+    if(!converted?.text)throw new Error("SPX "+spec.label+" export response did not contain a readable file.");
     const rowCount=Math.max(0,converted.text.split(/\r?\n/).filter(Boolean).length-1);
+    if(!rowCount)throw new Error("SPX "+spec.label+" export file contained no data rows for "+date+".");
     send("BADOC_SPX_FINANCE_CSV",{
       csvText:converted.text,fileName:converted.fileName,rowCount,
-      size:Number(result.size||0),visibleRows:Number(result.visibleRows||0),
-      filtersApplied:String(result.filtersApplied||"")
+      endpointPath:String(result.endpointPath||""),httpStatus:Number(result.httpStatus||0),
+      visibleRows:Number(result.visibleRows||0),filtersApplied:String(result.filtersApplied||"")
     });
     send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" export ready · "+rowCount.toLocaleString()+" data row(s)."});
   } catch(error) {
