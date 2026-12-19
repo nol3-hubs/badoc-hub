@@ -28,6 +28,8 @@ const financeChrome=readFileSync(resolve(root,'extension/background.js'),'utf8')
 const financeFirefox=readFileSync(resolve(root,'extension-firefox/background.js'),'utf8');
 const financeChromeBridge=readFileSync(resolve(root,'extension/content.js'),'utf8');
 const financeFirefoxBridge=readFileSync(resolve(root,'extension-firefox/content.js'),'utf8');
+const financeChromeSpXContent=readFileSync(resolve(root,'extension/pod-checker/content.js'),'utf8');
+const financeFirefoxSpXContent=readFileSync(resolve(root,'extension-firefox/pod-checker/content.js'),'utf8');
 const chromeExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension/manifest.json'),'utf8'));
 const firefoxExtensionManifest=JSON.parse(readFileSync(resolve(root,'extension-firefox/manifest.json'),'utf8'));
 const bridgeInstaller=readFileSync(resolve(root,'js/450-spx-bridge-installer.js'),'utf8');
@@ -55,6 +57,12 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.ok(jobBlock.includes('const startValue=String(confirmedDateInputs[0].value||"").trim();'),'Finance filter summary must define its start date value');
     assert.ok(jobBlock.includes('const endValue=String(confirmedDateInputs[1].value||"").trim();'),'Finance filter summary must define its end date value');
     assert.match(jobBlock,/const capturedResponses=\[\]/);
+    assert.match(jobBlock,/BADOC_FINANCE_SPX_PROGRESS_V1/);
+    assert.match(jobBlock,/progress\("date-filter"/);
+    assert.match(jobBlock,/progress\("search"/);
+    assert.match(jobBlock,/progress\("download"/);
+    assert.match(source,/BADOC_FINANCE_SPX_STAGE/);
+    assert.match(source,/Number\(item\.spxTabId\) === tabId/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
     assert.match(jobBlock,/window\.fetch=function/);
     assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);
@@ -72,6 +80,10 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.ok(source.includes('COD Collection Method'));
     assert.ok(source.includes('COD Settlement Method'));
     assert.ok(source.includes('Fully Collected'));
+  }
+  for(const source of [financeChromeSpXContent,financeFirefoxSpXContent]){
+    assert.match(source,/BADOC_FINANCE_SPX_PROGRESS_V1/);
+    assert.match(source,/BADOC_FINANCE_SPX_STAGE/);
   }
   for(const source of [financeChrome,financeFirefox]){
     for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){
