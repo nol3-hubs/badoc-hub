@@ -77,7 +77,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   }
   assert.ok(!chromeExtensionManifest.permissions.includes('debugger'));
   const financeChromeRawFeeTicketApi=financeChrome.slice(
-    financeChrome.indexOf("async function runFinanceSpxFeeTicketApiExport(job,spec,date,send)"),
+    financeChrome.indexOf("async function runFinanceSpxFeeTicketApiExport(job, spec, date, send)"),
     financeChrome.indexOf("async function runFinanceSpxExportJob(job)")
   );
   assert.match(financeChrome,/\/api\/spx\/financev2\/adminapi\/async\/export\/fee_ticket/);
