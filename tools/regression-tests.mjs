@@ -59,10 +59,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.22');
-  assert.equal(firefoxExtensionManifest.version,'69.5.46');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.22"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.46"/);
+  assert.equal(chromeExtensionManifest.version,'2.23');
+  assert.equal(firefoxExtensionManifest.version,'69.5.47');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.23"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.47"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
