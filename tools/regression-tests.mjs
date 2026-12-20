@@ -51,7 +51,7 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.17');
+  assert.equal(chromeExtensionManifest.version,'2.18');
   assert.equal(firefoxExtensionManifest.version,'69.5.42');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.16"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.42"/);
@@ -88,6 +88,12 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(financeChromeRawFeeTicketApi,/waitForAssignedTodayExportTask/);
   assert.match(financeChromeRawFeeTicketApi,/waitForAssignmentTaskMediaId/);
   assert.match(financeChromeRawFeeTicketApi,/getSignedDownloadUrl/);
+  assert.match(financeChrome,/async function downloadFinanceFeeTicketTaskFile\(task, taskId/);
+  assert.match(financeChrome,/downloads\\/export\\/\\(\\d\\{4\\}\\)/);
+  assert.match(financeChromeRawFeeTicketApi,/completedTask\.media_id/);
+  assert.match(financeChromeRawFeeTicketApi,/downloadFinanceFeeTicketTaskFile\(/);
+  assert.match(financeChromeRawFeeTicketApi,/neither a recognized direct file_name nor a media_id/);
+
 
 });
 test('Finance local filters apply the Manila date and EOD, SPP, and SPM rules',()=>{
