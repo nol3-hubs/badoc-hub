@@ -60,6 +60,8 @@ test('Bridge installer remembers the selected folder and reloads Chrome plus the
   assert.match(bridgeInstaller,/queryPermission/);
   assert.match(bridgeInstaller,/requestPermission/);
   assert.match(bridgeInstaller,/BADOC_RELOAD_EXTENSION/);
+  assert.match(bridgeInstaller,/bridgeInstallerNeedsManualReload/);
+  assert.match(bridgeInstaller,/Later updates can reload automatically/);
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
   assert.match(financeChromeBridge,/BADOC_RELOAD_EXTENSION/);
   assert.match(financeChrome,/chrome\.runtime\.reload\(\)/);
