@@ -889,7 +889,7 @@
   window.__badocCheckEodReadiness=checkEodReadiness;
   async function requireEodReadiness(date){
     const startedAt=Date.now();
-    const maxWaitMs=120000;
+    const maxWaitMs=8*60*1000;
     const pollIntervalMs=2500;
     let readiness=null;
     while(Date.now()-startedAt<=maxWaitMs){
@@ -901,7 +901,7 @@
       await new Promise(resolve=>setTimeout(resolve,pollIntervalMs));
     }
     const missing=readiness?.missing||["EOD data sources did not become ready"];
-    throw new Error("EOD save blocked after waiting 2 minutes. Actual dashboard data is still incomplete; no EOD file should be saved and no operational reset may run.\\n"+missing.map(item=>"• "+item).join("\\n"));
+    throw new Error("EOD save blocked after waiting 8 minutes. Actual dashboard data is still incomplete; no EOD file should be saved and no operational reset may run.\\n"+missing.map(item=>"• "+item).join("\\n"));
   }
 
   // v40: preflight preview for manual Capture Now. Existing date records are updated in place (upsert), not stacked.
