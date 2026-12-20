@@ -160,7 +160,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             rows:rawRows,
             rawCount:rawRows.length,
             matchedCount:rawRows.length,
-            summary:"All downloaded SPX rows retained without local filtering; EOD layout is applied separately."
+            summary:"All downloaded SPX rows copied without local filtering."
           };
         }
         return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);
@@ -220,7 +220,12 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
       function financeEodMatrixToTsv(matrix){
         if(!Array.isArray(matrix)||!matrix.length)return "";
         const tab=String.fromCharCode(9),lineBreak=String.fromCharCode(13,10);
-        return matrix.map(row=>(Array.isArray(row)?row:[]).map(cleanCell).join(tab)).join(lineBreak);
+        const clean=value=>{
+          if(value===null||value===undefined)return "";
+          const result=typeof value==="object"?JSON.stringify(value):String(value);
+          return result.replaceAll(tab," ").replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ");
+        };
+        return matrix.map(row=>(Array.isArray(row)?row:[]).map(clean).join(tab)).join(lineBreak);
       }
 
             let financeSpXReportButton=null;
