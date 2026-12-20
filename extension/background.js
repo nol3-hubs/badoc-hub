@@ -4420,7 +4420,7 @@ function financeSppApiRowsToCsv(records) {
 }
 function financeSppListCondition(selectedDate,pageNo=1) {
   const range=assignmentTaskDateRange(selectedDate);
-  const endSec=range.startSec+23*60*60;
+  const endSec=range.startSec+24*60*60-1;
   return {
     am_station_type:2,
     cod_collection_method:9,
