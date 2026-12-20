@@ -81,7 +81,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
     financeChrome.indexOf("async function runFinanceSpxExportJob(job)")
   );
   assert.match(financeChrome,/\/api\/spx\/financev2\/adminapi\/async\/export\/fee_ticket/);
-  assert.match(financeChrome,/mtime:\[startMs,endMs\]/);
+  assert.match(financeChrome,/mtime:\s*\[\s*startMs,\s*endMs\s*\]/);
   assert.match(financeChrome,/FINANCE_FEE_TICKET_PAGE_SIZE = 24/);
   assert.match(financeChrome,/if\(job\.reportKey==="eod"\)/);
   assert.match(financeChrome,/runFinanceSpxFeeTicketApiExport\(job,spec,date,send\)/);
