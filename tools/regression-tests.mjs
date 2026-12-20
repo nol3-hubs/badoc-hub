@@ -51,7 +51,7 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.16');
+  assert.equal(chromeExtensionManifest.version,'2.17');
   assert.equal(firefoxExtensionManifest.version,'69.5.42');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.16"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.42"/);
@@ -76,6 +76,19 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
     assert.doesNotMatch(job,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
   }
   assert.ok(!chromeExtensionManifest.permissions.includes('debugger'));
+  const financeChromeRawFeeTicketApi=financeChrome.slice(
+    financeChrome.indexOf("async function runFinanceSpxFeeTicketApiExport(job,spec,date,send)"),
+    financeChrome.indexOf("async function runFinanceSpxExportJob(job)")
+  );
+  assert.match(financeChrome,/\/api\/spx\/financev2\/adminapi\/async\/export\/fee_ticket/);
+  assert.match(financeChrome,/mtime:\[startMs,endMs\]/);
+  assert.match(financeChrome,/FINANCE_FEE_TICKET_PAGE_SIZE = 24/);
+  assert.match(financeChrome,/if\(job\.reportKey==="eod"\)/);
+  assert.match(financeChrome,/runFinanceSpxFeeTicketApiExport\(job,spec,date,send\)/);
+  assert.match(financeChromeRawFeeTicketApi,/waitForAssignedTodayExportTask/);
+  assert.match(financeChromeRawFeeTicketApi,/waitForAssignmentTaskMediaId/);
+  assert.match(financeChromeRawFeeTicketApi,/getSignedDownloadUrl/);
+
 });
 test('Finance local filters apply the Manila date and EOD, SPP, and SPM rules',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');
