@@ -71,7 +71,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
   assert.ok(reportsRuntime.includes("function financeRowsForCopy(rawRows,reportKey,selectedDate)"));
-  assert.match(reportsRuntime,/if\(reportKey==="spm"\)\{\s*return\{\s*rows:rawRows,\s*rawCount:rawRows.length,\s*matchedCount:rawRows.length,\s*summary:"All downloaded SPX rows copied without local filtering."\s*\};\s*\}\s*return filterFinanceRowsLocally\(rawRows,reportKey,selectedDate\);/);
+  assert.match(reportsRuntime,/if\(reportKey==="spm"\)\{\s*return\s*\{\s*rows:rawRows,\s*rawCount:rawRows.length,\s*matchedCount:rawRows.length,\s*summary:"All downloaded SPX rows copied without local filtering."\s*\};\s*\}\s*return filterFinanceRowsLocally\(rawRows,reportKey,selectedDate\);/);
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
