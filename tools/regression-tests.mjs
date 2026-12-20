@@ -59,10 +59,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.20');
-  assert.equal(firefoxExtensionManifest.version,'69.5.44');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.20"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.44"/);
+  assert.equal(chromeExtensionManifest.version,'2.21');
+  assert.equal(firefoxExtensionManifest.version,'69.5.45');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.21"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.45"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
@@ -153,6 +153,22 @@ test('SPP uses the captured SPX export_fee_list API and retrieves the complete r
     cod_pending_collect_timestamp:["2026-12-19T16:00:00.000Z","2026-12-20T15:59:59.000Z"],
     cod_settlement_method:9,station_id:3061,station_type:12
   },'SPP request matches the observed December 20, 2026 Manila-day QRPH task condition');
+});
+test('SPP supports signed-media and direct task-specific Fee List CSV delivery modes',()=>{
+  for(const source of [financeChrome,financeFirefox]){
+    const start=source.indexOf("async function runFinanceSpxFeeListApiExport");
+    const end=source.indexOf("async function runFinanceSpxDriverAccountApiExport",start);
+    const spp=source.slice(start,end);
+    assert.match(spp,/downloadFinanceFeeListTaskFile/);
+    assert.match(spp,/getExportMediaId/);
+    assert.match(spp,/getSignedDownloadUrl/);
+    assert.match(spp,/waitForAssignmentTaskMediaId/);
+    assert.match(spp,/isFinanceFeeListDirectPath/);
+    assert.match(spp,/BADOC_SPX_FINANCE_CSV/);
+    assert.match(source,/async function downloadFinanceFeeListTaskFile/);
+    assert.match(source,/function isFinanceFeeListDirectPath/);
+    assert.match(source,/timeoutMinutes/);
+  }
 });
 test('Finance local filters apply Updated time plus Approved for SPM and preserve raw SPP/EOD exports',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');

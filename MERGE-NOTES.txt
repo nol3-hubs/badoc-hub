@@ -363,3 +363,12 @@ UPDATE — 2026-12-20 · SPP native export_fee_list API (Chrome 2.20 / Firefox 6
 - Validates expected SPP headers without filtering, sorting, dropping, or rewriting returned rows/columns before sending the CSV to Badoc Hub.
 - Chrome bumped to 2.20 and Firefox to 69.5.44; package workflows build the updated ZIP/XPI and refresh the Chrome bridge embedded in the dashboard.
 - Regression coverage validates the observed Manila-day condition and the task/media/signed-download flow. Live authenticated export still requires confirmation in the user's SPX session.
+
+
+UPDATE — 2026-12-20 · SPP direct-file fallback (Chrome 2.21 / Firefox 69.5.45)
+- SPP now handles both SPX task delivery modes: signed media_id downloads and task-specific downloads/export/.../PH_export_fee_list_YYYYMMDD_<task_id>.csv file_name downloads.
+- Direct-file paths are validated against Finance/export_fee_list, completed status, selected Manila date, embedded task ID, and the SPX downloads/export directory before fetching.
+- If SPX has not yet published either file reference, SPP waits for the refreshed task record before failing.
+- Corrected the shared timeout diagnostic to show the actual requested wait duration; SPP uses 10 minutes.
+- Chrome bumped to 2.21 and Firefox to 69.5.45; package workflows rebuild ZIP/XPI and the embedded Chrome bridge. Regression coverage checks both download modes and timeout text.
+- Task 30370529 is held in the user's authenticated SPX session and is not directly queryable from this repository connection.
