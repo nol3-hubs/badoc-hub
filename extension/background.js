@@ -6,6 +6,9 @@ const ASSIGNMENT_TASK_EXPORT_NAME = "feeder_assignment_task";
 const ASSIGNMENT_TASK_STATION_ID = 3061;
 const TASK_LIST_PATH = "/spxdata/api/export_platform/export_task/list_for_portal";
 const SIGNED_URL_PATH = "/spxdata/api/export_platform/export_task/get_signed_download_url";
+const FINANCE_FEE_TICKET_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/fee_ticket";
+const FINANCE_FEE_TICKET_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+const FINANCE_FEE_TICKET_PAGE_SIZE = 24;
 const EXPORT_NAME = "inbound_to_from_spx";
 const STATION_ID = 3061; // legacy Badoc fallback only; not used to validate hub-aware jobs
 const VERSION = chrome.runtime.getManifest().version;
@@ -4132,6 +4135,134 @@ async function financeBufferToCsv(buffer, fallbackName) {
   return {text,fileName:name+".csv"};
 }
 
+
+async function runFinanceSpxFeeTicketApiExport(job, spec, date, send) {
+  const endMs = Date.now();
+  const startMs = endMs - FINANCE_FEE_TICKET_LOOKBACK_MS;
+  const startSec = Math.floor(startMs / 1000);
+  const endSec = Math.floor(endMs / 1000);
+  const body = {
+    condition: {
+      eq: {
+        mtime: [startMs, endMs],
+        pageno: 1,
+        count: FINANCE_FEE_TICKET_PAGE_SIZE,
+        mtime_start: startSec,
+        mtime_end: endSec
+      }
+    }
+  };
+
+  const preferredWindowId = Number(job?.ownerPort?.sender?.tab?.windowId);
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    message: "Submitting the native SPX Fee Ticket export directly. Badoc Hub will apply its report filters locally…"
+  });
+
+  const response = await fetchSpxRequestFromAuthenticatedPage(
+    SPX_ORIGIN + FINANCE_FEE_TICKET_EXPORT_PATH,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/plain, */*"
+      },
+      body: JSON.stringify(body)
+    },
+    preferredWindowId
+  );
+
+  const apiResult = parseJsonResponse("SPX Finance Fee Ticket export", response);
+  if (!response.ok || Number(apiResult?.retcode ?? apiResult?.code) !== 0) {
+    throw new Error(
+      "SPX Fee Ticket export request failed (HTTP " + response.status + "): " +
+      String(apiResult?.message || apiResult?.msg || apiResult?.retcode || "Unknown SPX error")
+    );
+  }
+
+  const taskId = getExportTaskId(apiResult);
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new Error("SPX accepted the Fee Ticket request but returned no recognizable task_id.");
+  }
+
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "SPX accepted the raw Fee Ticket export task " + taskId + ". Waiting for SPX to finish…"
+  });
+
+  const waitStartSec = Math.max(0, Math.floor((job.startedAt - 10 * 60 * 1000) / 1000));
+  const completedInfo = await waitForAssignedTodayExportTask(
+    taskId, waitStartSec, job, "Finance Fee Ticket"
+  );
+
+  const mediaInfo = await waitForAssignmentTaskMediaId(
+    taskId, completedInfo, job, "Finance Fee Ticket"
+  );
+
+  if (!mediaInfo.mediaId) {
+    throw new Error(
+      "SPX Fee Ticket task " + taskId +
+      " completed, but SPX did not publish its media_id. No file download was attempted."
+    );
+  }
+
+  const signedUrl = await getSignedDownloadUrl(
+    taskId, mediaInfo.source, mediaInfo.mediaId
+  );
+
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "SPX Fee Ticket export is ready. Downloading the original CSV…"
+  });
+
+  const downloaded = await extensionFetchBuffer(signedUrl, {
+    headers: { "Accept": "text/csv,text/plain,application/octet-stream,*/*" }
+  });
+
+  if (!downloaded.ok) {
+    throw new Error("SPX Fee Ticket signed download failed (HTTP " + downloaded.status + ").");
+  }
+
+  const taskFileName = String(
+    mediaInfo.task?.file_name ||
+    completedInfo.task?.file_name ||
+    ""
+  ).split(/[\\/]/).pop();
+
+  const fallbackName = taskFileName ||
+    ("PH_fee_ticket_" + date.replace(/-/g, "") + "_" + taskId + ".csv");
+
+  // Fee Ticket's native SPX endpoint returns CSV. Keep its text unchanged;
+  // dashboard-side Manila date/report filters run only after this handoff.
+  const converted = await financeBufferToCsv(downloaded.buffer, fallbackName);
+  if (!converted?.text) {
+    throw new Error("SPX Fee Ticket download did not contain readable CSV data.");
+  }
+
+  const rowCount = Math.max(
+    0,
+    converted.text.split(/\r?\n/).filter(Boolean).length - 1
+  );
+
+  if (!rowCount) {
+    throw new Error("SPX Fee Ticket export downloaded successfully but contained no data rows.");
+  }
+
+  send("BADOC_SPX_FINANCE_CSV", {
+    csvText: converted.text,
+    fileName: converted.fileName,
+    rowCount,
+    endpointPath: FINANCE_FEE_TICKET_EXPORT_PATH,
+    httpStatus: downloaded.status,
+    visibleRows: 0,
+    filtersApplied: "Raw native SPX Fee Ticket export. Badoc Hub applies Manila-date and report-specific filters locally."
+  });
+
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "Raw SPX Fee Ticket CSV received · " + rowCount.toLocaleString() + " data row(s)."
+  });
+}
+
 async function runFinanceSpxExportJob(job) {
   const spec=BADOC_FINANCE_SPX_REPORTS[job.reportKey];
   const date=/^\d{4}-\d{2}-\d{2}$/.test(String(job.selectedDate||""))?job.selectedDate:phDateString();
@@ -4139,6 +4270,7 @@ async function runFinanceSpxExportJob(job) {
   let tabId=0;
   try {
     if(!spec)throw new Error("Unknown SPX Finance report. Choose EOD, SPP, or SPM.");
+    if(job.reportKey==="eod"){await runFinanceSpxFeeTicketApiExport(job,spec,date,send);return;}
     send("BADOC_SPX_FINANCE_PROGRESS",{message:"Using the existing signed-in SPX tab for "+spec.label+" (no new tab)…"});
     const preferredWindowId=Number(job?.ownerPort?.sender?.tab?.windowId);
     const spxTabs=await chrome.tabs.query({url:`${SPX_ORIGIN}/*`});
