@@ -1296,10 +1296,22 @@ test('CFR1 permits one-time post-reset Rule A recovery after a fully successful 
     'an unfrozen ledger continues normal eligibility evaluation');
 });
 
+
+test('CFR1 cloud sync defers pre-reset device ledgers and only hydrates reset generation before post-reset rebuild',()=>{
+  const cloud=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
+  assert.match(cloud,/window\.__badocCfr1ResetObservedAt=Date\.now\(\)/);
+  assert.match(cloud,/if\(localGeneration!==generation\)\{/);
+  assert.match(cloud,/CFR1 publish deferred: this device's ledger predates the shared reset/);
+  assert.doesNotMatch(cloud,/if\(localGeneration!==generation\)throw Error\("This device has a pre-reset CFR1 ledger/);
+});
+
 test('CFR1 full post-reset rebuild is one-time, generation-bound, and requires all Sync All tasks to succeed',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
-  assert.match(runtime,/cfr1FullSyncRebuildReady=Number\(window\.__badocSyncAllSnapshotReadyAt\|\|0\)>0/);
+  assert.match(runtime,/cfr1FreshFullSyncAfterReset=cfr1CloudResetGeneration>0/);
+  assert.match(runtime,/cfr1SyncAllReadyAt>cfr1ResetObservedAt/);
+  assert.match(runtime,/if\(cfr1FreshFullSyncAfterReset&&Number\(cfr1Ledger\._resetGeneration\?\?0\)!==cfr1CloudResetGeneration\)/);
+  assert.match(runtime,/cfr1FullSyncRebuildReady=cfr1FreshFullSyncAfterReset&&/);
   assert.match(runtime,/Number\(cfr1Ledger\._fullSyncRebuildGeneration\?\?-1\)!==cfr1ResetGeneration/);
   assert.match(runtime,/cfr1Ledger\._fullSyncRebuildGeneration=cfr1ResetGeneration/);
   assert.match(runtime,/fullSyncRebuiltCount:cfr1FullSyncRebuiltKeys\.size/);
