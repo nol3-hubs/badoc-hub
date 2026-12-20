@@ -153,16 +153,74 @@ function financeEodCopyRows(rows,selectedDate){
       }
 
 function financeRowsForCopy(rawRows,reportKey,selectedDate){
-        // The visible EOD button is mapped to reportKey "spm". Copy that native download unchanged.
+        // The visible EOD button is mapped to reportKey "spm". Keep the native SPX rows intact;
+        // the EOD-specific nine-column layout is applied only when building the clipboard output.
         if(reportKey==="spm"){
           return {
             rows:rawRows,
             rawCount:rawRows.length,
             matchedCount:rawRows.length,
-            summary:"All downloaded SPX rows copied without local filtering."
+            summary:"All downloaded SPX rows retained without local filtering; EOD layout is applied separately."
           };
         }
         return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);
+      }
+
+      function financeEodCopyMatrix(rows,selectedDate){
+        if(!Array.isArray(rows)||!rows.length)return [];
+        const dateMatch=String(selectedDate||"").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if(!dateMatch)throw new Error("EOD report date is invalid. Expected YYYY-MM-DD internally.");
+        const displayDate=dateMatch[2]+"-"+dateMatch[3]+"-"+dateMatch[1];
+        const headers=Object.keys(rows.find(row=>row&&typeof row==="object")||{});
+        const normalized=new Map(headers.map(header=>[financeLocalNorm(header),header]));
+        const resolve=(label,aliases)=>{
+          const key=aliases.map(alias=>normalized.get(financeLocalNorm(alias))).find(Boolean);
+          if(!key)throw new Error(
+            "EOD copy is missing the required SPX column "+label+
+            ". Available columns: "+headers.slice(0,50).join(", ")+"."
+          );
+          return key;
+        };
+        const fields={
+          driverId:resolve("Driver ID",["Driver Id","Driver ID","driver_id","driverId"]),
+          riderName:resolve("Rider Name",["Driver Name","Rider Name","driver_name","rider_name"]),
+          cod:resolve("COD Amount",["COD Amount","COD Total Amount","Total COD Amount","cod_amount","cod_total_amount","total_cod_amount"]),
+          asf:resolve("ASF Amount",["ASF Amount","ASF Total Amount","Total ASF Amount","asf_amount","asf_total_amount","total_asf_amount"]),
+          rsf:resolve("RSF Amount",["RSF Amount","RSF Total Amount","Total RSF Amount","rsf_amount","rsf_total_amount","total_rsf_amount"])
+        };
+        const records=rows.map(row=>({
+          driverId:row?.[fields.driverId]??"",
+          riderName:row?.[fields.riderName]??"",
+          cod:row?.[fields.cod]??"",
+          asf:row?.[fields.asf]??"",
+          rsf:row?.[fields.rsf]??""
+        }));
+        records.sort((a,b)=>{
+          const aName=String(a.riderName??"").trim();
+          const bName=String(b.riderName??"").trim();
+          if(!aName&&!bName)return String(a.driverId??"").localeCompare(String(b.driverId??""),undefined,{numeric:true,sensitivity:"base"});
+          if(!aName)return 1;
+          if(!bName)return -1;
+          return aName.localeCompare(bName,undefined,{numeric:true,sensitivity:"base"})||
+            String(a.driverId??"").localeCompare(String(b.driverId??""),undefined,{numeric:true,sensitivity:"base"});
+        });
+        return records.map((record,index)=>[
+          displayDate,
+          "Badoc Hub",
+          index+1,
+          displayDate,
+          record.driverId,
+          record.riderName,
+          record.cod,
+          record.asf,
+          record.rsf
+        ]);
+      }
+
+      function financeEodMatrixToTsv(matrix){
+        if(!Array.isArray(matrix)||!matrix.length)return "";
+        const tab=String.fromCharCode(9),lineBreak=String.fromCharCode(13,10);
+        return matrix.map(row=>(Array.isArray(row)?row:[]).map(cleanCell).join(tab)).join(lineBreak);
       }
 
             let financeSpXReportButton=null;
@@ -455,9 +513,10 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
                 window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows",summary,[["Raw rows",local.rawCount.toLocaleString()],["Matched rows","0"],["Local filters",local.summary],["SPX file",String(data.fileName||"SPX export")]],"info");return;
               }
               const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;
-              const payload=rowsToTsv(copyRows);
+              const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,String(data.selectedDate||"")):null;
+              const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);
               if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"all downloaded columns and rows; no local filtering":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
+              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"9 columns, no headers, Rider Name A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
               const copied=await copyText(button,payload,copySuccessMessage);
               if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
               window.__badocOperationModalSetCopy?.(
@@ -465,7 +524,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
                 ()=>copyText(button,payload,copySuccessMessage)
               );
               financeSpXReportPending=false;financeSpXReportButton=null;
-              const summary=reportKey==="spm"?"SPX EOD export copied unchanged · "+rows.length.toLocaleString()+" row(s), all downloaded columns, no local filtering · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
+              const summary=reportKey==="spm"?"SPX EOD export formatted for Badoc Hub · "+rows.length.toLocaleString()+" row(s), 9 columns, no headers, Rider Name A–Z · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
               if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
               window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}

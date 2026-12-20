@@ -75,6 +75,8 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes('summary:"All downloaded SPX rows copied without local filtering."'));
   assert.ok(reportsRuntime.includes("return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);"));
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
+  assert.ok(reportsRuntime.includes('const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,String(data.selectedDate||"")):null;'));
+  assert.ok(reportsRuntime.includes('const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
@@ -121,7 +123,7 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   const end=reportsRuntime.indexOf('let financeSpXReportButton=null;',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const context={};vm.createContext(context);
-  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeEodCopyRows=financeEodCopyRows;globalThis.financeRowsForCopy=financeRowsForCopy;',context);
+  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeEodCopyRows=financeEodCopyRows;globalThis.financeRowsForCopy=financeRowsForCopy;globalThis.financeEodCopyMatrix=financeEodCopyMatrix;globalThis.financeEodMatrixToTsv=financeEodMatrixToTsv;',context);
   const eod=context.filterFinanceRowsLocally([
     {'Updated time':'12/20/2026 15:49','Status':'Approved','Ticket no.':'T1','OID':'1'},
     {'Updated time':'12/19/2026 23:59','Status':'Approved','Ticket no.':'T2','OID':'2'},
@@ -181,7 +183,17 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   assert.match(eodDownload.summary,/without local filtering/);
   assert.deepEqual(Array.from(eodDownload.rows,row=>row['Collection Status']),['Fully Collected','Partially Collected'],'EOD must not filter out partially collected drivers');
   assert.deepEqual(Array.from(eodDownload.rows,row=>Object.keys(row)),[driverAccountHeaders,driverAccountHeaders],'EOD preserves every downloaded column in original order');
-  assert.deepEqual(Array.from(eodDownload.rows,row=>row['Pending Collection Reason']),['34','134'],'EOD preserves trailing source fields too');
+  assert.deepEqual(Array.from(eodDownload.rows,row=>row['Pending Collection Reason']),['34','134'],'EOD retains trailing source fields until the output projection is built');
+  const eodMatrix=context.financeEodCopyMatrix([...driverAccountRows].reverse(),'2026-12-20');
+  assert.deepEqual(Array.from(eodMatrix,row=>Array.from(row)),[
+    ['12-20-2026','Badoc Hub',1,'12-20-2026','379949','Mark Andrew Pascion Saludez','17628','19','29'],
+    ['12-20-2026','Badoc Hub',2,'12-20-2026','384001','Roderick Evangelista Valido','36187','119','129']
+  ],'EOD copies nine columns in the requested order, dates and hub label, sorted Rider Name A–Z and numbered after sorting');
+  const eodTsv=context.financeEodMatrixToTsv(eodMatrix);
+  assert.equal(eodTsv.split('\r\n').length,2,'EOD clipboard payload contains only data rows');
+  assert.ok(eodTsv.startsWith('12-20-2026\tBadoc Hub\t1'),'EOD clipboard starts with the first dated data row, without headers');
+  assert.ok(!eodTsv.startsWith('Driver Id'),'EOD clipboard does not include a header row');
+  assert.equal(eodTsv.split('\r\n')[0].split('\t').length,9,'EOD clipboard rows have exactly nine columns');
   const spmLabelStillUsesExistingPath=context.financeRowsForCopy([
     {'Updated time':'12/20/2026 10:00','Status':'Approved','Ticket no.':'T1','OID':'1'},
     {'Updated time':'12/19/2026 10:00','Status':'Approved','Ticket no.':'T2','OID':'2'}
