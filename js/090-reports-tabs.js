@@ -166,7 +166,7 @@ function financeEodCopyRows(rows,selectedDate){
         const button=financeSpXReportButton;
         financeSpXReportButton=null;
         if(button){
-          const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[button.dataset.financeReportKey]||"SPX Export";
+          const label=({eod:"SPM",spp:"SPP",spm:"EOD"})[button.dataset.financeReportKey]||"SPX Export";
           button.disabled=false;
           button.textContent="⧉ "+label;
           setStatus(button,failure,"error");
@@ -413,7 +413,10 @@ function financeEodCopyRows(rows,selectedDate){
           if(financeSpXReportButton){
             clearFinanceSpXReportWatchdog();
             financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export stopped reporting progress. Check the SPX tab and extension service worker, then retry."),12*60*1000);
-            const message=data.message||"Exporting Finance report from SPX…";
+            const reportKey=String(data.reportKey||financeSpXReportButton?.dataset.financeReportKey||"");
+            const message=String(data.message||"Exporting Finance report from SPX…")
+              .replace(/\bEOD\b/g,reportKey==="eod"?"SPM":"EOD")
+              .replace(/\bSPM\b/g,reportKey==="spm"?"EOD":"SPM");
             setStatus(financeSpXReportButton,message,"info");
             window.__badocOperationModalUpdate?.(message);
           }
@@ -424,7 +427,7 @@ function financeEodCopyRows(rows,selectedDate){
           (async()=>{
             try{
               const csvText=String(data.csvText||""),rawRows=typeof parseCsvText==="function"?parseCsvText(csvText):[];
-              const reportKey=String(data.reportKey||""),label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey]||"Finance";
+              const reportKey=String(data.reportKey||""),label=({eod:"SPM",spp:"SPP",spm:"EOD"})[reportKey]||"Finance";
               const button=financeSpXReportButton||root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
               if(!rawRows.length){
                 financeSpXReportPending=false;financeSpXReportButton=null;
@@ -451,7 +454,7 @@ function financeEodCopyRows(rows,selectedDate){
               financeSpXReportPending=false;financeSpXReportButton=null;
               const summary="SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
               if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
-              window.__badocOperationModalFinish?.("SPX "+label+" Copied",summary,[["Raw rows",local.rawCount.toLocaleString()],["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["Local filters",local.summary],["SPX file",String(data.fileName||"")]],"success");
+              window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
           })();
           return;
@@ -785,7 +788,7 @@ function financeEodCopyRows(rows,selectedDate){
               return;
             }
             const reportKey=key==="finance-spx-eod"?"eod":key==="finance-spx-spp"?"spp":"spm";
-            const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey];
+            const label=({eod:"SPM",spp:"SPP",spm:"EOD"})[reportKey];
             const selectedDate=String(assignmentTaskReportDate()).trim();
             if(!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)){
               setStatus(button,"Choose a valid report date first.","warn");
