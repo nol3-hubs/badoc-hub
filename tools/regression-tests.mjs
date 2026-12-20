@@ -39,10 +39,10 @@ assert.ok(embeddedBridgeFilesMatch,'embedded Chrome bridge files are generated')
 const embeddedBridgeFiles=JSON.parse(embeddedBridgeFilesMatch[1]);
 const embeddedFinanceBackground=Buffer.from(embeddedBridgeFiles['background.js']||'','base64').toString('utf8');
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.8');
-  assert.equal(firefoxExtensionManifest.version,'69.5.35');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.8"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.35"/);
+  assert.equal(chromeExtensionManifest.version,'2.9');
+  assert.equal(firefoxExtensionManifest.version,'69.5.36');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.9"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.36"/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
@@ -75,6 +75,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/progress\("search"/);
     assert.match(jobBlock,/const searchRequests=\[\]/);
     assert.match(jobBlock,/beginSearchRequest/);
+    assert.ok(jobBlock.includes('if(!isFinanceListPath(path))return null;'),'Finance Search must ignore unrelated SPX telemetry and background requests');
     assert.match(jobBlock,/pendingSearchRequests===0/);
     assert.match(jobBlock,/searchLastActivity/);
     assert.match(jobBlock,/no data rows rendered yet; result count is not final/);

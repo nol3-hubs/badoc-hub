@@ -4392,19 +4392,23 @@ async function runFinanceSpxExportJob(job) {
         let searchRequestStarted=false;
         let pendingSearchRequests=0;
         let searchLastActivity=Date.now();
+        const isFinanceListPath=value=>/\/api\/spx\/financev2\/adminapi\/ticket\/list(?:\/|$)/i.test(String(value||""));
+        // Only the Finance ticket-list request represents completion of this Search.
+        // SPX also sends telemetry, device-report, and notification traffic in parallel;
+        // those unrelated requests may remain pending and must not block the export.
         const beginSearchRequest=(method,url)=>{
           if(!searchTracking)return null;
+          let path=String(url||"");
+          try{path=new URL(path,location.href).pathname;}catch(_){}
+          if(!isFinanceListPath(path))return null;
           searchRequestStarted=true;
           pendingSearchRequests++;
           searchLastActivity=Date.now();
-          let path=String(url||"");
-          try{path=new URL(path,location.href).pathname;}catch(_){}
           const request={method:String(method||"GET").toUpperCase(),path,status:0,finished:false};
           searchRequests.push(request);
           if(searchRequests.length>12)searchRequests.shift();
           return request;
         };
-        const isFinanceListPath=value=>/\/api\/spx\/financev2\/adminapi\/ticket\/list(?:\/|$)/i.test(String(value||""));
         const summarizeFinanceSearchPayload=bodyText=>{
           const raw=String(bodyText||"");
           if(!raw.trim())return {json:false,reason:"empty response body"};
