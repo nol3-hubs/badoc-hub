@@ -59,10 +59,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.21');
-  assert.equal(firefoxExtensionManifest.version,'69.5.45');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.21"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.45"/);
+  assert.equal(chromeExtensionManifest.version,'2.22');
+  assert.equal(firefoxExtensionManifest.version,'69.5.46');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.22"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.46"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
@@ -120,55 +120,83 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
 
 
 });
-test('SPP uses the captured SPX export_fee_list API and retrieves the complete raw CSV',()=>{
+test('SPP reads every Fee Collection list page and rebuilds the exact 70-column Fee List layout',async()=>{
   for(const source of [financeChrome,financeFirefox]){
-    assert.ok(source.includes('const FINANCE_SPP_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_list";'));
-    assert.match(source,/function financeSppExportCondition\(selectedDate\)/);
-    assert.match(source,/cod_collection_method:\s*9/);
-    assert.match(source,/cod_settlement_method:\s*9/);
-    assert.match(source,/station_id:\s*STATION_ID/);
-    assert.match(source,/station_type:\s*12/);
-    const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
-    assert.match(job,/if\(job\.reportKey==="spp"\)\{await runFinanceSpxFeeListApiExport\(job,spec,date,send\);return;\}/);
-    const spp=source.slice(source.indexOf("async function runFinanceSpxFeeListApiExport"),source.indexOf("async function runFinanceSpxDriverAccountApiExport"));
-    assert.match(spp,/export_fee_list/);
-    assert.match(spp,/waitForAssignedTodayExportTask/);
-    assert.match(spp,/waitForAssignmentTaskMediaId/);
-    assert.match(spp,/getSignedDownloadUrl/);
-    assert.match(spp,/codcollectionmethod/);
-    assert.match(spp,/codsettlementmethod/);
-    assert.match(spp,/parseAssignedExportCsvRows/);
-    assert.match(spp,/every returned row and original column unchanged/);
-    assert.match(spp,/BADOC_SPX_FINANCE_CSV/);
+    assert.ok(source.includes('const FINANCE_SPP_LIST_PATH = "/api/spx/financev2/adminapi/fee/order/list";'));
+    assert.match(source,/function financeSppListCondition\(selectedDate,pageNo=1\)/);
+    assert.match(source,/cod_collection_method:9/);
+    assert.match(source,/cod_settlement_method:9/);
+    assert.match(source,/cod_pending_collect_timestamp:String\(range\.startSec\)\+/);
+    assert.match(source,/count:FINANCE_SPP_LIST_PAGE_SIZE/);
+    assert.match(source,/pageno:Math\.max/);
+    assert.match(source,/async function financeSppReadAllPages/);
+    assert.match(source,/Math\.ceil\(total\/FINANCE_SPP_LIST_PAGE_SIZE\)/);
+    assert.match(source,/SPX Fee Collection order list/);
+    assert.match(source,/financeSppApiRowsToCsv\(result\.rows\)/);
+    assert.doesNotMatch(source,/FINANCE_SPP_EXPORT_PATH/);
   }
+
   const range=financeChrome.match(/function assignmentTaskDateRange\(selectedDate\)\s*\{[\s\S]*?\n\}/)?.[0];
-  const condition=financeChrome.match(/function financeSppExportCondition\(selectedDate\)\s*\{[\s\S]*?\n\}/)?.[0];
-  assert.ok(range&&condition,'SPP Manila date condition helpers are available');
-  const context={STATION_ID:3061,phDateString:()=> '2026-12-20'};
-  vm.createContext(context);
-  vm.runInContext(range+'\n'+condition+'\nglobalThis.result=financeSppExportCondition("2026-12-20");',context);
-  assert.deepEqual(JSON.parse(JSON.stringify(context.result)),{
-    am_station_type:2,cod_collection_method:9,cod_pending_collect_end_timestamp:1797782399,
+  const helperStart=financeChrome.indexOf("const FINANCE_SPP_CSV_COLUMNS = [");
+  const helperEnd=financeChrome.indexOf("async function fetchFinanceSpxFeeListPage",helperStart);
+  assert.ok(range&&helperStart>=0&&helperEnd>helperStart,'Direct SPP conversion helpers exist');
+  const parserStart=financeChrome.indexOf("function parseAssignedExportCsvRows");
+  const parserEnd=financeChrome.indexOf("\nfunction extractAssignedParcelOidsFromRows",parserStart);
+  const snippet="const FINANCE_SPP_LIST_PAGE_SIZE=24;\n"+range+"\n"+
+    financeChrome.slice(helperStart,helperEnd)+"\n"+financeChrome.slice(parserStart,parserEnd)+
+    "\nglobalThis.condition=financeSppListCondition('2026-12-20',1);"+
+    "\nglobalThis.convert=financeSppApiRowsToCsv;"+
+    "\nglobalThis.parse=parseAssignedExportCsvRows;"+
+    "\nglobalThis.readAll=financeSppReadAllPages;";
+  const context={};vm.createContext(context);vm.runInContext(snippet,context);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.condition)),{
+    am_station_type:2,cod_collection_method:9,
+    cod_pending_collect_end_timestamp:1797778800,
     cod_pending_collect_start_timestamp:1797696000,
-    cod_pending_collect_timestamp:["2026-12-19T16:00:00.000Z","2026-12-20T15:59:59.000Z"],
-    cod_settlement_method:9,station_id:3061,station_type:12
-  },'SPP request matches the observed December 20, 2026 Manila-day QRPH task condition');
-});
-test('SPP supports signed-media and direct task-specific Fee List CSV delivery modes',()=>{
-  for(const source of [financeChrome,financeFirefox]){
-    const start=source.indexOf("async function runFinanceSpxFeeListApiExport");
-    const end=source.indexOf("async function runFinanceSpxDriverAccountApiExport",start);
-    const spp=source.slice(start,end);
-    assert.match(spp,/downloadFinanceFeeListTaskFile/);
-    assert.match(spp,/getExportMediaId/);
-    assert.match(spp,/getSignedDownloadUrl/);
-    assert.match(spp,/waitForAssignmentTaskMediaId/);
-    assert.match(spp,/isFinanceFeeListDirectPath/);
-    assert.match(spp,/BADOC_SPX_FINANCE_CSV/);
-    assert.match(source,/async function downloadFinanceFeeListTaskFile/);
-    assert.match(source,/function isFinanceFeeListDirectPath/);
-    assert.match(source,/timeoutMinutes/);
-  }
+    cod_pending_collect_timestamp:"1797696000,1797778800",
+    cod_settlement_method:9,count:24,pageno:1
+  },'SPP list body exactly matches the captured Fee Collection request');
+
+  const fixture={
+    shipment_id:"PH267165133892B",sls_tracking_number:"PH267165133892B",ShopeeOrderSn:"2612187SUNJ1PX",
+    fee_ticket_id_list:[],order_account_text:"Marketplace",is_pay_on_pickup:0,
+    cod_driver_id:350903,cod_driver_name:"Junfel Ryan Fred Andres Patao",cod_station_name:"Badoc Hub",
+    cod_collection_method_text:"QRPH",cod_driver_group_name:"[LM] Delivery",
+    cod_contract_type_name:"Subcontractor(Agency)",cod_driver_status_text:"Normal",return_driver_id:0,
+    fee_total_amount:35700000,fee_collected_amount:35700000,fee_pending_amount:0,cod_status_text:"Collected",
+    cod_payment_amount:35700000,cod_collected_amount:35700000,cod_settlement_method_text:"QRPH",
+    cod_collected_timestamp:1797740045,CODReceivedTime:1797621471,Ctime:1797595186,Mtime:1797740046,
+    cod_assigned_timestamp:1797723381,forward_driver_id:0,forward_shipping_fee_amount:0,forward_collected_amount:0,
+    return_shipping_fee_amount:0,return_collected_amount:0,cod_payee:"SPXPH-Live",cod_payer:"09165975118",
+    cod_transaction_sn:"122865756250447495",cod_transaction_time:1797740045
+  };
+  const parsed=context.parse(context.convert([fixture]));
+  assert.equal(parsed.length,2);
+  assert.equal(parsed[0].length,70);
+  assert.equal(parsed[1].length,70);
+  assert.equal(parsed[1][0],"PH267165133892B");
+  assert.equal(parsed[1][4],"2026-12-20 12:14:05");
+  assert.equal(parsed[1][5],"2026-12-19 03:17:51");
+  assert.equal(parsed[1][28],"357");
+  assert.equal(parsed[1][35],"357");
+  assert.equal(parsed[1][37],"QRPH");
+  assert.equal(parsed[1][61],"09165975118\\t");
+  assert.equal(parsed[1][62],"122865756250447495\\t");
+
+  const requested=[];
+  const fakePage=async pageNo=>{
+    requested.push(pageNo);
+    const total=129,start=(pageNo-1)*24,count=Math.min(24,total-start);
+    return {total,list:Array.from({length:count},(_,i)=>({id:start+i+1}))};
+  };
+  const progress=[];
+  const loaded=await context.readAll(fakePage,(...args)=>progress.push(args));
+  assert.equal(loaded.total,129);
+  assert.equal(loaded.rows.length,129);
+  assert.equal(loaded.pageCount,6);
+  assert.deepEqual(requested,[1,2,3,4,5,6]);
+  assert.equal(progress.length,6);
+  await assert.rejects(context.readAll(async pageNo=>({total:25,list:pageNo===1?Array.from({length:24},()=>({})):[]})),/incomplete/);
 });
 test('Finance local filters apply Updated time plus Approved for SPM and preserve raw SPP/EOD exports',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');
