@@ -392,8 +392,13 @@
               }
               const payload=rowsToTsv(rows);
               if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copied=await copyText(button,payload,"Copied "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" raw "+label+" SPX row(s) for "+String(data.selectedDate||"")+" · "+String(data.fileName||"SPX export")+".");
+              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" raw "+label+" SPX row(s) for "+String(data.selectedDate||"")+" · "+String(data.fileName||"SPX export")+".";
+              const copied=await copyText(button,payload,copySuccessMessage);
               if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
+              window.__badocOperationModalSetCopy?.(
+                "Copy "+rows.length.toLocaleString()+" Rows",
+                ()=>copyText(button,payload,copySuccessMessage)
+              );
               financeSpXReportPending=false;financeSpXReportButton=null;
               const summary="SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
               if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
