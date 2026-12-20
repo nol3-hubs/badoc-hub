@@ -2468,11 +2468,16 @@ function financeSppFormatCell(record,column) {
     default:return value===null||value===undefined?"":String(value);
   }
 }
-function financeSppCsvEscape(value){return "\\\""+String(value??"").replace(/\\\"/g,"\\\"\\\"")+"\\\"";}
+function financeSppCsvEscape(value) {
+  return '"' + String(value ?? "").replace(/"/g, '""') + '"';
+}
 function financeSppApiRowsToCsv(records) {
-  if(!Array.isArray(records))throw new Error("SPX Fee Collection API returned an invalid row collection.");
-  const lines=[[...FINANCE_SPP_CSV_COLUMNS.map(c=>c[0])],...records.map(row=>FINANCE_SPP_CSV_COLUMNS.map(c=>financeSppFormatCell(row,c)))];
-  return lines.map(row=>row.map(financeSppCsvEscape).join(",")).join("\\r\\n")+"\\r\\n";
+  if (!Array.isArray(records)) throw new Error("SPX Fee Collection API returned an invalid row collection.");
+  const lines = [
+    FINANCE_SPP_CSV_COLUMNS.map(column => column[0]),
+    ...records.map(record => FINANCE_SPP_CSV_COLUMNS.map(column => financeSppFormatCell(record, column)))
+  ];
+  return lines.map(line => line.map(financeSppCsvEscape).join(",")).join("\r\n") + "\r\n";
 }
 function financeSppListCondition(selectedDate,pageNo=1) {
   const range=assignmentTaskDateRange(selectedDate);
