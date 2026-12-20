@@ -104,25 +104,33 @@ const BRIDGE_VERSION="1";
     for(let attempt=1;attempt<=2;attempt++){
       try{
         setBridgeDownloadStatus(attempt===1
-          ? "Select the EMPTY Badoc Hub Extension folder you created…"
-          : "Windows changed the folder state. Please select the same Badoc Hub Extension folder again…");
+          ? "Select the existing Badoc Hub Extension folder currently loaded in Chrome…"
+          : "Please select the same existing Badoc Hub Extension folder again…");
 
         const dir=await pickBridgeDirectory();
         await window.badocEnsureBridgeFiles(); BRIDGE_FILES_BASE64=window.BADOC_BRIDGE_FILES||{};
         const names=Object.keys(BRIDGE_FILES_BASE64);
 
-        // Verify the chosen directory is usable before writing any files.
-        try{
-          await dir.values().next();
-        }catch(checkErr){
-          if(checkErr?.name==="InvalidStateError") throw checkErr;
+        // Verify this is the existing Badoc Hub extension directory, not a random folder.
+        const manifestHandle=await dir.getFileHandle("manifest.json").catch(()=>null);
+        if(!manifestHandle){
+          throw new Error("The selected folder has no manifest.json. Choose the existing Badoc Hub Extension folder that Chrome currently loads.");
+        }
+        const installedManifest=JSON.parse(await (await manifestHandle.getFile()).text());
+        const installedName=String(installedManifest.name||"");
+        if(!/badoc hub|spx bridge/i.test(installedName)){
+          throw new Error("The selected folder is not a Badoc Hub extension folder (found: "+(installedName||"unnamed") +").");
+        }
+        const nextManifest=JSON.parse(new TextDecoder().decode(base64ToBytes(BRIDGE_FILES_BASE64["manifest.json"])));
+        if(String(nextManifest.version||"")!==String(requiredPackageVersion)){
+          throw new Error("The dashboard package is incomplete or out of date. Expected extension v"+requiredPackageVersion+". Refresh Badoc Hub and try again.");
         }
 
         for(const name of names){
           await writeBridgeFile(dir,name,base64ToBytes(BRIDGE_FILES_BASE64[name]));
         }
 
-        setBridgeDownloadStatus("✅ Badoc Hub Extension v"+requiredPackageVersion+" installed directly into the selected folder. Open chrome://extensions → Developer mode → Load unpacked → select this folder.");
+        setBridgeDownloadStatus("✅ Updated the existing Badoc Hub Extension folder to v"+requiredPackageVersion+". Open chrome://extensions and click Reload on the Badoc Hub Extension tile, then refresh Badoc Hub.");
         return;
       }catch(err){
         if(err?.name==="AbortError"){
@@ -329,6 +337,7 @@ const BRIDGE_VERSION="1";
   const initBridgeInstaller=()=>{
     document.getElementById("badocSpxBridgeInstallerClose")?.addEventListener("click",closeBridgeInstaller);
     document.getElementById("badocSpxBridgeInstallerClose2")?.addEventListener("click",closeBridgeInstaller);
+    document.getElementById("badocSpxBridgeUpdateFolder")?.addEventListener("click",installBridgeDirectly);
     document.getElementById("badocSpxBridgeDownloadZip")?.addEventListener("click",downloadBadocExtensionZip);
   document.getElementById("badocSpxOpenExtensions")?.addEventListener("click",openChromeExtensions);
 

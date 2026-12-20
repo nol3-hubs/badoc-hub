@@ -38,6 +38,12 @@ const embeddedBridgeFilesMatch=embeddedBridgeFilesSource.match(/^window\.BADOC_B
 assert.ok(embeddedBridgeFilesMatch,'embedded Chrome bridge files are generated');
 const embeddedBridgeFiles=JSON.parse(embeddedBridgeFilesMatch[1]);
 const embeddedFinanceBackground=Buffer.from(embeddedBridgeFiles['background.js']||'','base64').toString('utf8');
+test('Bridge installer exposes an in-place update action for the existing Chrome extension folder',()=>{
+  assert.match(indexHtml,/id="badocSpxBridgeUpdateFolder"/);
+  assert.match(bridgeInstaller,/badocSpxBridgeUpdateFolder.*addEventListener\("click",installBridgeDirectly\)/);
+  assert.match(bridgeInstaller,/Choose the existing Badoc Hub Extension folder that Chrome currently loads/);
+  assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
+});
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
   assert.equal(chromeExtensionManifest.version,'2.9');
   assert.equal(firefoxExtensionManifest.version,'69.5.36');
