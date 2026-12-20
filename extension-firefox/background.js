@@ -3093,238 +3093,188 @@ async function runFinanceSpxExportJob(job) {
           return nativeWindowOpen.apply(this,arguments);
         };
         try{
-          progress("export-button", "SPX results are ready. Locating the Export button…");
-          const exportButtonCandidates=()=>{
-            const selector='button,[role="button"],.ant-btn,[aria-haspopup],[class*="dropdown-trigger"],[class*="export"]';
-            const unique=new Set(Array.from(document.querySelectorAll(selector)).filter(visible));
-            return Array.from(unique).map(el=>{
-              const label=String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,90);
-              if(!/^export\b/i.test(label))return null;
-              const cls=String(el.className?.baseVal||el.className||"").slice(0,140);
-              const ariaHasPopup=String(el.getAttribute("aria-haspopup")||"");
-              const ariaControls=String(el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"");
-              const ariaExpanded=String(el.getAttribute("aria-expanded")||"");
-              const role=String(el.getAttribute("role")||"");
-              const parentChain=[];
-              let parent=el.parentElement;
-              for(let depth=0;parent&&depth<3;depth++,parent=parent.parentElement){
-                parentChain.push(parent.tagName.toLowerCase()+"."+
-                  String(parent.className?.baseVal||parent.className||"").replace(/\s+/g," ").slice(0,90));
+          progress("export-button","SPX results are ready. Locating the Finance Export dropdown…");
+          const textOf=el=>String(el?.innerText||el?.textContent||"").replace(/\s+/g," ").trim();
+          const normKey=value=>String(value||"").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"").trim();
+          const attrValues=el=>[el?.getAttribute?.("aria-label"),el?.getAttribute?.("title"),el?.getAttribute?.("data-testid"),el?.getAttribute?.("data-test"),el?.getAttribute?.("data-tooltip"),el?.getAttribute?.("aria-description")].filter(Boolean).map(String);
+          const labelsOf=el=>[textOf(el),...attrValues(el)].filter(Boolean);
+          const deepVisible=el=>{
+            if(!el||el.isConnected===false)return false;
+            const doc=el.ownerDocument||document,view=doc.defaultView||window,rect=el.getBoundingClientRect();
+            if(!(rect.width>0&&rect.height>0))return false;
+            for(let node=el;node&&node!==doc.documentElement;node=node.parentElement){
+              const style=view.getComputedStyle(node);
+              if(style.display==="none"||style.visibility==="hidden"||Number(style.opacity)===0||node.hidden||node.getAttribute?.("aria-hidden")==="true")return false;
+            }
+            return true;
+          };
+          const isDisabled=el=>!!el?.disabled||el?.getAttribute?.("aria-disabled")==="true"||el?.hasAttribute?.("disabled")||/(^|\s)(disabled|is-disabled)(\s|$)/i.test(String(el?.className||""));
+          const isActionable=el=>{
+            if(!el)return false;
+            const tag=String(el.tagName||"").toLowerCase(),role=String(el.getAttribute?.("role")||""),cls=String(el.className?.baseVal||el.className||"");
+            const view=el.ownerDocument?.defaultView||window,style=view.getComputedStyle(el);
+            return tag==="button"||tag==="a"||role==="button"||role==="menuitem"||el.hasAttribute?.("tabindex")||el.hasAttribute?.("aria-haspopup")||el.hasAttribute?.("aria-controls")||typeof el.onclick==="function"||/button|dropdown|caret|trigger|action|menu-item/i.test(cls)||style.cursor==="pointer";
+          };
+          const allElements=()=>{
+            const roots=[document],out=[],seen=new Set();
+            for(const frame of document.querySelectorAll("iframe")){try{if(frame.contentDocument)roots.push(frame.contentDocument);}catch(_){}}
+            const walk=root=>{
+              if(!root?.querySelectorAll)return;
+              for(const el of root.querySelectorAll("*")){
+                if(seen.has(el))continue;seen.add(el);out.push(el);
+                if(el.shadowRoot)walk(el.shadowRoot);
               }
-              let score=0;
-              if(ariaHasPopup)score+=80;
-              if(ariaControls)score+=75;
-              if(ariaExpanded)score+=25;
-              if(/dropdown|trigger|select/i.test(cls))score+=35;
-              if(/dropdown|trigger|select/i.test(parentChain.join(" ")))score+=20;
-              if(/ssc/i.test(cls))score+=8;
-              if(/^export$/i.test(label))score+=12;
-              if(role==="button")score+=8;
-              if(el.tagName==="BUTTON")score+=5;
-              if(el.disabled||el.getAttribute("aria-disabled")==="true")score-=100;
-              const rect=el.getBoundingClientRect();
-              return {
-                el,score,
-                summary:{
-                  tag:el.tagName.toLowerCase(),label,className:cls,role,
-                  ariaLabel:String(el.getAttribute("aria-label")||"").slice(0,80),
-                  title:String(el.getAttribute("title")||"").slice(0,80),
-                  ariaHasPopup,ariaControls,ariaExpanded,
-                  disabled:!!el.disabled,
-                  parentChain,
-                  rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)}
-                }
-              };
-            }).filter(Boolean).sort((a,b)=>b.score-a.score);
+            };
+            roots.forEach(walk);return out;
           };
-          const exportButtonPick=await waitFor(()=>{
-            const candidates=exportButtonCandidates();
-            return candidates[0]||null;
-          },15000,"SPX Finance Export control");
-          const exportButton=exportButtonPick.el;
-          const exportButtonDiagnostics=exportButtonCandidates().slice(0,6).map(item=>({
-            score:item.score,...item.summary
+          const elements=allElements();
+          const isExportLabel=el=>labelsOf(el).some(value=>/^(?:export|exportmenu|exportdropdown|exportoptions|exportbutton|exporttrigger|exportcaret)$/i.test(normKey(value)));
+          const exportTextNodes=elements.filter(el=>deepVisible(el)&&!isDisabled(el)&&isExportLabel(el));
+          const nearbyExportDiagnostics=elements.filter(el=>deepVisible(el)&&labelsOf(el).some(value=>/export/i.test(value))).slice(0,35).map(el=>({
+            tag:String(el.tagName||"").toLowerCase(),text:textOf(el).slice(0,90),aria:String(el.getAttribute?.("aria-label")||""),title:String(el.getAttribute?.("title")||""),
+            testid:String(el.getAttribute?.("data-testid")||""),role:String(el.getAttribute?.("role")||""),className:String(el.className?.baseVal||el.className||"").slice(0,120)
           }));
-          captureEnabled=true;
-          progress("export-menu", "Identified SPX Export control. Checking its dropdown behavior…");
-          const popupSelector=[
-            '[role="menu"]','[role="listbox"]','.ssc-dropdown','.ssc-dropdown-menu','.ant-dropdown',
-            '.ant-dropdown-menu','.el-dropdown-menu','.el-popper','[data-popper-placement]',
-            '[class*="dropdown-menu"]','[class*="popover"]'
-          ].join(",");
-          const initialVisiblePopups=new Set(Array.from(document.querySelectorAll(popupSelector)).filter(visible));
-          const initialVisibleMenuItems=new Set(Array.from(document.querySelectorAll(
-            '[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item'
-          )).filter(visible));
-          const anchorRect=exportButton.getBoundingClientRect();
-          const exportDropdownRoot=exportButton.closest(".ssc-dropdown");
-          const exportDropdownReference=exportButton.closest(".ssc-dropdown-reference")||
-            exportButton.parentElement||exportButton;
-          const popupIds=[
-            String(exportButton.getAttribute("aria-controls")||exportButton.getAttribute("aria-owns")||""),
-            String(exportDropdownReference.getAttribute?.("aria-controls")||exportDropdownReference.getAttribute?.("aria-owns")||""),
-            String(exportDropdownRoot?.getAttribute?.("aria-controls")||exportDropdownRoot?.getAttribute?.("aria-owns")||"")
-          ].join(" ").split(/\s+/).filter(Boolean);
-          const associatedPopupIds=new Set(popupIds);
-          const describeDropdownStructure=root=>{
-            if(!root)return [];
-            const nodes=[root,...Array.from(root.querySelectorAll("*"))].slice(0,36);
-            return nodes.map(el=>{
-              const rect=el.getBoundingClientRect();
-              return {
-                tag:el.tagName.toLowerCase(),
-                className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),
-                role:String(el.getAttribute("role")||"").slice(0,32),
-                visible:visible(el),
-                text:String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,72),
-                rect:{x:Math.round(rect.x),y:Math.round(rect.y),w:Math.round(rect.width),h:Math.round(rect.height)}
-              };
-            });
-          };
-          const isNearExportButton=el=>{
-            const rect=el.getBoundingClientRect();
-            const horizontalGap=Math.max(0,anchorRect.left-rect.right,rect.left-anchorRect.right);
-            const verticalGap=Math.max(0,anchorRect.top-rect.bottom,rect.top-anchorRect.bottom);
-            return horizontalGap<=260&&verticalGap<=320;
-          };
-          const collectExportOptions=()=>{
-            const roots=Array.from(document.querySelectorAll(popupSelector)).filter(root=>{
-              if(!visible(root))return false;
-              const related=associatedPopupIds.has(root.id)||
-                (!initialVisiblePopups.has(root)&&isNearExportButton(root));
-              return related;
-            });
-            // SSC keeps its dropdown wrapper mounted and visible even while the
-            // popup content is closed. Always inspect this specific existing root
-            // after the trigger receives hover/click events.
-            if(exportDropdownRoot&&visible(exportDropdownRoot)&&!roots.includes(exportDropdownRoot)){
-              roots.push(exportDropdownRoot);
+          const triggerMap=new Map();
+          for(const labelNode of exportTextNodes){
+            let wrapper=null;
+            for(let node=labelNode;node&&node!==document.body;node=node.parentElement){
+              const cls=String(node.className?.baseVal||node.className||"");
+              if(/ssc-dropdown|dropdown-reference|el-dropdown|ant-dropdown|dropdown|button.?group/i.test(cls)||node.hasAttribute?.("aria-haspopup")||node.hasAttribute?.("aria-controls")){wrapper=node;break;}
+              if(textOf(node).length>140)break;
             }
-            const candidates=new Set();
-            const menuSelector=[
-              '[role="menuitem"]','[role="option"]','.ssc-dropdown-menu-item',
-              '.ssc-dropdown-item','.ssc-menu-item','.ant-dropdown-menu-item',
-              '.el-dropdown-menu__item','[class*="dropdown-item"]',
-              '[class*="menu-item"]','li','button','a','[tabindex]'
-            ].join(",");
-            for(const root of roots){
-              if(root.matches(menuSelector))candidates.add(root);
-              root.querySelectorAll(menuSelector).forEach(el=>candidates.add(el));
+            if(!wrapper)wrapper=labelNode.parentElement||labelNode;
+            const handles=[wrapper,...(wrapper.querySelectorAll?[...wrapper.querySelectorAll("button,a,[role='button'],[tabindex],[aria-haspopup],[aria-controls],[class*='caret'],[class*='dropdown'],[class*='trigger']")]:[])];
+            const hoverTargets=[];
+            for(let node=wrapper,depth=0;node&&node!==document.body&&depth<5;node=node.parentElement,depth++){
+              hoverTargets.push(node);
+              if(/ssc-dropdown|el-dropdown|ant-dropdown|dropdown/i.test(String(node.className?.baseVal||node.className||"")))break;
             }
-            // Some SPX versions render a portal menu item without a semantic menu
-            // wrapper. Only accept a newly visible, known menu-item class near the
-            // toolbar button; never scan arbitrary page-wide <li>, button or links.
-            document.querySelectorAll('[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item').forEach(el=>{
-              if(visible(el)&&!initialVisibleMenuItems.has(el)&&isNearExportButton(el))candidates.add(el);
-            });
-            return Array.from(candidates).filter(el=>{
-              if(!visible(el)||el===exportButton||exportButton.contains(el)||el.contains(exportButton))return false;
-              const label=norm(el.innerText||el.textContent);
-              return label&&label.length<=90&&/^(?:export|export\s+.*|excel|csv|download|search result|current page|all data)$/i.test(label);
-            }).sort((a,b)=>(a.querySelectorAll("*").length-b.querySelectorAll("*").length));
-          };
-          const exportEventCounts={button:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},reference:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},dropdown:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0}};
-          const countExportEvent=kind=>event=>{
-            const counts=exportEventCounts[kind];
-            if(Object.prototype.hasOwnProperty.call(counts,event.type))counts[event.type]++;
-          };
-          const eventTargets=[
-            ["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot]
-          ].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
-          const exportEventHandlers=[];
-          for(const [kind,el] of eventTargets){
-            for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter"]){
-              const handler=countExportEvent(kind);
-              el.addEventListener(type,handler,true);
-              exportEventHandlers.push({el,type,handler});
+            if(!hoverTargets.includes(labelNode))hoverTargets.push(labelNode);
+            for(const handle of handles){
+              if(!deepVisible(handle)||isDisabled(handle)||!isActionable(handle))continue;
+              const cls=String(handle.className?.baseVal||handle.className||""),tag=String(handle.tagName||"").toLowerCase(),handleKey=normKey(textOf(handle)),attrs=attrValues(handle).map(normKey);
+              const caret=/caret|dropdown|drop-down|more-options/i.test(cls)||/menu|listbox/i.test(handle.getAttribute?.("aria-haspopup")||"")||handle.hasAttribute?.("aria-controls")||(handle.hasAttribute?.("aria-haspopup")&&handle.getAttribute?.("role")!=="menuitem");
+              const directExport=handleKey==="export"||attrs.includes("export")||isExportLabel(handle);
+              if(!caret&&!directExport&&handle!==wrapper)continue;
+              let score=caret?300:100;
+              if(handle.hasAttribute("aria-haspopup"))score+=65;if(handle.hasAttribute("aria-controls"))score+=55;if(tag==="button")score+=25;if(/caret|dropdown/i.test(cls))score+=50;if(/primary/i.test(cls))score-=35;
+              const item={element:handle,hoverTargets,label:textOf(handle)||attrValues(handle)[0]||"Export dropdown",tag,score,className:cls.slice(0,120),wrapper:String(wrapper.className?.baseVal||wrapper.className||"").slice(0,120),ariaHaspopup:handle.getAttribute("aria-haspopup")||"",ariaControls:handle.getAttribute("aria-controls")||""};
+              const prior=triggerMap.get(handle);if(!prior||item.score>prior.score)triggerMap.set(handle,item);
             }
           }
-          const getButtonState=el=>el?{
-            ariaExpanded:el.getAttribute("aria-expanded"),
-            ariaHasPopup:el.getAttribute("aria-haspopup"),
-            ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",
-            className:String(el.className?.baseVal||el.className||"").slice(0,140)
-          }:null;
-          const initialButtonState={
-            button:getButtonState(exportButton),
-            reference:getButtonState(exportDropdownReference),
-            dropdown:getButtonState(exportDropdownRoot)
+          const triggerList=[...triggerMap.values()].sort((a,b)=>b.score-a.score);
+          const exportButtonPick=triggerList.find(item=>item.tag==="button"&&normKey(item.label)==="export")||triggerList.find(item=>normKey(item.label)==="export")||triggerList[0]||null;
+          if(!exportButtonPick)throw new Error("SPX Finance Export button could not be located. Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
+          const exportButton=exportButtonPick.element;
+          const exportDropdownReference=exportButton.closest(".ssc-dropdown-reference")||exportButtonPick.hoverTargets.find(el=>/ssc-dropdown-reference/i.test(String(el.className||"")))||exportButton.parentElement||exportButton;
+          const exportDropdownRoot=exportButton.closest(".ssc-dropdown")||exportDropdownReference.closest?.(".ssc-dropdown")||null;
+          const exportButtonDiagnostics=triggerList.slice(0,10).map(item=>({score:item.score,tag:item.tag,label:item.label,className:item.className,wrapper:item.wrapper,ariaHasPopup:item.ariaHaspopup,ariaControls:item.ariaControls}));
+          const menuContext=el=>{
+            for(let node=el,depth=0;node&&node!==document.body&&depth<6;node=node.parentElement,depth++){
+              const role=String(node.getAttribute?.("role")||""),cls=String(node.className?.baseVal||node.className||"");
+              if(role==="menu"||role==="listbox"||role==="menuitem"||role==="option"||/menu-item|dropdown-item|ssc-dropdown-item|ssc-menu-item|dropdown-menu|menu-list|menu__item/i.test(cls))return true;
+            }
+            return String(el.tagName||"").toLowerCase()==="li";
           };
-          const dispatchHover=(el)=>{
-            if(!el)return;
-            try{el.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,cancelable:true,pointerType:"mouse",isPrimary:true}));}catch(_){}
-            try{el.dispatchEvent(new PointerEvent("pointerenter",{bubbles:false,cancelable:false,pointerType:"mouse",isPrimary:true}));}catch(_){}
-            el.dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true,view:window}));
-            el.dispatchEvent(new MouseEvent("mouseenter",{bubbles:false,cancelable:false,view:window}));
+          const exportMenuLabel=el=>{
+            const key=normKey(textOf(el));
+            return key.length>0&&key.length<=70&&(/^export(?:all|data|report|results?|searchresults?|batchsearchresults?|excel|csv|xlsx?|xls|toexcel|tocsv|asexcel|ascsv).*$/.test(key)||/^(?:excel|csv|xlsx?|xls|download(?:all|data|excel|csv|xlsx?|xls|report)?)$/.test(key));
           };
-          // Hover only the actual SSC dropdown reference. Sending synthetic
-          // mouse events to the wrapper, reference, and child button in sequence
-          // duplicates bubbling events and can toggle the same dropdown more than once.
-          progress("export-hover","Hovering the SSC dropdown reference…");
-          dispatchHover(exportDropdownReference);
-          progress("export-hover","SSC dropdown reference hover dispatched. Checking whether its Export menu opened…");
-          const hoverOpenedOptions=collectExportOptions();
-          const dropdownExpandedOnHover=[exportButton,exportDropdownReference,exportDropdownRoot]
-            .some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true");
-          if(hoverOpenedOptions.length||dropdownExpandedOnHover){
-            progress("export-menu","SSC Export menu opened on hover. Keeping it open and inspecting its options…");
-            await sleep(180);
-          }else{
-            // Some SPX builds open this control on click rather than hover. Click
-            // once only; never send a second click after the menu has opened.
-            progress("export-click","Hover did not open the SSC Export menu. Trying one click on the Export control…");
-            exportButton.focus?.();
-            exportButton.click();
-            await sleep(180);
-          }
-          const postClickButtonState={
-            button:getButtonState(exportButton),
-            reference:getButtonState(exportDropdownReference),
-            dropdown:getButtonState(exportDropdownRoot)
-          };
+          const triggerElements=new Set([exportButton,exportDropdownReference,exportDropdownRoot].filter(Boolean));
+          const collectExportOptions=()=>allElements().filter(el=>{
+            if(!deepVisible(el)||isDisabled(el)||!menuContext(el)||!exportMenuLabel(el))return false;
+            if(triggerElements.has(el)||el===exportButton||exportButton.contains?.(el)||el.contains?.(exportButton))return false;
+            return true;
+          }).sort((a,b)=>{
+            const depth=el=>{let n=0;for(let x=el;x&&x!==document.body;x=x.parentElement)n++;return n;};
+            return depth(b)-depth(a)||textOf(a).length-textOf(b).length;
+          });
           const popupDiagnostics=()=>{
-            return Array.from(document.querySelectorAll(popupSelector)).filter(visible).slice(0,12).map(el=>{
-              const rect=el.getBoundingClientRect();
-              const childLabels=Array.from(el.querySelectorAll(
-                '[role="menuitem"],.ssc-dropdown-menu-item,.ant-dropdown-menu-item,.el-dropdown-menu__item'
-              )).filter(visible).slice(0,8).map(item=>String(item.innerText||item.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
-              return {
-                tag:el.tagName.toLowerCase(),
-                id:String(el.id||"").slice(0,80),
-                className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,140),
-                role:String(el.getAttribute("role")||"").slice(0,40),
-                ariaLabel:String(el.getAttribute("aria-label")||"").slice(0,80),
-                rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)},
-                childLabels
-              };
-            });
+            const result=[];
+            for(const el of allElements()){
+              if(!deepVisible(el))continue;
+              const role=String(el.getAttribute?.("role")||""),cls=String(el.className?.baseVal||el.className||"");
+              if(!/menu|dropdown|popover|popper|overlay|listbox/i.test(role+" "+cls))continue;
+              const value=textOf(el);
+              if(value)result.push({tag:String(el.tagName||"").toLowerCase(),id:String(el.id||"").slice(0,80),className:cls.replace(/\s+/g," ").slice(0,120),role,text:value.slice(0,160),childLabels:Array.from(el.querySelectorAll?.("[role='menuitem'],[role='option'],[class*='menu-item'],[class*='dropdown-item'],li")||[]).filter(deepVisible).slice(0,8).map(textOf)});
+            }
+            return result.slice(0,18);
           };
-          let exportOptions=[];
-          const menuWaitStart=Date.now();
-          while(Date.now()-menuWaitStart<6500&&!exportOptions.length){
-            exportOptions=collectExportOptions();
-            if(!exportOptions.length)await sleep(200);
+          const describeDropdownStructure=root=>!root?[]:[root,...Array.from(root.querySelectorAll("*"))].slice(0,40).map(el=>({tag:String(el.tagName||"").toLowerCase(),className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),role:String(el.getAttribute?.("role")||"").slice(0,32),visible:deepVisible(el),text:textOf(el).slice(0,72)}));
+          const getButtonState=el=>el?{ariaExpanded:el.getAttribute("aria-expanded"),ariaHasPopup:el.getAttribute("aria-haspopup"),ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",className:String(el.className?.baseVal||el.className||"").slice(0,140)}:null;
+          const initialButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot)};
+          const exportEventCounts={button:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},reference:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},dropdown:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0}};
+          const eventTargets=[["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot]].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
+          const exportEventHandlers=[];
+          for(const [kind,el] of eventTargets)for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter"]){
+            const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;};
+            el.addEventListener(type,handler,true);exportEventHandlers.push({el,type,handler});
           }
-          const exportOptionLabels=exportOptions.slice(0,8).map(el=>String(el.innerText||el.textContent||"").trim().replace(/\s+/g," ").slice(0,70));
-          const exportPopupDiagnostics=popupDiagnostics();
-          for(const {el,type,handler} of exportEventHandlers){
-            el.removeEventListener(type,handler,true);
+          const dispatchHover=target=>{
+            if(!target||!target.isConnected)return;
+            const rect=target.getBoundingClientRect(),view=target.ownerDocument?.defaultView||window;
+            const init={bubbles:true,cancelable:true,composed:true,view,clientX:rect.left+Math.max(1,rect.width/2),clientY:rect.top+Math.max(1,rect.height/2),button:0,buttons:0};
+            try{
+              if(view.PointerEvent){target.dispatchEvent(new view.PointerEvent("pointerover",{...init,pointerType:"mouse",isPrimary:true}));target.dispatchEvent(new view.PointerEvent("pointerenter",{...init,bubbles:false,pointerType:"mouse",isPrimary:true}));}
+              target.dispatchEvent(new view.MouseEvent("mouseover",init));target.dispatchEvent(new view.MouseEvent("mouseenter",{...init,bubbles:false}));
+            }catch(_){}
+          };
+          const menuDiagnosticsBefore=popupDiagnostics(),menuTextBefore=new Set(menuDiagnosticsBefore.map(item=>item.text));
+          const waitForMenu=async timeout=>{
+            const deadline=Date.now()+timeout;
+            while(Date.now()<deadline){const options=collectExportOptions();if(options.length)return options;await sleep(120);}
+            return collectExportOptions();
+          };
+          progress("export-hover","Hovering the SPX SSC Export dropdown wrapper…");
+          try{exportButton.scrollIntoView({block:"center",inline:"nearest"});}catch(_){}
+          try{exportButton.focus?.({preventScroll:true});}catch(_){}
+          dispatchHover(exportDropdownReference);
+          let exportOptions=await waitForMenu(1800);
+          const newMenusAfterHover=popupDiagnostics().filter(item=>!menuTextBefore.has(item.text));
+          if(!exportOptions.length&&!newMenusAfterHover.length&&![exportButton,exportDropdownReference,exportDropdownRoot].some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true")){
+            progress("export-click","Hover did not open a Finance Export menu. Trying one click on the matched Export button…");
+            try{exportButton.click();}catch(_){}
+            exportOptions=await waitForMenu(3500);
+          }else if(!exportOptions.length&&newMenusAfterHover.length){
+            throw new Error("SPX opened a dropdown, but no Finance Export option label was recognized. Visible menus: "+JSON.stringify(newMenusAfterHover.slice(0,10))+". Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
           }
+          if(!exportOptions.length){
+            try{
+              const view=exportButton.ownerDocument?.defaultView||window;
+              for(const [key,code] of [["Enter","Enter"],[" ","Space"],["ArrowDown","ArrowDown"]]){
+                exportButton.dispatchEvent(new view.KeyboardEvent("keydown",{key,code,bubbles:true,cancelable:true}));
+                exportButton.dispatchEvent(new view.KeyboardEvent("keyup",{key,code,bubbles:true,cancelable:true}));
+                exportOptions=await waitForMenu(650);if(exportOptions.length)break;
+                if(popupDiagnostics().some(item=>!menuTextBefore.has(item.text)))break;
+              }
+            }catch(_){}
+          }
+          const exportOptionLabels=exportOptions.slice(0,12).map(textOf),exportPopupDiagnostics=popupDiagnostics();
           let selectedExportOption="";
           if(exportOptions.length){
-            const preferred=exportOptions.find(el=>/export.*(?:all|excel|csv)|excel|csv|download|search result|current page|all data/i.test(norm(el.innerText||el.textContent)))||
-              exportOptions.find(el=>/^export$/i.test(norm(el.innerText||el.textContent)))||
-              (exportOptions.length===1?exportOptions[0]:null);
-            if(!preferred){
-              throw new Error("SPX opened an Export menu, but its options are ambiguous: "+exportOptionLabels.join(" | ")+". No option was clicked.");
+            const unique=new Map();
+            for(const option of exportOptions){const label=textOf(option),key=normKey(label);if(!unique.has(key))unique.set(key,option);}
+            const options=[...unique.entries()];
+            const preferred=options.find(([key])=>/export(?:all|data|results|searchresults|report)/.test(key))||
+              options.find(([key])=>/export(?:excel|csv|xlsx|xls|toexcel|tocsv|asexcel|ascsv)/.test(key))||
+              options.find(([key])=>/^(?:excel|csv|xlsx|xls|download)$/.test(key))||(options.length===1?options[0]:null);
+            if(!preferred)throw new Error("SPX Finance Export menu is open, but its options are ambiguous: "+exportOptionLabels.join(" | ")+". No option was clicked. Visible menus: "+JSON.stringify(exportPopupDiagnostics.slice(0,8)));
+            const chosen=preferred[1];selectedExportOption=textOf(chosen).slice(0,90);
+            let clickTarget=chosen;
+            for(let node=chosen;node&&node!==document.body;node=node.parentElement){
+              const role=String(node.getAttribute?.("role")||""),cls=String(node.className?.baseVal||node.className||"");
+              if(role==="menuitem"||role==="option"||/menu-item|dropdown-item|ssc-dropdown-item|ssc-menu-item/i.test(cls)||String(node.tagName||"").toLowerCase()==="button"){clickTarget=node;break;}
+              if(textOf(node)&&normKey(textOf(node))!==normKey(textOf(chosen)))break;
             }
-            selectedExportOption=String(preferred.innerText||preferred.textContent||"").trim().replace(/\s+/g," ").slice(0,90);
-            progress("export-menu","SPX Export menu opened. Selecting "+(selectedExportOption||"the matched export option")+"…");
-            preferred.click();
-            await sleep(350);
+            progress("export-menu","Finance Export menu opened. Selecting "+selectedExportOption+"…");
+            try{clickTarget.scrollIntoView({block:"center",inline:"nearest"});}catch(_){}
+            clickTarget.click();await sleep(350);
           }else{
-            progress("export-menu","No associated SPX export dropdown appeared. Checking for a direct export request from the toolbar button…");
+            progress("export-menu","No Finance Export menu option appeared. Monitoring for a direct export response from the toolbar action…");
           }
+          for(const {el,type,handler} of exportEventHandlers)el.removeEventListener(type,handler,true);
+          const postClickButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot)};
+          const describeDropdownStructureFinal=describeDropdownStructure(exportDropdownRoot);
           const exportActionStartedAt=Date.now();
           progress("download", "Export action triggered. Monitoring SPX Finance export requests and file downloads…");
           const captureStart=Date.now();
@@ -3441,7 +3391,7 @@ async function runFinanceSpxExportJob(job) {
         }catch(error){
           const failure={
             ok:false,
-            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,1800),
+            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,7000),
             stage:currentStage,
             progressMessage:currentProgressMessage,
             reportKey:String(reportKey||""),

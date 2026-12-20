@@ -51,8 +51,8 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.11');
-  assert.equal(firefoxExtensionManifest.version,'69.5.38');
+  assert.equal(chromeExtensionManifest.version,'2.12');
+  assert.equal(firefoxExtensionManifest.version,'69.5.39');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.11"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.38"/);
 });
@@ -111,36 +111,36 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/Requests started after Export:/);
     assert.match(jobBlock,/No SPX API request was observed after the Export action/);
     assert.match(jobBlock,/collectExportOptions/);
-    assert.match(jobBlock,/exportButtonCandidates/);
-    assert.match(jobBlock,/exportDropdownRoot=exportButton\.closest\("\.ssc-dropdown"\)/);
-    assert.match(jobBlock,/exportDropdownReference=exportButton\.closest\("\.ssc-dropdown-reference"\)/);
-    assert.match(jobBlock,/describeDropdownStructure/);
-    assert.match(jobBlock,/exportDropdownRoot\&\&visible\(exportDropdownRoot\)/);
-    assert.match(jobBlock,/\.ssc-dropdown-item/);
-    assert.match(jobBlock,/\.ssc-menu-item/);
-    assert.match(jobBlock,/exportEventCounts/);
-    assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
-    assert.match(jobBlock,/Hovering the SSC dropdown reference/);
-    assert.ok(jobBlock.includes("const hoverOpenedOptions=collectExportOptions()"));
-    assert.match(jobBlock,/dropdownExpandedOnHover/);
-    assert.ok(jobBlock.includes("if(hoverOpenedOptions.length||dropdownExpandedOnHover)"));
-    assert.ok(!jobBlock.includes("dispatchHover(exportDropdownRoot)"));
-    assert.ok(!jobBlock.includes('exportButton.dispatchEvent(new MouseEvent("mousedown"'));
-    assert.match(jobBlock,/new PointerEvent\("pointerenter"/);
-    assert.match(jobBlock,/postClickButtonState/);
-    assert.match(jobBlock,/popupDiagnostics/);
-    assert.match(jobBlock,/exportPopupDiagnostics/);
-    assert.match(jobBlock,/Export button candidates:/);
-    assert.match(jobBlock,/Visible popup diagnostics:/);
-    assert.match(jobBlock,/slice\(0,1800\)/);
-    assert.match(jobBlock,/initialVisiblePopups/);
-    assert.match(jobBlock,/associatedPopupIds/);
-    assert.match(jobBlock,/isNearExportButton/);
-    assert.match(jobBlock,/initialVisibleMenuItems/);
-    assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
 
-    assert.match(jobBlock,/const exportEventHandlers=\[\]/);
-    assert.match(jobBlock,/removeEventListener\(type,handler,true\)/);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     assert.doesNotMatch(jobBlock,/countExportClick/);
     assert.match(jobBlock,/ambiguous/i);
     assert.match(jobBlock,/exportActionStartedAt/);
@@ -164,6 +164,17 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(source,/Number\(item\.spxTabId\) === tabId/);
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
     assert.match(jobBlock,/window\.fetch=function/);
+
+    assert.match(jobBlock,/const allElements=\(\)=>/);
+    assert.match(jobBlock,/const exportTextNodes=elements\.filter/);
+    assert.match(jobBlock,/const triggerMap=new Map/);
+    assert.match(jobBlock,/const menuContext=el=>/);
+    assert.match(jobBlock,/const collectExportOptions=\(\)=>allElements\(\)\.filter/);
+    assert.match(jobBlock,/const waitForMenu=async timeout=>/);
+    assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
+    assert.match(jobBlock,/Visible menus:/);
+    assert.match(jobBlock,/Finance Export menu is open, but its options are ambiguous/);
+    assert.match(jobBlock,/error:String\(error\?\.message\|\|error\|\|"Unknown SPX Finance page error"\)\.slice\(0,7000\)/);
     assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);
     assert.ok((jobBlock.match(/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance "\+spec.label\)/g)||[]).length>=2,"Finance export must hydrate media_id in both task-response paths");
     assert.match(jobBlock,/if\(!mediaInfo\.mediaId\)throw new Error/);

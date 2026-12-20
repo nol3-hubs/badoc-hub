@@ -1,3 +1,10 @@
+UPDATE — 2026-12-20 · Finance export dropdown discovery (Chrome 2.12 / Firefox 69.5.39)
+- Replaced the narrow Finance menu scan with the broader SSC dropdown discovery strategy used by the Batch Search exporter, adapted to Finance menu labels.
+- Finance now inspects same-origin iframe and shadow-root elements, identifies the actual Export trigger and wrapper, hovers the SSC reference, waits for visible menu options, then uses one click or keyboard fallback only when necessary.
+- Menu selection is restricted to visible menu-context options with export/download/Excel/CSV labels. If a menu appears but the option is ambiguous, the workflow stops without clicking an uncertain item and reports its visible menu structure.
+- Increased the returned SPX page error diagnostic limit to 7,000 characters so the next failure will retain the dropdown structure and control details.
+- Applied to Chrome and Firefox. Chrome bumped to 2.12; Firefox to 69.5.39. Regression coverage updated for the broader menu discovery.
+
 UPDATE — 2026-12-20 · SPX Finance dropdown interaction recovery (Chrome 2.11 / Firefox 69.5.38)
 - Corrected the Finance export menu interaction that could send duplicate synthetic hover events to the SSC dropdown wrapper, reference, and child button, then click the button again even when the menu had already opened.
 - The exporter now dispatches hover only to the SSC dropdown reference, checks for an opened menu or aria-expanded state, and only performs one click when hover did not open the menu.
