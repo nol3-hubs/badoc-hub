@@ -76,7 +76,7 @@
       }
       function filterFinanceRowsLocally(rows,reportKey,selectedDate){
         const config={
-          eod:{date:["Update Time","UpdateTime","Updated Time","Update Date"]},
+          eod:{date:["Updated time","Update Time","UpdateTime","Updated Time","Update Date"],filters:[{aliases:["Status"],value:"Approved"}]},
           spp:{date:["COD Delivered Time","CODDeliveredTime","COD Delivered Date"],filters:[{aliases:["COD Collection Method","Collection Method"],value:"QRPH"},{aliases:["COD Settlement Method","Settlement Method"],value:"QRPH"}]},
           spm:{date:["Date","Collection Date","Collection Time"],filters:[{aliases:["Collection Status","Collection Status Name"],value:"Fully Collected"}]}
         }[String(reportKey||"")];
@@ -104,18 +104,29 @@
         return {rows:filtered,rawCount:rows.length,matchedCount:filtered.length,dateColumn:dateKey,summary:labels.join("; ")};
       }
 
-function financeEodCopyRows(rows){
+function financeEodCopyRows(rows,selectedDate){
         const columns=[
-          {header:"Driver Id",aliases:["Driver Id","Driver ID","DriverId","driver_id","driver_id__desc","Rider ID"]},
-          {header:"Driver Name",aliases:["Driver Name","DriverName","driver_name","driver_name__desc","Rider Name","Courier Name"]},
-          {header:"Total COD amount(Delivered)",aliases:["Total COD amount(Delivered)","Total COD Amount (Delivered)","Total COD Amount Delivered","COD Amount (Delivered)","COD Delivered Amount","Total COD Delivered","total_cod_amount_delivered","total_cod_amount","cod_amount_delivered"]},
-          {header:"ASF Amount",aliases:["ASF Amount","ASF amount","asf_amount","original_asf","Original ASF","Shipment ASF Amount"]},
-          {header:"RSF Amount",aliases:["RSF Amount","RSF amount","rsf_amount","return_shipping_fee_amount","return_service_fee_amount"]}
+          {header:"Ticket no.",aliases:["Ticket no.","Ticket No.","Ticket number","ticket_no"]},
+          {header:"Num of orders",aliases:["Num of orders","Number of orders","Num Of Orders","num_of_orders","order_count"]},
+          {header:"Total amount",aliases:["Total amount","Total Amount","total_amount","Total Amount (PHP)"]},
+          {header:"Driver ID",aliases:["Driver ID","Driver Id","driver_id","driver_id__desc"]},
+          {header:"Driver",aliases:["Driver","Driver Name","driver_name","driver_name__desc","Rider Name"]},
+          {header:"Raised time",aliases:["Raised time","Raised Time","raised_time","create_time"]},
+          {header:"Updated time",aliases:["Updated time","Update Time","Updated Time","update_time","mtime"]},
+          {header:"Operator",aliases:["Operator","operator","operator_name"]},
+          {header:"Status",aliases:["Status","status","export_status"]},
+          {header:"Bank Account",aliases:["Bank Account","Bank Account Name","bank_account","bank_account_name"]},
+          {header:"Station Name",aliases:["Station Name","Driver Station","Station","station_name"]},
+          {header:"Fee Type",aliases:["Fee Type","fee_type"]},
+          {header:"Intended Date",aliases:[]}
         ];
         if(!Array.isArray(rows)||!rows.length)return [];
+        const dateMatch=String(selectedDate||"").trim().match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        if(!dateMatch)throw new Error("EOD intended date is invalid. Expected YYYY-MM-DD internally.");
+        const intendedDate=dateMatch[2]+"-"+dateMatch[3]+"-"+dateMatch[1];
         const headers=Object.keys(rows.find(row=>row&&typeof row==="object")||{});
         const normalized=new Map(headers.map(header=>[financeLocalNorm(header),header]));
-        const resolved=columns.map(column=>{
+        const resolved=columns.filter(column=>column.header!=="Intended Date").map(column=>{
           const key=column.aliases.map(alias=>normalized.get(financeLocalNorm(alias))).find(Boolean);
           if(!key)throw new Error(
             "EOD copy is missing the required column "+column.header+
@@ -126,16 +137,17 @@ function financeEodCopyRows(rows){
         const projected=rows.map(row=>{
           const output={};
           for(const column of resolved)output[column.header]=row?.[column.key]??"";
+          output["Intended Date"]=intendedDate;
           return output;
         });
         projected.sort((a,b)=>{
-          const aName=String(a["Driver Name"]??"").trim();
-          const bName=String(b["Driver Name"]??"").trim();
-          if(!aName&&!bName)return String(a["Driver Id"]??"").localeCompare(String(b["Driver Id"]??""),undefined,{numeric:true,sensitivity:"base"});
+          const aName=String(a["Driver"]??"").trim();
+          const bName=String(b["Driver"]??"").trim();
+          if(!aName&&!bName)return String(a["Driver ID"]??"").localeCompare(String(b["Driver ID"]??""),undefined,{numeric:true,sensitivity:"base"});
           if(!aName)return 1;
           if(!bName)return -1;
           return aName.localeCompare(bName,undefined,{numeric:true,sensitivity:"base"})||
-            String(a["Driver Id"]??"").localeCompare(String(b["Driver Id"]??""),undefined,{numeric:true,sensitivity:"base"});
+            String(a["Driver ID"]??"").localeCompare(String(b["Driver ID"]??""),undefined,{numeric:true,sensitivity:"base"});
         });
         return projected;
       }
@@ -426,10 +438,10 @@ function financeEodCopyRows(rows){
                 if(button){button.disabled=false;button.textContent="⧉ "+label+" (0)";setStatus(button,summary,"warn");}
                 window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows",summary,[["Raw rows",local.rawCount.toLocaleString()],["Matched rows","0"],["Local filters",local.summary],["SPX file",String(data.fileName||"SPX export")]],"info");return;
               }
-              const copyRows=reportKey==="eod"?financeEodCopyRows(rows):rows;
+              const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;
               const payload=rowsToTsv(copyRows);
               if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"5 columns, Driver Name A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
+              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
               const copied=await copyText(button,payload,copySuccessMessage);
               if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
               window.__badocOperationModalSetCopy?.(
