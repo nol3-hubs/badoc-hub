@@ -71,7 +71,9 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
   assert.ok(reportsRuntime.includes("function financeRowsForCopy(rawRows,reportKey,selectedDate)"));
-  assert.ok(reportsRuntime.includes('if(reportKey==="spm"){'));
+  assert.ok(reportsRuntime.includes('if(reportKey==="spp"||reportKey==="spm"){'));
+  assert.ok(reportsRuntime.includes("All downloaded SPX rows and original columns copied without local filtering."));
+  assert.ok(reportsRuntime.includes("no local date or QRPH filtering"));
   assert.ok(reportsRuntime.includes('summary:"All downloaded SPX rows copied without local filtering."'));
   assert.ok(reportsRuntime.includes("return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);"));
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
@@ -118,7 +120,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
 
 
 });
-test('Finance local filters apply Updated time plus Approved for EOD and preserve SPP/SPM rules',()=>{
+test('Finance local filters apply Updated time plus Approved for SPM and preserve raw SPP/EOD exports',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');
   const end=reportsRuntime.indexOf('let financeSpXReportButton=null;',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
@@ -150,18 +152,28 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   assert.equal(projected[0]['Total amount'],'100');
   assert.equal(projected[0]['Fee Type'],'COD,ASF');
 
-  const spp=context.filterFinanceRowsLocally([
-    {'COD Delivered Time':'2026-12-20 08:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'1'},
-    {'COD Delivered Time':'2026-12-20 09:00:00','COD Collection Method':'Cash','COD Settlement Method':'QRPH','OID':'2'},
-    {'COD Delivered Time':'2026-12-19 23:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'3'}
-  ],'spp','2026-12-20');
-  assert.deepEqual(Array.from(spp.rows,row=>row.OID),['1'],'SPP requires QRPH collection and settlement on the selected date');
-  const spm=context.filterFinanceRowsLocally([
+  const sppRows=[
+    {'COD Delivered Time':'2026-12-20 08:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'1','Extra source column':' keep 1 '},
+    {'COD Delivered Time':'2026-12-20 09:00:00','COD Collection Method':'Cash','COD Settlement Method':'QRPH','OID':'2','Extra source column':'keep,2'},
+    {'COD Delivered Time':'2026-12-19 23:00:00','COD Collection Method':'QRPH','COD Settlement Method':'Cash','OID':'3','Extra source column':'keep 3'}
+  ];
+  const spp=context.financeRowsForCopy(sppRows,'spp','2026-12-20');
+  assert.equal(spp.rows,sppRows,'SPP returns the original downloaded row array without filtering or rebuilding rows');
+  assert.equal(spp.rawCount,3);
+  assert.equal(spp.matchedCount,3,'SPP retains rows outside the selected Manila date and non-QRPH methods');
+  assert.match(spp.summary,/without local filtering/);
+  assert.deepEqual(Object.keys(spp.rows[0]),['COD Delivered Time','COD Collection Method','COD Settlement Method','OID','Extra source column'],'SPP keeps all original downloaded columns and their order');
+  assert.equal(spp.rows[1]['Extra source column'],'keep,2','SPP preserves original cell values');
+  assert.throws(()=>context.filterFinanceRowsLocally(sppRows,'spp','2026-12-20'),/Unknown Finance report type/,'SPP must not fall back to the obsolete QRPH/date filter');
+
+  const eodSourceRows=[
     {'Date':'2026-12-20','Collection Status':'Fully Collected','OID':'1'},
     {'Date':'2026-12-20','Collection Status':'Partially Collected','OID':'2'},
     {'Date':'2026-12-19','Collection Status':'Fully Collected','OID':'3'}
-  ],'spm','2026-12-20');
-  assert.deepEqual(Array.from(spm.rows,row=>row.OID),['1'],'SPM requires Fully Collected on the selected date');
+  ];
+  const eodRaw=context.financeRowsForCopy(eodSourceRows,'spm','2026-12-20');
+  assert.equal(eodRaw.rows,eodSourceRows,'The EOD driver-account export retains all downloaded rows before its required nine-column format');
+  assert.equal(eodRaw.matchedCount,3);
 
   const driverAccountHeaders=[
     'Driver Id','Driver Name','Date','Collection Status','COD Orders (Delivered)','COD Collected Orders',

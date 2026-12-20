@@ -75,10 +75,10 @@
         return Number.isNaN(parsed.getTime())?"":new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(parsed);
       }
       function filterFinanceRowsLocally(rows,reportKey,selectedDate){
+        // Only the Fee Ticket SPM button (reportKey "eod") uses local filtering.
+        // SPP and the driver-account EOD export are copied from their downloaded files as received.
         const config={
-          eod:{date:["Updated time","Update Time","UpdateTime","Updated Time","Update Date"],filters:[{aliases:["Status"],value:"Approved"}]},
-          spp:{date:["COD Delivered Time","CODDeliveredTime","COD Delivered Date"],filters:[{aliases:["COD Collection Method","Collection Method"],value:"QRPH"},{aliases:["COD Settlement Method","Settlement Method"],value:"QRPH"}]},
-          spm:{date:["Date","Collection Date","Collection Time"],filters:[{aliases:["Collection Status","Collection Status Name"],value:"Fully Collected"}]}
+          eod:{date:["Updated time","Update Time","UpdateTime","Updated Time","Update Date"],filters:[{aliases:["Status"],value:"Approved"}]}
         }[String(reportKey||"")];
         if(!config)throw new Error("Unknown Finance report type for local filtering.");
         const wantedDate=String(selectedDate||"").trim();
@@ -153,14 +153,15 @@ function financeEodCopyRows(rows,selectedDate){
       }
 
 function financeRowsForCopy(rawRows,reportKey,selectedDate){
-        // The visible EOD button is mapped to reportKey "spm". Keep the native SPX rows intact;
-        // the EOD-specific nine-column layout is applied only when building the clipboard output.
-        if(reportKey==="spm"){
+        // SPP and the visible EOD button (reportKey "spm") use every downloaded row
+        // and every original column. Only the visible SPM button (reportKey "eod")
+        // receives the Manila-date and Approved-only Fee Ticket filter.
+        if(reportKey==="spp"||reportKey==="spm"){
           return {
             rows:rawRows,
             rawCount:rawRows.length,
             matchedCount:rawRows.length,
-            summary:"All downloaded SPX rows copied without local filtering."
+            summary:"All downloaded SPX rows and original columns copied without local filtering."
           };
         }
         return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);
@@ -521,15 +522,15 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,String(data.selectedDate||"")):null;
               const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);
               if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"9 columns, no headers, Rider Name A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
+              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · all downloaded rows and original columns · no local date or QRPH filtering":" for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"9 columns, no headers, Rider Name A–Z":"all report columns"))+" · "+String(data.fileName||"SPX export")+".";
               const copied=await copyText(button,payload,copySuccessMessage);
-              if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
+              if(!copied)throw new Error("The SPX raw export was downloaded and prepared, but clipboard copying failed. Check browser clipboard permissions and retry.");
               window.__badocOperationModalSetCopy?.(
                 "Copy "+rows.length.toLocaleString()+" Rows",
                 ()=>copyText(button,payload,copySuccessMessage)
               );
               financeSpXReportPending=false;financeSpXReportButton=null;
-              const summary=reportKey==="spm"?"SPX EOD export formatted for Badoc Hub · "+rows.length.toLocaleString()+" row(s), 9 columns, no headers, Rider Name A–Z · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
+              const summary=reportKey==="spm"?"SPX EOD export formatted for Badoc Hub · "+rows.length.toLocaleString()+" row(s), 9 columns, no headers, Rider Name A–Z · "+String(data.fileName||"SPX export")+".":reportKey==="spp"?"SPX SPP export copied · "+rows.length.toLocaleString()+" downloaded row(s), all original columns preserved, no local date or QRPH filtering · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
               if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
               window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
@@ -886,10 +887,12 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             financeSpXReportButton=button;
             button.dataset.financeReportKey=reportKey;
             button.textContent="Exporting "+label+"…";
-            window.__badocOperationModalStart?.(
-              "Exporting SPX "+label,
-              "Using your existing signed-in SPX tab, applying the "+selectedDate+" filters, and copying the SPX export. No new tab will open…"
-            );
+            const operationDescription=reportKey==="spp"
+              ?"Using your existing signed-in SPX tab, downloading the raw SPP export, and copying every downloaded row and original column without local date or QRPH filtering. No new tab will open…"
+              :reportKey==="spm"
+                ?"Using your existing signed-in SPX tab, downloading the driver-account export, and formatting the nine-column EOD rows. No new tab will open…"
+                :"Using your existing signed-in SPX tab, applying the "+selectedDate+" date and Approved-only Fee Ticket filters, and copying the SPX export. No new tab will open…";
+            window.__badocOperationModalStart?.("Exporting SPX "+label,operationDescription);
             clearFinanceSpXReportWatchdog();
             financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export did not finish within 12 minutes. Check that SPX is signed in and retry."),12*60*1000);
             if(typeof postBadocSpxMessage!=="function"){

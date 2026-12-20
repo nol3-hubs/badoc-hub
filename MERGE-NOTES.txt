@@ -1,3 +1,8 @@
+UPDATE — 2026-12-20 · SPP raw export copy
+- SPP now copies every row and original column from the downloaded SPX report without local Manila-date or QRPH collection/settlement filtering.
+- SPP uses the raw downloaded rows for clipboard output; the source data and column order are not projected, sorted, or aggregated.
+- EOD retains its nine-column, headerless, Rider Name A–Z output. SPM retains its Updated time = selected Manila date and Approved-only Fee Ticket filtering.
+
 UPDATE — 2026-12-20 · EOD Fee Ticket sheet layout and filtering
 - EOD local filtering now uses the SPX "Updated time" column for the selected Manila report date and retains Status = Approved only.
 - EOD Copy Rows outputs all 13 visible Fee Ticket spreadsheet columns in the screenshot order: Ticket no., Num of orders, Total amount, Driver ID, Driver, Raised time, Updated time, Operator, Status, Bank Account, Station Name, Fee Type, Intended Date.
