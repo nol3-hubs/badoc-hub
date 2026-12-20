@@ -515,3 +515,18 @@ html[data-theme="dark"] #reports .reports-copy-status[data-state="error"] {
   #reports .reports-copy-btn { transition: none !important; }
   #reports .reports-action-card:hover { transform: none; }
 }
+
+/* Keep copy/export labels legible over the blue action surface.
+   The legacy app.css hover rule recolors report buttons blue; explicitly override it here. */
+#reports .reports-copy-btn:hover:not(:disabled),
+#reports .reports-copy-btn:focus:not(:disabled),
+#reports .reports-copy-btn:focus-visible:not(:disabled),
+#reports .reports-copy-btn:active:not(:disabled),
+#reports .reports-copy-btn:disabled {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff;
+  background: linear-gradient(135deg, #1677f7 0%, #1055d6 100%);
+}
+#reports .reports-copy-btn:disabled {
+  opacity: .78;
+}
