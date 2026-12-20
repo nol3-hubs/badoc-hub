@@ -58,11 +58,30 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Choose the existing Badoc Hub Extension folder that Chrome currently loads/);
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
+test('All Finance exports always use today\'s Manila date',()=>{
+  for(const source of [financeChrome,financeFirefox]){
+    const start=source.indexOf("async function runFinanceSpxExportJob(job)");
+    const end=source.indexOf("\nasync function ",start+20);
+    const runner=source.slice(start,end>start?end:undefined);
+    assert.ok(runner.includes("const date=phDateString();"));
+    assert.ok(!runner.includes("job.selectedDate"));
+    assert.ok(runner.includes("runFinanceSpxFeeListApiExport(job,spec,date,send)"));
+    assert.ok(runner.includes("runFinanceSpxDriverAccountApiExport(job,spec,date,send)"));
+  }
+  const eod=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxDriverAccountApiExport"),financeChrome.indexOf("async function runFinanceSpxExportJob"));
+  assert.ok(eod.includes("start_account_date:date,end_account_date:date"));
+  const spp=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxFeeListApiExport"),financeChrome.indexOf("async function runFinanceSpxDriverAccountApiExport"));
+  assert.ok(spp.includes("financeSppListCondition(range.date"));
+  const spm=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxFeeTicketApiExport"),financeChrome.indexOf("async function downloadFinanceDriverAccountTaskFile"));
+  assert.ok(spm.includes("const range = assignmentTaskDateRange(date)"));
+  assert.ok(spm.includes("const startMs = range.startSec * 1000"));
+  assert.ok(spm.includes("mtime: [startMs, endMs]"));
+});
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.23');
-  assert.equal(firefoxExtensionManifest.version,'69.5.47');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.23"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.47"/);
+  assert.equal(chromeExtensionManifest.version,'2.24');
+  assert.equal(firefoxExtensionManifest.version,'69.5.48');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.24"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.48"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);

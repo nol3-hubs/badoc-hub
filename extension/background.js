@@ -10,7 +10,6 @@ const FINANCE_SPP_LIST_PATH = "/api/spx/financev2/adminapi/fee/order/list";
 const FINANCE_SPP_LIST_PAGE_SIZE = 24;
 const FINANCE_FEE_TICKET_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/fee_ticket";
 const FINANCE_DRIVER_ACCOUNT_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_driver_daily_account";
-const FINANCE_FEE_TICKET_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const FINANCE_FEE_TICKET_PAGE_SIZE = 24;
 const EXPORT_NAME = "inbound_to_from_spx";
 const STATION_ID = 3061; // legacy Badoc fallback only; not used to validate hub-aware jobs
@@ -4207,9 +4206,10 @@ async function downloadFinanceFeeTicketTaskFile(task, taskId, preferredWindowId 
 }
 
 async function runFinanceSpxFeeTicketApiExport(job, spec, date, send) {
+  const range = assignmentTaskDateRange(date);
+  const startMs = range.startSec * 1000;
   const endMs = Date.now();
-  const startMs = endMs - FINANCE_FEE_TICKET_LOOKBACK_MS;
-  const startSec = Math.floor(startMs / 1000);
+  const startSec = range.startSec;
   const endSec = Math.floor(endMs / 1000);
   const body = {
     condition: {
@@ -4535,7 +4535,7 @@ async function runFinanceSpxDriverAccountApiExport(job,spec,date,send){
 
 async function runFinanceSpxExportJob(job) {
   const spec=BADOC_FINANCE_SPX_REPORTS[job.reportKey];
-  const date=/^\d{4}-\d{2}-\d{2}$/.test(String(job.selectedDate||""))?job.selectedDate:phDateString();
+  const date=phDateString();
   const send=(type,data={})=>sendToPort(job.ownerPort,type,{reportKey:job.reportKey,selectedDate:date,...data});
   let tabId=0;
   try {

@@ -2595,7 +2595,7 @@ async function runFinanceSpxDriverAccountApiExport(job,spec,date,send){
 
 async function runFinanceSpxExportJob(job) {
   const spec=BADOC_FINANCE_SPX_REPORTS[job.reportKey];
-  const date=/^\d{4}-\d{2}-\d{2}$/.test(String(job.selectedDate||""))?job.selectedDate:phDateString();
+  const date=phDateString();
   const send=(type,data={})=>sendToPort(job.ownerPort,type,{reportKey:job.reportKey,selectedDate:date,...data});
   let tabId=0;
   try {
