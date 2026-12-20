@@ -70,7 +70,10 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes("function financeEodCopyRows(rows,selectedDate)"));
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
-  assert.ok(reportsRuntime.includes('reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):reportKey==="spm"?financeSpmCopyRows(rows,label):rows'));
+  assert.ok(reportsRuntime.includes("function financeRowsForCopy(rawRows,reportKey,selectedDate)"));
+  assert.ok(reportsRuntime.includes('reportKey==="spm"?{rows:rawRows,rawCount:rawRows.length,matchedCount:rawRows.length,summary:"All downloaded SPX rows copied without local filtering."}:filterFinanceRowsLocally(rawRows,reportKey,selectedDate)'));
+  assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
+  assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
   assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
@@ -116,7 +119,7 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   const end=reportsRuntime.indexOf('let financeSpXReportButton=null;',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const context={};vm.createContext(context);
-  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeEodCopyRows=financeEodCopyRows;globalThis.financeSpmCopyRows=financeSpmCopyRows;',context);
+  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeEodCopyRows=financeEodCopyRows;globalThis.financeRowsForCopy=financeRowsForCopy;',context);
   const eod=context.filterFinanceRowsLocally([
     {'Updated time':'12/20/2026 15:49','Status':'Approved','Ticket no.':'T1','OID':'1'},
     {'Updated time':'12/19/2026 23:59','Status':'Approved','Ticket no.':'T2','OID':'2'},
@@ -156,18 +159,32 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   ],'spm','2026-12-20');
   assert.deepEqual(Array.from(spm.rows,row=>row.OID),['1'],'SPM requires Fully Collected on the selected date');
 
-  const spmSourceRows=[
-    {'Driver Id':'22','Driver':'zoe alpha','Total COD amount(Delivered)':'200','ASF Amount':'20','RSF Amount':'2','Other':'not copied'},
-    {'Driver Id':'11','Driver':'Amy Beta','Total COD amount(Delivered)':'100','ASF Amount':'10','RSF Amount':'1','Other':'not copied'}
+  const driverAccountHeaders=[
+    'Driver Id','Driver Name','Date','Collection Status','COD Orders (Delivered)','COD Collected Orders',
+    'COD Collected HUB Orders','COD Pending Submission Orders','COD Pending Approval Orders','COD Amount',
+    'COD Collected','COD Collected HUB Amount','COD Pending Submission','COD Pending Approval',
+    'ASF Orders (Delivered)','ASF Collected Orders','ASF Collected Hub Orders','ASF Pending Submission Orders',
+    'ASF Pending Approval Orders','ASF Amount','ASF Collected','ASF Collected at Hub','ASF Pending Submission',
+    'ASF Pending Approval','RSF Orders (Returned)','RSF Collected Orders','RSF Collected at Hub Orders',
+    'RSF Pending Submission Orders','RSF Pending Approval Orders','RSF Amount','RSF Collected','RSF Collected Hub',
+    'RSF Pending Submission','RSF Pending Approval','Pending Collection Reason'
   ];
-  const spmProjected=Array.from(context.financeSpmCopyRows(spmSourceRows,'EOD'),row=>({...row}));
-  assert.deepEqual(Object.keys(spmProjected[0]),['Driver Id','Driver Name','Total COD amount(Delivered)','ASF Amount','RSF Amount']);
-  assert.deepEqual(spmProjected.map(row=>row['Driver Name']),['Amy Beta','zoe alpha'],'EOD-labelled driver rows sort by Driver Name A–Z');
-  assert.deepEqual(spmProjected.map(row=>row['Driver Id']),['11','22']);
-  assert.equal(spmProjected[0].Other,undefined,'unrequested source columns are not copied');
-  const namedDriver=context.financeSpmCopyRows([{'Driver ID':'33','Driver Name':'Mia Rider','Total COD amount(Delivered)':'300','ASF Amount':'30','RSF Amount':'3'}],'EOD');
-  assert.equal(namedDriver[0]['Driver Name'],'Mia Rider','Driver Name remains a supported SPX header');
-  assert.throws(()=>context.financeSpmCopyRows([{'Driver Id':'1'}],'EOD'),/EOD copy is missing the required column Driver Name/);
+  const driverAccountRows=[
+    Object.fromEntries(driverAccountHeaders.map((header,index)=>[header,index===0?'379949':index===1?'Mark Andrew Pascion Saludez':index===2?'2026-12-20':index===3?'Fully Collected':index===9?'17628':String(index)])),
+    Object.fromEntries(driverAccountHeaders.map((header,index)=>[header,index===0?'384001':index===1?'Roderick Evangelista Valido':index===2?'2026-12-20':index===3?'Partially Collected':index===9?'36187':String(index+100)]))
+  ];
+  const eodDownload=context.financeRowsForCopy(driverAccountRows,'spm','2026-12-20');
+  assert.equal(eodDownload.rawCount,2);
+  assert.equal(eodDownload.matchedCount,2,'EOD preserves every row from the downloaded SPX file');
+  assert.match(eodDownload.summary,/without local filtering/);
+  assert.deepEqual(Array.from(eodDownload.rows,row=>row['Collection Status']),['Fully Collected','Partially Collected'],'EOD must not filter out partially collected drivers');
+  assert.deepEqual(Array.from(eodDownload.rows,row=>Object.keys(row)),[driverAccountHeaders,driverAccountHeaders],'EOD preserves every downloaded column in original order');
+  assert.deepEqual(Array.from(eodDownload.rows,row=>row['Pending Collection Reason']),['34','134'],'EOD preserves trailing source fields too');
+  const spmLabelStillUsesExistingPath=context.financeRowsForCopy([
+    {'Updated time':'12/20/2026 10:00','Status':'Approved','Ticket no.':'T1','OID':'1'},
+    {'Updated time':'12/19/2026 10:00','Status':'Approved','Ticket no.':'T2','OID':'2'}
+  ],'eod','2026-12-20');
+  assert.deepEqual(Array.from(spmLabelStillUsesExistingPath.rows,row=>row.OID),['1'],'SPM continues using its existing Approved/date filter');
   assert.throws(()=>context.filterFinanceRowsLocally([{'Status':'Approved'}],'eod','2026-12-20'),/missing its date column/);
   assert.throws(()=>context.financeEodCopyRows([{'Ticket no.':'T1'}],'2026-12-20'),/missing the required column/);
 });
