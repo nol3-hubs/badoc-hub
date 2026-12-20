@@ -23,6 +23,10 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
   assert.match(indexHtml,/data-report-copy="finance-spx-eod">⧉ SPM/);
   assert.match(indexHtml,/data-report-copy="finance-spx-spm">⧉ EOD/);
+  const financeButtonsHtml=indexHtml.slice(indexHtml.indexOf('data-report-panel="finance"'),indexHtml.indexOf('id="kpi"'));
+  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spm">⧉ EOD')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP'));
+  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ SPM'));
+
   assert.ok(reportsRuntime.includes('{eod:"SPM",spp:"SPP",spm:"EOD"}'));
   assert.ok(reportsRuntime.includes('window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");'));
   assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
