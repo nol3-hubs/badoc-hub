@@ -1667,10 +1667,15 @@ test('daily reset CFR1 diagnostics identify whether a compact lease belongs to t
   assert.match(core,/Different browser\/session/);
 });
 
-test('free GitHub Actions EOD schedule keeps staggered retry slots inside the Manila window',()=>{
+test('free GitHub Actions EOD schedule starts independent early standby runners and keeps guarded retry slots',()=>{
   const workflow=readFileSync(resolve(root,'.github/workflows/auto-reset.yml'),'utf8');
   const expectedCrons=[
+    "cron: '0 12 * * *'",
+    "cron: '30 12 * * *'",
     "cron: '0 13 * * *'",
+    "cron: '30 13 * * *'",
+    "cron: '0 14 * * *'",
+    "cron: '30 14 * * *'",
     "cron: '5 15 * * *'",
     "cron: '25 15 * * *'",
     "cron: '45 15 * * *'",
@@ -1680,9 +1685,11 @@ test('free GitHub Actions EOD schedule keeps staggered retry slots inside the Ma
     "cron: '53 16 * * *'",
     "cron: '10 17 * * *'"
   ];
-  for(const cron of expectedCrons)assert.ok(workflow.includes(cron),'missing scheduled retry '+cron);
+  for(const cron of expectedCrons)assert.ok(workflow.includes(cron),'missing scheduled standby/retry '+cron);
   assert.match(workflow,/workflow_dispatch:/,'manual preflight and recovery remain available');
   assert.ok(workflow.includes('MODE: ${{ github.event.inputs.mode }}'));
   assert.ok(workflow.includes('node tools/auto-reset.mjs'));
   assert.ok(workflow.includes('GITHUB_EVENT_NAME: ${{ github.event_name }}'));
+  assert.match(workflow,/timeout-minutes: 420/,'standby runner has enough time for setup, wait and reset window');
+  assert.doesNotMatch(workflow,/^concurrency:/m,'Firebase shared reset locks arbitrate independent runners');
 });
