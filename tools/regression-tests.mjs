@@ -170,7 +170,10 @@ test('SPP reads every Fee Collection list page and rebuilds the exact 70-column 
     return_shipping_fee_amount:0,return_collected_amount:0,cod_payee:"SPXPH-Live",cod_payer:"09165975118",
     cod_transaction_sn:"122865756250447495",cod_transaction_time:1797740045
   };
-  const parsed=context.parse(context.convert([fixture]));
+  const serialized=context.convert([fixture]);
+  assert.ok(serialized.includes("\\r\\n"),"SPP CSV must contain real CRLF line breaks");
+  assert.ok(!serialized.includes("\\\\r\\\\n"),"SPP CSV must not contain literal backslash-r/backslash-n text");
+  const parsed=context.parse(serialized);
   assert.equal(parsed.length,2);
   assert.equal(parsed[0].length,70);
   assert.equal(parsed[1].length,70);
