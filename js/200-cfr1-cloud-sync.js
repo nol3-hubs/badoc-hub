@@ -144,6 +144,8 @@
     }
     const state=await window.BadocCloud.readCfr1LedgerState();
     const generation=Number(state?.resetGeneration||0);
+    const previousGeneration=Number(window.__badocCfr1ResetGeneration||0);
+    if(generation!==previousGeneration)window.__badocCfr1ResetObservedAt=Date.now();
     window.__badocCfr1ResetGeneration=generation;
     window.__badocCfr1ResetPending=state?.resetPending===true;
     if(window.__badocCfr1ResetPending)return null;
@@ -191,7 +193,14 @@
         }
         const generation=Number(window.__badocCfr1ResetGeneration||0);
         const localGeneration=Number(ledger?._resetGeneration??generation);
-        if(localGeneration!==generation)throw Error("This device has a pre-reset CFR1 ledger; refresh the parcel data before publishing");
+        if(localGeneration!==generation){
+          // Never re-stamp or upload pre-reset membership. Defer until a
+          // completed full Sync All after this reset has been observed.
+          console.info("CFR1 publish deferred: this device's ledger predates the shared reset. Run Sync All to rebuild it before cloud publishing.");
+          const status=document.getElementById("cfr1CloudSyncStatus");
+          if(status)status.textContent="CFR1 needs Sync All after reset — cloud publish paused";
+          return;
+        }
         const publishLedger={...ledger,_resetGeneration:generation};
         const today=String(publishLedger?.date||"");
         const cloudToday=String(cloud?.date||"");
