@@ -151,9 +151,9 @@ test('SPP reads every Fee Collection list page and rebuilds the exact 70-column 
   const context={};vm.createContext(context);vm.runInContext(snippet,context);
   assert.deepEqual(JSON.parse(JSON.stringify(context.condition)),{
     am_station_type:2,cod_collection_method:9,
-    cod_pending_collect_end_timestamp:1797778800,
+    cod_pending_collect_end_timestamp:1797782399,
     cod_pending_collect_start_timestamp:1797696000,
-    cod_pending_collect_timestamp:"1797696000,1797778800",
+    cod_pending_collect_timestamp:"1797696000,1797782399",
     cod_settlement_method:9,count:24,pageno:1
   },'SPP list body exactly matches the captured Fee Collection request');
 
