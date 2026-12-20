@@ -5277,6 +5277,13 @@ async function runFinanceSpxExportJob(job) {
     console.error("BADOC SPX Finance export failed:",error);
     send("BADOC_SPX_FINANCE_ERROR",{message:error?.message||String(error)});
   } finally {
+    // Keep one debugger attachment for this job so Chrome shows its debugger
+    // warning once, then detach before restoring the user's previous tab.
+    if(job.trustedDebuggerAttached&&Number(job.trustedDebuggerTabId)===tabId){
+      try{await chrome.debugger.detach({tabId});}catch(_){}
+      job.trustedDebuggerAttached=false;
+      job.trustedDebuggerTabId=0;
+    }
     // Trusted CDP mouse input requires the SPX tab to be active. Restore the tab
     // that was active before Finance briefly activated SPX, unless the user has
     // already switched to another tab themselves.
@@ -6045,14 +6052,18 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 
-async function dispatchFinanceTrustedMouseInput(tabId,action,x,y){
+async function dispatchFinanceTrustedMouseInput(job,tabId,action,x,y){
   const debuggee={tabId:Number(tabId)};
   if(!Number.isInteger(debuggee.tabId)||debuggee.tabId<=0)throw new Error("Invalid SPX tab for trusted mouse input.");
   if(!chrome.debugger?.attach||!chrome.debugger?.sendCommand)throw new Error("Chrome trusted mouse input is unavailable. Reload Badoc Hub Extension and approve its Debugger permission.");
-  let attached=false;
   try{
-    await chrome.debugger.attach(debuggee,"1.3");
-    attached=true;
+    if(!job?.trustedDebuggerAttached){
+      await chrome.debugger.attach(debuggee,"1.3");
+      job.trustedDebuggerAttached=true;
+      job.trustedDebuggerTabId=debuggee.tabId;
+    }else if(Number(job.trustedDebuggerTabId)!==debuggee.tabId){
+      throw new Error("The active Finance debugger session is attached to a different tab.");
+    }
     await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mouseMoved",x,y,button:"none",buttons:0});
     if(action==="hover"){
       await new Promise(resolve=>setTimeout(resolve,650));
@@ -6071,10 +6082,9 @@ async function dispatchFinanceTrustedMouseInput(tabId,action,x,y){
       (/(another debugger|already attached|debugger is attached)/i.test(detail)
         ?" Close Chrome DevTools attached to this SPX tab, then retry."
         :" Confirm the updated extension's Debugger permission, then reload SPX and retry."));
-  }finally{
-    if(attached){try{await chrome.debugger.detach(debuggee);}catch(_){}}
   }
 }
+
 
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type!=="BADOC_FINANCE_TRUSTED_INPUT")return false;
@@ -6108,7 +6118,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
         }
         await chrome.tabs.update(tabId,{active:true});
       }
-      const result=await dispatchFinanceTrustedMouseInput(tabId,action,Math.round(x),Math.round(y));
+      const result=await dispatchFinanceTrustedMouseInput(job,tabId,action,Math.round(x),Math.round(y));
       sendResponse({...result,requestId});
     }catch(error){sendResponse({ok:false,requestId,error:String(error?.message||error)});}
   })();
