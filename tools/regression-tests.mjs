@@ -89,7 +89,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(financeChromeRawFeeTicketApi,/waitForAssignmentTaskMediaId/);
   assert.match(financeChromeRawFeeTicketApi,/getSignedDownloadUrl/);
   assert.match(financeChrome,/async function downloadFinanceFeeTicketTaskFile\(task, taskId/);
-  assert.match(financeChrome,/downloads\\/export\\/\\(\\d\\{4\\}\\)/);
+  assert.ok(financeChrome.includes("PH_fee_ticket_"),"Fee Ticket native filename pattern is present");
   assert.match(financeChromeRawFeeTicketApi,/completedTask\.media_id/);
   assert.match(financeChromeRawFeeTicketApi,/downloadFinanceFeeTicketTaskFile\(/);
   assert.match(financeChromeRawFeeTicketApi,/neither a recognized direct file_name nor a media_id/);
