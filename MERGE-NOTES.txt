@@ -1,3 +1,11 @@
+UPDATE — 2026-12-20 · Native raw Fee Ticket API for EOD (Chrome 2.17)
+- Replaced the fragile EOD Receipt Ticket dropdown/Confirm automation with the observed SPX POST endpoint /api/spx/financev2/adminapi/async/export/fee_ticket.
+- Reproduces the captured condition.eq payload with the SPX default rolling seven-day mtime range, page 1, and page size 24.
+- Captures task_id, polls the SPX export task, waits for media_id, obtains the signed download URL, and downloads the raw CSV through the signed-in SPX session.
+- No status/payment/report filtering is performed in the extension before the raw CSV is handed to Badoc Hub. Existing Manila-date and report-specific filters remain dashboard-side.
+- SPP and SPM retain their existing native export flow; their API endpoints have not yet been independently captured.
+- Chrome extension version bumped to 2.17; the package workflow regenerates the embedded Chrome bridge and ZIP.
+
 UPDATE — 2026-12-20 · Raw SPX Finance export with Badoc Hub local filtering (Chrome 2.16 / Firefox 69.5.42)
 - Replaced the fragile Finance dropdown/date/search automation with the native Vue export command pattern already proven by Assigned Today/TO List: locate the report Export component, call handleCommand("Export"), find its Confirm component, and invoke confirm() while capturing its native exportFunction response.
 - The Finance page is no longer modified by the exporter: no SPX date, status, payment-method, or collection-status filters are changed. The raw export uses the SPX component's default form values.
