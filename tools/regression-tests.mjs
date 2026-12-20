@@ -74,7 +74,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes('if(reportKey==="spp"||reportKey==="spm"){'));
   assert.ok(reportsRuntime.includes("All downloaded SPX rows and original columns copied without local filtering."));
   assert.ok(reportsRuntime.includes("no local date or QRPH filtering"));
-  assert.ok(reportsRuntime.includes('summary:"All downloaded SPX rows copied without local filtering."'));
+  assert.ok(reportsRuntime.includes('summary:"All downloaded SPX rows and original columns copied without local filtering."'));
   assert.ok(reportsRuntime.includes("return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);"));
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
   assert.ok(reportsRuntime.includes('const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,String(data.selectedDate||"")):null;'));
