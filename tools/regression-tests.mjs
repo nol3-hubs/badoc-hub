@@ -59,12 +59,9 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
-  assert.match(reportsRuntime,/COD Collection Method/);
-  assert.match(reportsRuntime,/COD Settlement Method/);
-  assert.match(reportsRuntime,/Fully Collected/);
-  assert.match(reportsRuntime,/Asia\/Manila/);
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
     const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
+    assert.match(job,/financeExportRoot=await waitFor/);
     assert.match(job,/dropdownVm\.handleCommand\.call\(dropdownVm,"Export"\)/);
     assert.match(job,/financeExportVm\.confirm\.call\(financeExportVm\)/);
     assert.match(job,/financeExportVm\.exportFunction=async function/);
@@ -73,16 +70,38 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
     assert.match(job,/waitForAssignedTodayExportTask\(taskId/);
     assert.match(job,/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance "\+spec.label\)/);
     assert.match(job,/getSignedDownloadUrl\(taskId,mediaInfo\.source,mediaInfo\.mediaId\)/);
-    assert.doesNotMatch(job,/dispatchPointerActivation|requestTrustedMouseInput|collectExportOptions/);
+    assert.doesNotMatch(job,/dispatchPointerActivation|requestTrustedMouseInput|collectExportOptions|progress\("date-filter"/);
     assert.match(job,/restoreRoute=!location\.hash\.includes\(config\.route\)/);
     assert.match(job,/location\.hash=originalHash/);
     assert.doesNotMatch(job,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
   }
   assert.ok(!chromeExtensionManifest.permissions.includes('debugger'));
 });
-test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
-  assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
-  assert.doesNotMatch(embeddedFinanceBackground,/countExportClick/);
+test('Finance local filters apply the Manila date and EOD, SPP, and SPM rules',()=>{
+  const start=reportsRuntime.indexOf('function financeLocalNorm(value){');
+  const end=reportsRuntime.indexOf('let financeSpXReportButton=null;',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const context={};vm.createContext(context);
+  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;',context);
+  const eod=context.filterFinanceRowsLocally([
+    {'Update Time':'2026-12-20 08:00:00','Status':'Delivered','OID':'1'},
+    {'Update Time':'2026-12-19 23:59:00','Status':'OnHold','OID':'2'},
+    {'Update Time':'2026-12-20 12:00:00','Status':'Cancelled','OID':'3'}
+  ],'eod','2026-12-20');
+  assert.deepEqual(Array.from(eod.rows,row=>row.OID),['1','3'],'EOD keeps every status but only the selected Manila date');
+  const spp=context.filterFinanceRowsLocally([
+    {'COD Delivered Time':'2026-12-20 08:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'1'},
+    {'COD Delivered Time':'2026-12-20 09:00:00','COD Collection Method':'Cash','COD Settlement Method':'QRPH','OID':'2'},
+    {'COD Delivered Time':'2026-12-19 23:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'3'}
+  ],'spp','2026-12-20');
+  assert.deepEqual(Array.from(spp.rows,row=>row.OID),['1'],'SPP requires QRPH collection and settlement on the selected date');
+  const spm=context.filterFinanceRowsLocally([
+    {'Date':'2026-12-20','Collection Status':'Fully Collected','OID':'1'},
+    {'Date':'2026-12-20','Collection Status':'Partially Collected','OID':'2'},
+    {'Date':'2026-12-19','Collection Status':'Fully Collected','OID':'3'}
+  ],'spm','2026-12-20');
+  assert.deepEqual(Array.from(spm.rows,row=>row.OID),['1'],'SPM requires Fully Collected on the selected date');
+  assert.throws(()=>context.filterFinanceRowsLocally([{'Status':'Delivered'}],'eod','2026-12-20'),/missing its date column/);
 });
 test('Finance EOD, SPP, and SPM retain all native SPX report routes',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
@@ -92,6 +111,72 @@ test('Finance EOD, SPP, and SPM retain all native SPX report routes',()=>{
   assert.match(financeChrome,/BADOC_FINANCE_SPX_RESULT_V1/);
   assert.match(financeFirefox,/BADOC_FINANCE_SPX_RESULT_V1/);
 });
+const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
+function extract(startMarker,endMarker){
+  const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
+  const end=core.indexOf(endMarker,start);assert.notEqual(end,-1,`missing ${endMarker}`);
+  return core.slice(start,end);
+}
+const sandbox={window:{},norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),spxTN:r=>String(r?.['SLS Tracking Number']??r?.['SPX TN']??r?.['Tracking Number']??'').trim().toUpperCase()};
+vm.createContext(sandbox);
+vm.runInContext(extract('function parseCSV(text){','\nwindow.__badocParseCSV=parseCSV;'),sandbox);
+vm.runInContext(extract('function badocPickupTimeValue(row){','\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;'),sandbox);
+vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBatches(){'),sandbox);
+
+
+function makeParcelImportHarness(){
+  const state={
+    batches:[],current:null,role:"Admin",window:{},saveCount:0,memoryOnlyStorage:false,
+    norm:sandbox.norm,spxTN:sandbox.spxTN,parseCSV:sandbox.parseCSV,
+    mergeParcelRowsPreservingPickup:sandbox.mergeParcelRowsPreservingPickup,
+    mergeRowsUnique:sandbox.mergeRowsUnique,
+    classify(rows){return {valid:rows.map(row=>({...row,_area:"Badoc"})),mis:[]};},
+    saveTownSettings(){},
+    async saveBatches(){state.saveCount++;return true;},
+    render(){},
+    showPage(){}
+  };
+  state.mergeAllBatches=function(){
+    const ordered=[...state.batches].sort((a,b)=>(a.time||0)-(b.time||0));
+    const rows=state.mergeRowsUnique(ordered.flatMap(batch=>Array.isArray(batch.rows)?batch.rows:[]));
+    const classified=state.classify(rows);
+    return {name:"Combined uploads",time:Date.now(),rows,valid:classified.valid,mis:classified.mis,combined:true};
+  };
+  vm.createContext(state);
+  vm.runInContext(extract('function parcelRowsEqual(a,b){','\nasync function importParcelCsvText'),state);
+  vm.runInContext(extract('async function importParcelCsvText','\nconst EXCEPTION_TN_KEY'),state);
+  return state;
+}
+
+function makeDashboardStatusHarness(exportRows){
+  const state={
+    window:{__badocOnholdExportRows:exportRows},
+    current:{valid:[],mis:[]},
+    norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),
+    spxTN:row=>String(row?.['SLS Tracking Number']??row?.['SPX TN']??row?.['Tracking Number']??'').trim().toUpperCase(),
+    isExceptionRow:()=>false,
+    badocLoadOnholdExportRows:()=>[],
+    badocOnholdStatus:row=>String(row?.['Parcel Status To']??'').trim().toUpperCase()==='ONHOLD',
+    allowedMap:()=>({BADOC:'Badoc'})
+  };
+  vm.createContext(state);
+  const metaStart=core.indexOf('const BADOC_ROW_META=new WeakMap();');
+  const metaEnd=core.indexOf('\nwindow.__badocRowMeta=badocRowMeta;',metaStart);
+  assert.notEqual(metaStart,-1,'parcel row metadata helper exists');
+  assert.notEqual(metaEnd,-1,'parcel row metadata helper boundary exists');
+  vm.runInContext(core.slice(metaStart,metaEnd),state);
+  const mergeStart=core.indexOf('function badocPickupTimeValue(row){');
+  const mergeEnd=core.indexOf('\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;',mergeStart);
+  assert.notEqual(mergeStart,-1,'parcel row merge helper exists');
+  assert.notEqual(mergeEnd,-1,'parcel row merge helper boundary exists');
+  vm.runInContext(core.slice(mergeStart,mergeEnd),state);
+  const rowsStart=core.indexOf('function getParcelCountRows(options={}){');
+  const rowsEnd=core.indexOf('\n// Parcel Records combines uploaded valid rows',rowsStart);
+  assert.notEqual(rowsStart,-1,'dashboard parcel population helper exists');
+  assert.notEqual(rowsEnd,-1,'dashboard parcel population helper boundary exists');
+  vm.runInContext(core.slice(rowsStart,rowsEnd),state);
+  return state;
+}
 
 test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
