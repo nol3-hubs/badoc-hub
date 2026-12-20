@@ -64,6 +64,10 @@ test('Chrome Finance dropdown uses trusted browser input instead of synthetic DO
   assert.match(jobBlock,/BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1/);
   assert.match(jobBlock,/requestTrustedMouseInput\("hover",activationTarget\)/);
   assert.match(jobBlock,/requestTrustedMouseInput\("click",activationTarget\)/);
+  assert.match(jobBlock,/requestTrustedMouseInput\("click",clickTarget\)/);
+  assert.match(jobBlock,/chrome\.tabs\.update\(tabId,\{active:true\}\)/);
+  assert.match(jobBlock,/job\.previousActiveTabId/);
+  assert.match(jobBlock,/chrome\.tabs\.update\(previousActiveTabId,\{active:true\}\)/);
   assert.match(jobBlock,/event\.isTrusted/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{

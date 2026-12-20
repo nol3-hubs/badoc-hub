@@ -5026,7 +5026,9 @@ async function runFinanceSpxExportJob(job) {
             }
             progress("export-menu","Finance Export menu opened. Selecting "+selectedExportOption+"…");
             try{clickTarget.scrollIntoView({block:"center",inline:"nearest"});}catch(_){}
-            clickTarget.click();await sleep(350);
+            progress("export-menu","Sending a trusted browser click to the selected Finance menu option…");
+            await requestTrustedMouseInput("click",clickTarget);
+            await sleep(350);
           }else{
             progress("export-menu","No Finance Export menu option appeared. Monitoring for a direct export response from the toolbar action…");
           }
@@ -5275,6 +5277,18 @@ async function runFinanceSpxExportJob(job) {
     console.error("BADOC SPX Finance export failed:",error);
     send("BADOC_SPX_FINANCE_ERROR",{message:error?.message||String(error)});
   } finally {
+    // Trusted CDP mouse input requires the SPX tab to be active. Restore the tab
+    // that was active before Finance briefly activated SPX, unless the user has
+    // already switched to another tab themselves.
+    const previousActiveTabId=Number(job.previousActiveTabId||0);
+    if(previousActiveTabId>0&&previousActiveTabId!==tabId){
+      try{
+        const activeNow=await chrome.tabs.query({active:true,windowId:Number(job.previousWindowId||0)});
+        if(Number(activeNow[0]?.id)===tabId){
+          await chrome.tabs.update(previousActiveTabId,{active:true});
+        }
+      }catch(_){}
+    }
     // The SPX tab belongs to the user. Never close or remove it.
     releaseActiveJob(job);
   }
@@ -6086,6 +6100,14 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     try{
       const tab=await chrome.tabs.get(tabId);
       if(!String(tab?.url||"").startsWith(SPX_ORIGIN+"/"))throw new Error("The trusted-input target is no longer the signed-in SPX tab.");
+      if(!tab.active){
+        const currentlyActive=await chrome.tabs.query({active:true,windowId:tab.windowId});
+        if(!job.previousActiveTabId&&currentlyActive[0]?.id&&Number(currentlyActive[0].id)!==tabId){
+          job.previousActiveTabId=Number(currentlyActive[0].id);
+          job.previousWindowId=Number(tab.windowId);
+        }
+        await chrome.tabs.update(tabId,{active:true});
+      }
       const result=await dispatchFinanceTrustedMouseInput(tabId,action,Math.round(x),Math.round(y));
       sendResponse({...result,requestId});
     }catch(error){sendResponse({ok:false,requestId,error:String(error?.message||error)});}
