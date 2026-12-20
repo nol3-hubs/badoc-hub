@@ -52,11 +52,20 @@ test('Extension status badge opens the update dialog by click or keyboard',()=>{
   assert.match(bridgeInstaller,/event\.key!=="Enter"&&event\.key!==" "/);
   assert.match(bridgeInstaller,/Click to open update options/);
 });
-test('Bridge installer exposes an in-place update action for the existing Chrome extension folder',()=>{
+test('Bridge installer remembers the selected folder and reloads Chrome plus the dashboard',()=>{
   assert.match(indexHtml,/id="badocSpxBridgeUpdateFolder"/);
   assert.match(bridgeInstaller,/badocSpxBridgeUpdateFolder.*addEventListener\("click",installBridgeDirectly\)/);
-  assert.match(bridgeInstaller,/Choose the existing Badoc Hub Extension folder that Chrome currently loads/);
+  assert.match(bridgeInstaller,/BADOC_BRIDGE_FOLDER_DB/);
+  assert.match(bridgeInstaller,/indexedDB\.open/);
+  assert.match(bridgeInstaller,/queryPermission/);
+  assert.match(bridgeInstaller,/requestPermission/);
+  assert.match(bridgeInstaller,/BADOC_RELOAD_EXTENSION/);
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
+  assert.match(financeChromeBridge,/BADOC_RELOAD_EXTENSION/);
+  assert.match(financeChrome,/chrome\.runtime\.reload\(\)/);
+  assert.equal(chromeExtensionManifest.version,'2.25');
+  assert.equal(embeddedFinanceBackground,financeChrome);
+  assert.equal(Buffer.from(embeddedBridgeFiles['content.js'],'base64').toString('utf8'),financeChromeBridge);
 });
 test('All Finance exports always use today\'s Manila date',()=>{
   for(const source of [financeChrome,financeFirefox]){
@@ -78,7 +87,7 @@ test('All Finance exports always use today\'s Manila date',()=>{
   assert.ok(spm.includes("mtime: [startMs, endMs]"));
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.24');
+  assert.equal(chromeExtensionManifest.version,'2.25');
   assert.equal(firefoxExtensionManifest.version,'69.5.48');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.24"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.48"/);
