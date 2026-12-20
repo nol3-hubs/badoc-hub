@@ -76,7 +76,7 @@
       }
       function filterFinanceRowsLocally(rows,reportKey,selectedDate){
         const config={
-          eod:{date:["Updated time","Update Time","UpdateTime","Updated Time","Update Date"],filters:[{aliases:["Status"],value:"Approved"}]},
+          eod:{date:["Updated time","Update Time","UpdateTime","Updated Time","Update Date"]},
           spp:{date:["COD Delivered Time","CODDeliveredTime","COD Delivered Date"],filters:[{aliases:["COD Collection Method","Collection Method"],value:"QRPH"},{aliases:["COD Settlement Method","Settlement Method"],value:"QRPH"}]},
           spm:{date:["Date","Collection Date","Collection Time"],filters:[{aliases:["Collection Status","Collection Status Name"],value:"Fully Collected"}]}
         }[String(reportKey||"")];
@@ -104,32 +104,21 @@
         return {rows:filtered,rawCount:rows.length,matchedCount:filtered.length,dateColumn:dateKey,summary:labels.join("; ")};
       }
 
-function financeEodCopyRows(rows,selectedDate){
+function financeSpmCopyRows(rows){
         const columns=[
-          {header:"Ticket no.",aliases:["Ticket no.","Ticket No.","Ticket number","ticket_no"]},
-          {header:"Num of orders",aliases:["Num of orders","Number of orders","Num Of Orders","num_of_orders","order_count"]},
-          {header:"Total amount",aliases:["Total amount","Total Amount","total_amount","Total Amount (PHP)"]},
-          {header:"Driver ID",aliases:["Driver ID","Driver Id","driver_id","driver_id__desc"]},
-          {header:"Driver",aliases:["Driver","Driver Name","driver_name","driver_name__desc","Rider Name"]},
-          {header:"Raised time",aliases:["Raised time","Raised Time","raised_time","create_time"]},
-          {header:"Updated time",aliases:["Updated time","Update Time","Updated Time","update_time","mtime"]},
-          {header:"Operator",aliases:["Operator","operator","operator_name"]},
-          {header:"Status",aliases:["Status","status","export_status"]},
-          {header:"Bank Account",aliases:["Bank Account","Bank Account Name","bank_account","bank_account_name"]},
-          {header:"Station Name",aliases:["Station Name","Driver Station","Station","station_name"]},
-          {header:"Fee Type",aliases:["Fee Type","fee_type"]},
-          {header:"Intended Date",aliases:[]}
+          {header:"Driver Id",aliases:["Driver Id","Driver ID","DriverId","driver_id","driver_id__desc","Rider ID"]},
+          {header:"Driver Name",aliases:["Driver Name","DriverName","driver_name","driver_name__desc","Rider Name","Courier Name"]},
+          {header:"Total COD amount(Delivered)",aliases:["Total COD amount(Delivered)","Total COD Amount (Delivered)","Total COD Amount Delivered","COD Amount (Delivered)","COD Delivered Amount","Total COD Delivered","total_cod_amount_delivered","total_cod_amount","cod_amount_delivered"]},
+          {header:"ASF Amount",aliases:["ASF Amount","ASF amount","asf_amount","Original ASF","original_asf","Shipment ASF Amount"]},
+          {header:"RSF Amount",aliases:["RSF Amount","RSF amount","rsf_amount","return_shipping_fee_amount","return_service_fee_amount"]}
         ];
         if(!Array.isArray(rows)||!rows.length)return [];
-        const dateMatch=String(selectedDate||"").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if(!dateMatch)throw new Error("EOD intended date is invalid. Expected YYYY-MM-DD internally.");
-        const intendedDate=dateMatch[2]+"-"+dateMatch[3]+"-"+dateMatch[1];
         const headers=Object.keys(rows.find(row=>row&&typeof row==="object")||{});
         const normalized=new Map(headers.map(header=>[financeLocalNorm(header),header]));
-        const resolved=columns.filter(column=>column.header!=="Intended Date").map(column=>{
+        const resolved=columns.map(column=>{
           const key=column.aliases.map(alias=>normalized.get(financeLocalNorm(alias))).find(Boolean);
           if(!key)throw new Error(
-            "EOD copy is missing the required column "+column.header+
+            "SPM copy is missing the required column "+column.header+
             ". Available SPX columns: "+headers.slice(0,50).join(", ")+"."
           );
           return {...column,key};
@@ -137,22 +126,21 @@ function financeEodCopyRows(rows,selectedDate){
         const projected=rows.map(row=>{
           const output={};
           for(const column of resolved)output[column.header]=row?.[column.key]??"";
-          output["Intended Date"]=intendedDate;
           return output;
         });
         projected.sort((a,b)=>{
-          const aName=String(a["Driver"]??"").trim();
-          const bName=String(b["Driver"]??"").trim();
-          if(!aName&&!bName)return String(a["Driver ID"]??"").localeCompare(String(b["Driver ID"]??""),undefined,{numeric:true,sensitivity:"base"});
+          const aName=String(a["Driver Name"]??"").trim();
+          const bName=String(b["Driver Name"]??"").trim();
+          if(!aName&&!bName)return String(a["Driver Id"]??"").localeCompare(String(b["Driver Id"]??""),undefined,{numeric:true,sensitivity:"base"});
           if(!aName)return 1;
           if(!bName)return -1;
           return aName.localeCompare(bName,undefined,{numeric:true,sensitivity:"base"})||
-            String(a["Driver ID"]??"").localeCompare(String(b["Driver ID"]??""),undefined,{numeric:true,sensitivity:"base"});
+            String(a["Driver Id"]??"").localeCompare(String(b["Driver Id"]??""),undefined,{numeric:true,sensitivity:"base"});
         });
         return projected;
       }
 
-            let financeSpXReportButton=null;
+      let financeSpXReportButton=null;
       let financeSpXReportPending=false;
       let financeSpXReportWatchdog=null;
       function clearFinanceSpXReportWatchdog(){
@@ -438,10 +426,10 @@ function financeEodCopyRows(rows,selectedDate){
                 if(button){button.disabled=false;button.textContent="⧉ "+label+" (0)";setStatus(button,summary,"warn");}
                 window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows",summary,[["Raw rows",local.rawCount.toLocaleString()],["Matched rows","0"],["Local filters",local.summary],["SPX file",String(data.fileName||"SPX export")]],"info");return;
               }
-              const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;
+              const copyRows=reportKey==="spm"?financeSpmCopyRows(rows):rows;
               const payload=rowsToTsv(copyRows);
               if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
+              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s) for "+String(data.selectedDate||"")+" · "+(reportKey==="spm"?"5 columns, Driver Name A–Z":"all report columns")+" · "+String(data.fileName||"SPX export")+".";
               const copied=await copyText(button,payload,copySuccessMessage);
               if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
               window.__badocOperationModalSetCopy?.(
@@ -449,9 +437,15 @@ function financeEodCopyRows(rows,selectedDate){
                 ()=>copyText(button,payload,copySuccessMessage)
               );
               financeSpXReportPending=false;financeSpXReportButton=null;
-              const summary="SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
-              if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
-              window.__badocOperationModalFinish?.("SPX "+label+" Copied",summary,[["Raw rows",local.rawCount.toLocaleString()],["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["Local filters",local.summary],["SPX file",String(data.fileName||"")]],"success");
+              if(reportKey==="spm"){
+                const summary="SPX SPM copied · "+rows.length.toLocaleString()+" row(s).";
+                if(button){button.disabled=false;button.textContent="⧉ SPM ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
+                window.__badocOperationModalFinish?.("SPX SPM Copied",rows.length.toLocaleString()+" row(s) copied · 5 columns · Driver Name A–Z.",[],"success");
+              }else{
+                const summary="SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
+                if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
+                window.__badocOperationModalFinish?.("SPX "+label+" Copied",summary,[["Raw rows",local.rawCount.toLocaleString()],["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["Local filters",local.summary],["SPX file",String(data.fileName||"")]],"success");
+              }
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
           })();
           return;
