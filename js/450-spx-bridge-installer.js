@@ -200,6 +200,16 @@ const BRIDGE_VERSION="1";
       el.id="badocExtensionVersionStatus";
       el.setAttribute("role","status");
       el.style.cssText="display:inline-flex;align-items:center;gap:7px;margin-left:10px;padding:7px 11px;border:1px solid var(--line,#334155);border-radius:10px;font-size:11px;font-weight:700;line-height:1.4;width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;white-space:nowrap;overflow:hidden;text-overflow:clip;vertical-align:middle;flex:0 1 auto;box-sizing:border-box";
+      el.setAttribute("role","button");
+      el.tabIndex=0;
+      el.setAttribute("aria-label","Extension status. Click to open extension update options.");
+      el.style.cursor="pointer";
+      el.addEventListener("click",()=>{if(!isAndroid)openBridgeInstaller();});
+      el.addEventListener("keydown",event=>{
+        if(event.key!=="Enter"&&event.key!==" ")return;
+        event.preventDefault();
+        if(!isAndroid)openBridgeInstaller();
+      });
       el.addEventListener("mouseenter",()=>{const track=el.querySelector(".badoc-extension-status-track");if(track)track.style.animationPlayState="paused";});
       el.addEventListener("mouseleave",()=>{const track=el.querySelector(".badoc-extension-status-track");if(track)track.style.animationPlayState="running";});
       const anchor=document.getElementById("top-header-info")||document.querySelector(".top .top-header-info");
@@ -253,7 +263,7 @@ const BRIDGE_VERSION="1";
       style.textContent="@keyframes badocExtensionStatusMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}@keyframes badocExtensionCheckSpin{to{transform:rotate(360deg)}}#badocExtensionVersionStatus:hover .badoc-extension-status-track{animation-play-state:paused!important}";
       document.head.appendChild(style);
     }
-    el.title=isAndroid?"Android cloud-only mode; desktop extension checks are disabled.":"Detected extension version: "+(installedPackageVersion||"unknown")+" · Required: "+requiredPackageVersion+" · Hover to pause";
+    el.title=isAndroid?"Android cloud-only mode; desktop extension checks are disabled.":"Detected extension version: "+(installedPackageVersion||"unknown")+" · Required: "+requiredPackageVersion+" · Click to open update options";
   }
   function checkBridgeInstalled(timeout=BRIDGE_CHECK_TIMEOUT){
     if(isAndroid){

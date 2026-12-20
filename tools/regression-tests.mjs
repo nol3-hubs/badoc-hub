@@ -38,6 +38,12 @@ const embeddedBridgeFilesMatch=embeddedBridgeFilesSource.match(/^window\.BADOC_B
 assert.ok(embeddedBridgeFilesMatch,'embedded Chrome bridge files are generated');
 const embeddedBridgeFiles=JSON.parse(embeddedBridgeFilesMatch[1]);
 const embeddedFinanceBackground=Buffer.from(embeddedBridgeFiles['background.js']||'','base64').toString('utf8');
+test('Extension status badge opens the update dialog by click or keyboard',()=>{
+  assert.match(bridgeInstaller,/el\.setAttribute\("role","button"\)/);
+  assert.match(bridgeInstaller,/el\.addEventListener\("click",\(\)=>\{if\(!isAndroid\)openBridgeInstaller\(\);\}\)/);
+  assert.match(bridgeInstaller,/event\.key!=="Enter"&&event\.key!==" "/);
+  assert.match(bridgeInstaller,/Click to open update options/);
+});
 test('Bridge installer exposes an in-place update action for the existing Chrome extension folder',()=>{
   assert.match(indexHtml,/id="badocSpxBridgeUpdateFolder"/);
   assert.match(bridgeInstaller,/badocSpxBridgeUpdateFolder.*addEventListener\("click",installBridgeDirectly\)/);
