@@ -601,69 +601,174 @@
   </div>
 </section>
 <section id="reports" class="page">
-  <div class="card reports-workspace" style="padding:20px;min-height:260px">
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-      <span aria-hidden="true" style="font-size:22px;line-height:1">▤</span>
-      <h2 style="margin:0">Reports</h2>
-    </div>
-    <p style="margin:0;color:var(--muted)">Select a report category, then copy its data.</p>
-    
-    <div class="reports-tabs" role="tablist" aria-label="Report categories">
-      <button type="button" class="reports-tab" id="report-tab-nol3" role="tab" aria-selected="true" aria-controls="report-panel-nol3" tabindex="0" data-report-tab="nol3">NOL3 Dashboard</button>
-      <button type="button" class="reports-tab" id="report-tab-hourly" role="tab" aria-selected="false" aria-controls="report-panel-hourly" tabindex="-1" data-report-tab="hourly">Hourly</button>
-      <button type="button" class="reports-tab" id="report-tab-pickup" role="tab" aria-selected="false" aria-controls="report-panel-pickup" tabindex="-1" data-report-tab="pickup">Pickup</button>
-      <button type="button" class="reports-tab" id="report-tab-performance" role="tab" aria-selected="false" aria-controls="report-panel-performance" tabindex="-1" data-report-tab="performance">Performance</button>
-      <button type="button" class="reports-tab" id="report-tab-consolidated" role="tab" aria-selected="false" aria-controls="report-panel-consolidated" tabindex="-1" data-report-tab="consolidated">Consolidated</button>
-      <button type="button" class="reports-tab" id="report-tab-finance" role="tab" aria-selected="false" aria-controls="report-panel-finance" tabindex="-1" data-report-tab="finance">Finance</button>
-    </div>
+  <div class="card reports-workspace">
+    <header class="reports-hero">
+      <div class="reports-hero-main">
+        <span class="reports-hero-mark" aria-hidden="true">▤</span>
+        <div class="reports-hero-copy">
+          <span class="reports-eyebrow">BADOC HUB · OPERATIONS REPORTING</span>
+          <h2>Report Center</h2>
+          <p>Generate, filter, and copy operational reports from SPX in one place.</p>
+        </div>
+      </div>
+      <div class="reports-hero-stats" aria-label="Report Center overview">
+        <div class="reports-hero-stat"><strong>6</strong><span>Categories</span></div>
+        <div class="reports-hero-stat"><strong>12</strong><span>Report actions</span></div>
+        <div class="reports-hero-stat"><strong>3</strong><span>Finance exports</span></div>
+      </div>
+    </header>
 
-    <div id="report-panel-nol3" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-nol3" data-report-panel="nol3">
-      <div class="reports-group">
-        <h4>Inventory</h4>
-        <div class="reports-copy-grid">
-          <button type="button" class="reports-copy-btn" data-report-copy="lm-inventory">⧉ LM HUB INVENTORY</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="fm-inventory">⧉ FM HUB INVENTORY</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="pickup-task-management">⧉ PICKUP TASK MANAGEMENT</button>
+    <div class="reports-content">
+      <div class="reports-section-intro">
+        <div>
+          <span class="reports-section-kicker">REPORT LIBRARY</span>
+          <h3>Choose a report category</h3>
+          <p>Select a category, then run the report action you need.</p>
         </div>
-        <div class="reports-source-note">LM HUB INVENTORY copies filtered Planning Board parcel rows. FM HUB INVENTORY and PICKUP TASK MANAGEMENT use the same Pickup menu copy source, row filters, and TSV formatting.</div>
+        <div class="reports-howto"><span aria-hidden="true">ⓘ</span> Report actions use your existing Badoc Hub data and SPX connection.</div>
       </div>
-      <div class="reports-group">
-        <h4>Hourly AT</h4>
-        <div class="reports-copy-grid">
-          <button type="button" class="reports-copy-btn" data-report-copy="assignment-task">⧉ Assignment Task</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="batch-search-result">⧉ Batch Search Result</button>
-        </div>
-      </div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
-    </div>
 
-    <div id="report-panel-hourly" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-hourly" data-report-panel="hourly" hidden>
-      <div class="reports-group"><h3>Hourly</h3><div class="reports-copy-grid" style="margin-top:12px"><button type="button" class="reports-copy-btn" data-report-copy="hourly">⧉ Hourly</button></div></div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
-    </div>
-    <div id="report-panel-pickup" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-pickup" data-report-panel="pickup" hidden>
-      <div class="reports-group"><h3>Pickup</h3><div class="reports-copy-grid" style="margin-top:12px"><button type="button" class="reports-copy-btn" data-report-copy="pickup">⧉ Pickup</button></div></div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
-    </div>
-    <div id="report-panel-performance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-performance" data-report-panel="performance" hidden>
-      <div class="reports-group"><h3>Performance</h3><div class="reports-copy-grid" style="margin-top:12px"><button type="button" class="reports-copy-btn" data-report-copy="performance">⧉ Performance</button></div></div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
-    </div>
-    <div id="report-panel-consolidated" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-consolidated" data-report-panel="consolidated" hidden>
-      <div class="reports-group"><h3>Consolidated</h3><div class="reports-copy-grid" style="margin-top:12px"><button type="button" class="reports-copy-btn" data-report-copy="consolidated">⧉ Consolidated</button></div></div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
-    </div>
-    <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
-      <div class="reports-group">
-        <h3>Finance</h3>
-        <p class="reports-source-note">Export raw SPX Finance reports. Badoc Hub applies the Manila date and report-specific filters locally before copying.</p>
-        <div class="reports-copy-grid" style="margin-top:12px">
-          <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ EOD</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ SPP</button>
-          <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ SPM</button>
-        </div>
+      <div class="reports-tabs" role="tablist" aria-label="Report categories">
+        <button type="button" class="reports-tab" id="report-tab-nol3" role="tab" aria-selected="true" aria-controls="report-panel-nol3" tabindex="0" data-report-tab="nol3">NOL3 Dashboard</button>
+        <button type="button" class="reports-tab" id="report-tab-hourly" role="tab" aria-selected="false" aria-controls="report-panel-hourly" tabindex="-1" data-report-tab="hourly">Hourly</button>
+        <button type="button" class="reports-tab" id="report-tab-pickup" role="tab" aria-selected="false" aria-controls="report-panel-pickup" tabindex="-1" data-report-tab="pickup">Pickup</button>
+        <button type="button" class="reports-tab" id="report-tab-performance" role="tab" aria-selected="false" aria-controls="report-panel-performance" tabindex="-1" data-report-tab="performance">Performance</button>
+        <button type="button" class="reports-tab" id="report-tab-consolidated" role="tab" aria-selected="false" aria-controls="report-panel-consolidated" tabindex="-1" data-report-tab="consolidated">Consolidated</button>
+        <button type="button" class="reports-tab" id="report-tab-finance" role="tab" aria-selected="false" aria-controls="report-panel-finance" tabindex="-1" data-report-tab="finance">Finance</button>
       </div>
-      <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+
+      <div id="report-panel-nol3" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-nol3" data-report-panel="nol3">
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">▦</span><div><h3>NOL3 Dashboard</h3><p>Core inventory, assignment, and batch-search reports.</p></div></div>
+          <span class="reports-category-count">5 actions</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Inventory</h4><span>3 reports</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">◇</span><div><span class="reports-action-type">INVENTORY</span><p>Filtered Planning Board parcel rows.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="lm-inventory">⧉ LM HUB INVENTORY</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">⬡</span><div><span class="reports-action-type">INVENTORY</span><p>Pickup menu source with existing row filters.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="fm-inventory">⧉ FM HUB INVENTORY</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">PICKUP TASKS</span><p>Filtered Pickup menu task records.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="pickup-task-management">⧉ PICKUP TASK MANAGEMENT</button>
+            </article>
+          </div>
+          <div class="reports-source-note">LM Hub Inventory copies filtered Planning Board parcel rows. FM Hub Inventory and Pickup Task Management retain the existing Pickup menu source, row filters, and TSV formatting.</div>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Hourly AT</h4><span>2 reports</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▣</span><div><span class="reports-action-type">ASSIGNMENT</span><p>SPX Assignment Task export for the Manila report date.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="assignment-task">⧉ Assignment Task</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">⌕</span><div><span class="reports-action-type">BATCH SEARCH</span><p>Search results based on Assignment Task tracking numbers.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="batch-search-result">⧉ Batch Search Result</button>
+            </article>
+          </div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
+
+      <div id="report-panel-hourly" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-hourly" data-report-panel="hourly" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">◷</span><div><h3>Hourly</h3><p>Hourly operational report data.</p></div></div>
+          <span class="reports-category-count">1 action</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Hourly Report</h4><span>DATA COPY</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">◷</span><div><span class="reports-action-type">HOURLY DATA</span><p>Copies the connected hourly rows or report table.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="hourly">⧉ Hourly</button>
+            </article>
+          </div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
+
+      <div id="report-panel-pickup" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-pickup" data-report-panel="pickup" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">↗</span><div><h3>Pickup</h3><p>Pickup order and task records.</p></div></div>
+          <span class="reports-category-count">1 action</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Pickup Report</h4><span>DATA COPY</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">↗</span><div><span class="reports-action-type">PICKUP DATA</span><p>Uses the existing Pickup Copy for Sheet action.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="pickup">⧉ Pickup</button>
+            </article>
+          </div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
+
+      <div id="report-panel-performance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-performance" data-report-panel="performance" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">↗</span><div><h3>Performance</h3><p>Daily rider performance reporting.</p></div></div>
+          <span class="reports-category-count">1 action</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Rider Performance</h4><span>DATA COPY</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▥</span><div><span class="reports-action-type">RIDER METRICS</span><p>Copies the daily rider performance table.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="performance">⧉ Performance</button>
+            </article>
+          </div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
+
+      <div id="report-panel-consolidated" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-consolidated" data-report-panel="consolidated" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">▱</span><div><h3>Consolidated</h3><p>Combined parcel records from loaded batches.</p></div></div>
+          <span class="reports-category-count">1 action</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>Consolidated Parcel Data</h4><span>DATA COPY</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▱</span><div><span class="reports-action-type">COMBINED DATA</span><p>Copies the merged parcel rows from loaded batches.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="consolidated">⧉ Consolidated</button>
+            </article>
+          </div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
+
+      <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">₱</span><div><h3>Finance</h3><p>SPX Finance exports with existing report-specific formatting and filters.</p></div></div>
+          <span class="reports-category-count">3 exports</span>
+        </div>
+        <div class="reports-group">
+          <div class="reports-group-heading"><h4>SPX Finance Exports</h4><span>SPX BRIDGE</span></div>
+          <div class="reports-copy-grid">
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">DRIVER ACCOUNT</span><p>Driver-account export formatted for the EOD output.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ EOD</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▧</span><div><span class="reports-action-type">RAW EXPORT</span><p>Copies downloaded SPP rows and original columns.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ SPP</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">₱</span><div><span class="reports-action-type">FEE TICKET</span><p>Applies the selected Manila date and Approved status filter.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ SPM</button>
+            </article>
+          </div>
+          <div class="reports-source-note">Finance exports continue to use your existing signed-in SPX tab. No new tab is opened by these report actions.</div>
+        </div>
+        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      </div>
     </div>
   </div>
 
