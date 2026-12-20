@@ -59,12 +59,12 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
 test('Chrome Finance dropdown uses trusted browser input instead of synthetic DOM events',()=>{
   const jobBlock=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxExportJob(job) {"),financeChrome.indexOf("async function runParcelSecondaryJob(job) {"));
   assert.ok(chromeExtensionManifest.permissions.includes('debugger'));
-  assert.match(financeChrome,/chrome\\.debugger\\.attach/);
-  assert.match(financeChrome,/Input\\.dispatchMouseEvent/);
+  assert.match(financeChrome,/chrome\.debugger\.attach/);
+  assert.match(financeChrome,/Input\.dispatchMouseEvent/);
   assert.match(jobBlock,/BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1/);
-  assert.match(jobBlock,/requestTrustedMouseInput\\("hover",activationTarget\\)/);
-  assert.match(jobBlock,/requestTrustedMouseInput\\("click",activationTarget\\)/);
-  assert.match(jobBlock,/event\\.isTrusted/);
+  assert.match(jobBlock,/requestTrustedMouseInput\("hover",activationTarget\)/);
+  assert.match(jobBlock,/requestTrustedMouseInput\("click",activationTarget\)/);
+  assert.match(jobBlock,/event\.isTrusted/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
