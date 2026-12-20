@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Badoc Hub Extension",
-  "version": "2.15",
+  "version": "2.16",
   "description": "Badoc Hub extension with SPX exports, live Pickup Info, and parallel Sync All job support.",
   "permissions": [
     "cookies",
     "scripting",
     "tabs",
     "storage",
-    "activeTab",
-    "debugger"
+    "activeTab"
   ],
   "host_permissions": [
     "https://spx.shopee.ph/*",

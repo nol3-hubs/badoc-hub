@@ -1,3 +1,12 @@
+UPDATE — 2026-12-20 · Raw SPX Finance export with Badoc Hub local filtering (Chrome 2.16 / Firefox 69.5.42)
+- Replaced the fragile Finance dropdown/date/search automation with the native Vue export command pattern already proven by Assigned Today/TO List: locate the report Export component, call handleCommand("Export"), find its Confirm component, and invoke confirm() while capturing its native exportFunction response.
+- The Finance page is no longer modified by the exporter: no SPX date, status, payment-method, or collection-status filters are changed. The raw export uses the SPX component's default form values.
+- Reuses the Assigned Today SPX task pipeline for task_id polling, media_id hydration, signed download URL lookup, and file download.
+- Badoc Hub filters downloaded rows locally using the selected Manila report date; SPP requires QRPH collection and settlement methods; SPM requires Collection Status = Fully Collected; EOD keeps all statuses.
+- Missing required CSV columns produce an explicit error rather than silently copying incorrectly filtered data.
+- Removed the Chrome Debugger permission and trusted-input/dropdown-click path. No tab activation or synthetic input is required.
+- Chrome bumped to 2.16; Firefox bumped to 69.5.42.
+
 UPDATE — 2026-12-20 · Trusted Chrome input for SPX Finance dropdown (Chrome 2.15)
 - Repeated Finance diagnostics showed the arrow received DOM-dispatched pointer and mouse events but SPX did not open the menu or issue an export API request. These events are synthetic and are not trusted browser input.
 - Chrome Finance now relays a tightly scoped trusted-input request from the SPX MAIN world through the isolated extension bridge to the service worker.

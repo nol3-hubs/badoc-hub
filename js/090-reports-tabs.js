@@ -57,6 +57,53 @@
         return Array.isArray(value)?value:[];
       }
 
+
+      function financeLocalNorm(value){return String(value??"").normalize("NFKC").trim().toLowerCase().replace(/[^a-z0-9]/g,"");}
+      function financeDateKey(value){
+        const raw=String(value??"").trim();if(!raw)return "";
+        const direct=raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if(direct)return direct[1]+"-"+String(direct[2]).padStart(2,"0")+"-"+String(direct[3]).padStart(2,"0");
+        const slash=raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+        if(slash){const first=Number(slash[1]),second=Number(slash[2]),year=slash[3],month=first>12?second:first,day=first>12?first:second;return year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+        if(/^\d+(?:\.\d+)?$/.test(raw)){
+          const numeric=Number(raw),formatter=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"});
+          if(numeric>100000000000)return formatter.format(new Date(numeric));
+          if(numeric>1000000000)return formatter.format(new Date(numeric*1000));
+          if(numeric>20000&&numeric<80000)return new Date(Date.UTC(1899,11,30)+numeric*86400000).toISOString().slice(0,10);
+        }
+        const parsed=new Date(raw.includes("T")?raw:raw.replace(/\s+/,"T"));
+        return Number.isNaN(parsed.getTime())?"":new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(parsed);
+      }
+      function filterFinanceRowsLocally(rows,reportKey,selectedDate){
+        const config={
+          eod:{date:["Update Time","UpdateTime","Updated Time","Update Date"]},
+          spp:{date:["COD Delivered Time","CODDeliveredTime","COD Delivered Date"],filters:[{aliases:["COD Collection Method","Collection Method"],value:"QRPH"},{aliases:["COD Settlement Method","Settlement Method"],value:"QRPH"}]},
+          spm:{date:["Date","Collection Date","Collection Time"],filters:[{aliases:["Collection Status","Collection Status Name"],value:"Fully Collected"}]}
+        }[String(reportKey||"")];
+        if(!config)throw new Error("Unknown Finance report type for local filtering.");
+        const wantedDate=String(selectedDate||"").trim();
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(wantedDate))throw new Error("Choose a valid Manila report date before exporting Finance data.");
+        if(!Array.isArray(rows)||!rows.length)return {rows:[],rawCount:0,matchedCount:0,summary:"No raw rows were received."};
+        const headers=Object.keys(rows[0]||{}),keyFor=aliases=>{
+          const normalized=new Map(headers.map(header=>[financeLocalNorm(header),header]));
+          for(const alias of aliases){const key=normalized.get(financeLocalNorm(alias));if(key)return key;}return "";
+        };
+        const dateKey=keyFor(config.date);
+        if(!dateKey)throw new Error("The raw "+String(reportKey).toUpperCase()+" export is missing its date column ("+config.date.join(" / ")+"). Available columns: "+headers.slice(0,35).join(", ")+".");
+        const filterKeys=(config.filters||[]).map(filter=>{
+          const key=keyFor(filter.aliases);
+          if(!key)throw new Error("The raw "+String(reportKey).toUpperCase()+" export is missing the local filter column ("+filter.aliases.join(" / ")+"). Available columns: "+headers.slice(0,35).join(", ")+".");
+          return {...filter,key};
+        });
+        const filtered=rows.filter(row=>{
+          if(financeDateKey(row?.[dateKey])!==wantedDate)return false;
+          for(const filter of filterKeys){const actual=financeLocalNorm(row?.[filter.key]),wanted=financeLocalNorm(filter.value);if(filter.value==="QRPH"?!actual.includes(wanted):actual!==wanted)return false;}
+          return true;
+        });
+        const labels=["Manila date = "+wantedDate,...filterKeys.map(filter=>filter.key+" = "+filter.value)];
+        return {rows:filtered,rawCount:rows.length,matchedCount:filtered.length,dateColumn:dateKey,summary:labels.join("; ")};
+      }
+
       let financeSpXReportButton=null;
       let financeSpXReportPending=false;
       let financeSpXReportWatchdog=null;
@@ -328,40 +375,29 @@
           clearFinanceSpXReportWatchdog();
           (async()=>{
             try{
-              const csvText=String(data.csvText||"");
-              const rows=typeof parseCsvText==="function"?parseCsvText(csvText):[];
-              const reportKey=String(data.reportKey||"");
-              const label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey]||"Finance";
+              const csvText=String(data.csvText||""),rawRows=typeof parseCsvText==="function"?parseCsvText(csvText):[];
+              const reportKey=String(data.reportKey||""),label=({eod:"EOD",spp:"SPP",spm:"SPM"})[reportKey]||"Finance";
               const button=financeSpXReportButton||root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
+              if(!rawRows.length){
+                financeSpXReportPending=false;financeSpXReportButton=null;
+                if(button){button.disabled=false;button.textContent="⧉ "+label;setStatus(button,"SPX raw export returned no rows.","warn");}
+                window.__badocOperationModalFinish?.("SPX "+label+" · Empty Export","SPX returned no raw rows.",[["SPX file",String(data.fileName||"SPX export")]],"info");return;
+              }
+              const local=filterFinanceRowsLocally(rawRows,reportKey,String(data.selectedDate||"")),rows=local.rows;
               if(!rows.length){
-                financeSpXReportPending=false;
-                financeSpXReportButton=null;
-                if(button){
-                  button.disabled=false;
-                  button.textContent="⧉ "+label;
-                  setStatus(button,"SPX returned no rows for "+String(data.selectedDate||"")+" with the selected filters.","warn");
-                }
-                window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows","No rows were returned for "+String(data.selectedDate||"")+".",[],"info");
-                return;
+                financeSpXReportPending=false;financeSpXReportButton=null;
+                const summary="SPX raw export contained "+local.rawCount.toLocaleString()+" row(s), but 0 matched the Badoc Hub filters: "+local.summary+".";
+                if(button){button.disabled=false;button.textContent="⧉ "+label+" (0)";setStatus(button,summary,"warn");}
+                window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows",summary,[["Raw rows",local.rawCount.toLocaleString()],["Matched rows","0"],["Local filters",local.summary],["SPX file",String(data.fileName||"SPX export")]],"info");return;
               }
               const payload=rowsToTsv(rows);
-              if(!payload)throw new Error("The SPX "+label+" export could not be converted to spreadsheet rows.");
-              const copied=await copyText(button,payload,"Copied "+rows.length.toLocaleString()+" filtered "+label+" SPX row(s) for "+String(data.selectedDate||"")+" · "+String(data.fileName||"SPX export")+".");
-              if(!copied)throw new Error("The SPX export loaded, but clipboard copying failed. Check browser clipboard permissions and retry.");
-              financeSpXReportPending=false;
-              financeSpXReportButton=null;
-              const summary="SPX "+label+" export completed · "+rows.length.toLocaleString()+" row(s) copied for "+String(data.selectedDate||"")+" · Filters: "+String(data.filtersApplied||"SPX screen filters")+".";
-              if(button){
-                button.disabled=false;
-                button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";
-                setStatus(button,summary,"success");
-              }
-              window.__badocOperationModalFinish?.(
-                "SPX "+label+" Copied",
-                summary,
-                [["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["SPX file",String(data.fileName||"")]],
-                "success"
-              );
+              if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
+              const copied=await copyText(button,payload,"Copied "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" raw "+label+" SPX row(s) for "+String(data.selectedDate||"")+" · "+String(data.fileName||"SPX export")+".");
+              if(!copied)throw new Error("The SPX raw export loaded and filtered, but clipboard copying failed. Check browser clipboard permissions and retry.");
+              financeSpXReportPending=false;financeSpXReportButton=null;
+              const summary="SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
+              if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
+              window.__badocOperationModalFinish?.("SPX "+label+" Copied",summary,[["Raw rows",local.rawCount.toLocaleString()],["Rows copied",rows.length.toLocaleString()],["Report date",String(data.selectedDate||"")],["Local filters",local.summary],["SPX file",String(data.fileName||"")]],"success");
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
           })();
           return;

@@ -4176,13 +4176,6 @@ async function runFinanceSpxExportJob(job) {
           if(event.source!==window||event.origin!==location.origin||!data||
              String(data.token||"")!==String(progressToken||"")||
              String(data.reportKey||"")!==String(reportKey||""))return;
-          if(data.source==="BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1"){
-            const request={type:"BADOC_FINANCE_TRUSTED_INPUT",token:String(progressToken||""),reportKey:String(reportKey||""),requestId:String(data.requestId||""),action:String(data.action||""),x:Number(data.x),y:Number(data.y)};
-            const reply=result=>{try{window.postMessage({source:"BADOC_FINANCE_TRUSTED_INPUT_RESULT_V1",token:String(progressToken||""),reportKey:String(reportKey||""),requestId:request.requestId,result:result&&typeof result==="object"?result:{ok:false,error:"Chrome did not return a trusted-input result."}},location.origin);}catch(_){}};
-            try{Promise.resolve(api.runtime.sendMessage(request)).then(reply,error=>reply({ok:false,error:String(error?.message||error)}));}
-            catch(error){reply({ok:false,error:String(error?.message||error)});}
-            return;
-          }
           let message=null;
           if(data.source==="BADOC_FINANCE_SPX_PROGRESS_V1"){
             message={
@@ -4275,898 +4268,122 @@ async function runFinanceSpxExportJob(job) {
             await waitFor(()=>location.hash.includes(config.route),30000,"SPX Finance route "+config.route);
           }
           progress("route-ready", "SPX "+config.label+" Finance page opened. Locating its filters…");
-        const findFormItem=label=>{
-          const wanted=norm(label);
-          const labelNode=Array.from(document.querySelectorAll(".ssc-form-item-label"))
-            .find(el=>visible(el)&&norm(el.textContent)===wanted);
-          if(!labelNode)return null;
-          const node=labelNode.closest(".ssc-form-item");
-          if(!node)return null;
-          return {node,label:labelNode,content:node.querySelector(".ssc-form-item-content")};
-        };
-        const setNativeValue=(input,value)=>{
-          const descriptor=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
-          if(descriptor?.set)descriptor.set.call(input,value);else input.value=value;
-          input.dispatchEvent(new Event("input",{bubbles:true}));
-          input.dispatchEvent(new Event("change",{bubbles:true}));
-          input.dispatchEvent(new Event("blur",{bubbles:true}));
-        };
-        progress("date-filter", "Looking for the SPX "+config.dateLabel+" date filter…");
-        const dateGroup=await waitFor(()=>findFormItem(config.dateLabel),25000,config.dateLabel+" date filter");
-        const getDateInputs=()=>Array.from(dateGroup.node.querySelectorAll("input")).filter(visible);
-        let dateInputs=getDateInputs();
-        if(dateInputs.length!==2)throw new Error("Expected two "+config.dateLabel+" date-range fields; found "+dateInputs.length+".");
-        progress("date-range", "Reading the "+config.dateLabel+" date range for "+selectedDate+"…");
-        const slashDate=selectedDate.replace(/-/g,"/");
-        const targetDay=String(Number(selectedDate.slice(8,10)));
-        const startTime="00:00:00";
-        const endTime="23:59:59";
-        const inputDateMatches=input=>String(input.value||"").replace(/-/g,"/").includes(slashDate);
-        const extractTime=value=>(String(value||"").match(/\b\d{2}:\d{2}:\d{2}\b/)||[])[0]||"";
-        const expectedTimes=[startTime,endTime];
-        const needsDate=!dateInputs.every(inputDateMatches);
-        const needsTime=!!config.dateTime&&dateInputs.some((input,index)=>extractTime(input.value)!==expectedTimes[index]);
-        if(needsDate||needsTime){
-          progress("calendar", "Opening the SPX "+config.dateLabel+" calendar…");
-          dateInputs[0].click();
-          await waitFor(()=>Array.from(document.querySelectorAll("li.ssc-date-table-date-cell-wrap")).some(visible),15000,config.dateLabel+" calendar");
-          if(needsDate){
-            const dateCells=Array.from(document.querySelectorAll("li.ssc-date-table-date-cell-wrap"))
-              .filter(el=>visible(el)&&norm(el.textContent)===targetDay)
-              .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
-            if(!dateCells.length)throw new Error("SPX calendar does not show day "+targetDay+" for "+selectedDate+".");
-            // SPX opens the selected start month on the left and the next month on the right.
-            progress("calendar-day", "Selecting "+selectedDate+" in the SPX "+config.dateLabel+" calendar…");
-            dateCells[0].click();
-            await sleep(300);
-          }
-          if(config.dateTime){
-            const timeInputs=Array.from(document.querySelectorAll("input"))
-              .filter(input=>visible(input)&&/^\d{2}:\d{2}:\d{2}$/.test(String(input.value||"")))
-              .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
-            if(timeInputs.length!==2)throw new Error("Expected two visible "+config.dateLabel+" time fields; found "+timeInputs.length+".");
-            progress("date-time", "Setting the full-day "+config.dateLabel+" time range…");
-            setNativeValue(timeInputs[0],startTime);
-            setNativeValue(timeInputs[1],endTime);
-            await sleep(250);
-            if(timeInputs[0].value!==startTime||timeInputs[1].value!==endTime){
-              throw new Error("SPX did not retain the "+config.dateLabel+" time range.");
-            }
-          }
-          const confirmNode=Array.from(document.querySelectorAll("span,div,button"))
-            .filter(el=>visible(el)&&norm(el.textContent)==="matukoy")
-            .sort((a,b)=>a.outerHTML.length-b.outerHTML.length)[0];
-          if(!confirmNode)throw new Error("SPX "+config.dateLabel+" calendar confirmation control (matukoy) was not found.");
-          confirmNode.click();
-          await sleep(500);
-          dateInputs=getDateInputs();
-        }
-        if(dateInputs.length!==2||!dateInputs.every(inputDateMatches)){
-          throw new Error("SPX did not retain "+config.dateLabel+" = "+selectedDate+". Current values: "+dateInputs.map(x=>x.value).join(" → "));
-        }
-        if(config.dateTime){
-          const retainedTimes=dateInputs.map(input=>extractTime(input.value));
-          if(retainedTimes.every(Boolean)&&
-             (retainedTimes[0]!==startTime||retainedTimes[1]!==endTime)){
-            throw new Error("SPX did not retain the full-day "+config.dateLabel+" time range. Current values: "+retainedTimes.join(" → "));
-          }
-        }
-        progress("date-confirmed", "SPX "+config.dateLabel+" date range confirmed. Applying report filters…");
-        const ensureFilter=async(label,value)=>{
-          progress("filter", "Setting SPX "+label+" to "+value+"…");
-          let group=findFormItem(label);
-          if(!group&&reportKey==="spp"&&(label==="COD Collection Method"||label==="COD Settlement Method")){
-            const moreNode=Array.from(document.querySelectorAll("span,div,button,a"))
-              .filter(el=>visible(el)&&norm(el.textContent)==="more")
-              .sort((a,b)=>a.outerHTML.length-b.outerHTML.length)[0];
-            if(!moreNode)throw new Error("SPX More filter control was not found before "+label+".");
-            (moreNode.closest("button,[role=button],a")||moreNode).click();
-            await waitFor(()=>findFormItem(label),10000,"SPX expanded "+label+" filter");
-            group=findFormItem(label);
-          }
-          if(!group)throw new Error("Could not locate the SPX "+label+" filter.");
-          const control=group.node.querySelector(".ssc-select-reference");
-          if(!control)throw new Error("SPX "+label+" is not an available custom dropdown.");
-          if(norm(control.textContent)===norm(value))return;
-          const controlRect=control.getBoundingClientRect();
-          control.click();
-          await sleep(300);
-          const wanted=norm(value);
-          const option=Array.from(document.querySelectorAll("span,li,div"))
-            .filter(el=>visible(el)&&norm(el.textContent)===wanted&&
-              !Array.from(el.children).some(child=>norm(child.textContent)===wanted))
-            .map(el=>{
-              const rect=el.getBoundingClientRect();
-              const dx=Math.max(controlRect.left-rect.right,0,rect.left-controlRect.right);
-              const dy=Math.max(controlRect.top-rect.bottom,0,rect.top-controlRect.bottom);
-              return {el,dx,dy,distance:dx+dy};
-            })
-            .filter(item=>item.dx<=180&&item.dy<=380)
-            .sort((a,b)=>a.distance-b.distance)[0];
-          if(!option)throw new Error("SPX "+label+" dropdown did not show the exact option "+value+".");
-          option.el.click();
-          await waitFor(()=>norm(control.textContent)===wanted,5000,"SPX "+label+" = "+value);
-        };
-        for(const [label,value] of (config.filters||[]))await ensureFilter(label,value);
-        progress("search-button", "Finding the SPX Search button…");
-        const searchButton=await waitFor(()=>{
-          return Array.from(document.querySelectorAll("button,[role=button],input[type=button]"))
+        progress("raw-export","Leaving SPX Finance filters untouched. Calling the native Export component; Badoc Hub will filter the downloaded rows…");
+        const financeExportRoot=await waitFor(()=>{
+          return Array.from(document.querySelectorAll(".ssc-dropdown"))
             .filter(visible)
-            .find(el=>norm(el.innerText||el.value||el.getAttribute("aria-label"))==="search");
-        },15000,"SPX Search button");
-        // Watch the actual request lifecycle. A quiet-looking empty table is not
-        // a search result until SPX has completed its Search request and rendered it.
-        const searchRequests=[];
-        let searchTracking=true;
-        let searchRequestStarted=false;
-        let pendingSearchRequests=0;
-        let searchLastActivity=Date.now();
-        const isFinanceListPath=value=>/\/api\/spx\/financev2\/adminapi\/ticket\/list(?:\/|$)/i.test(String(value||""));
-        // Only the Finance ticket-list request represents completion of this Search.
-        // SPX also sends telemetry, device-report, and notification traffic in parallel;
-        // those unrelated requests may remain pending and must not block the export.
-        const beginSearchRequest=(method,url)=>{
-          if(!searchTracking)return null;
-          let path=String(url||"");
-          try{path=new URL(path,location.href).pathname;}catch(_){}
-          if(!isFinanceListPath(path))return null;
-          searchRequestStarted=true;
-          pendingSearchRequests++;
-          searchLastActivity=Date.now();
-          const request={method:String(method||"GET").toUpperCase(),path,status:0,finished:false};
-          searchRequests.push(request);
-          if(searchRequests.length>12)searchRequests.shift();
-          return request;
-        };
-        const summarizeFinanceSearchPayload=bodyText=>{
-          const raw=String(bodyText||"");
-          if(!raw.trim())return {json:false,reason:"empty response body"};
-          if(raw.length>8*1024*1024)return {json:false,reason:"response body exceeds 8 MB inspection limit",bytes:raw.length};
-          let payload;
-          try{payload=JSON.parse(raw);}
-          catch(_){return {json:false,reason:"response was not valid JSON",preview:raw.slice(0,220).replace(/\s+/g," ")};}
-          const candidates=[];
-          const totals=[];
-          const rootMessages=[];
-          const walk=(value,path,depth)=>{
-            if(value==null||depth>8)return;
-            if(Array.isArray(value)){
-              const objectRows=value.filter(item=>item&&typeof item==="object"&&!Array.isArray(item));
-              if(objectRows.length||value.length===0){
-                const first=objectRows[0]||null;
-                candidates.push({
-                  path,count:objectRows.length,arrayLength:value.length,
-                  keys:first?Object.keys(first).slice(0,40):[]
-                });
-              }
-              value.slice(0,4).forEach((item,index)=>walk(item,path+"["+index+"]",depth+1));
-              return;
-            }
-            if(typeof value!=="object")return;
-            for(const [key,child] of Object.entries(value)){
-              if(typeof child==="number"&&Number.isFinite(child)&&/(?:^total$|total.?count|total.?num|record.?count|row.?count|total.?records)/i.test(key)){
-                totals.push({path:path+"."+key,value:child});
-              }else if(typeof child==="string"&&/(?:^message$|^msg$|^error$)/i.test(key)&&child.trim()){
-                rootMessages.push(child.trim().slice(0,240));
-              }
-              if(child&&typeof child==="object")walk(child,path+"."+key,depth+1);
-            }
-          };
-          walk(payload,"$",0);
-          const ranked=candidates.sort((left,right)=>{
-            const score=item=>(
-              (/(?:^\$\.data|\.data\.|\.list|\.rows|\.records|\.items)/i.test(item.path)?100:0)+
-              Math.min(item.count,1000)
-            );
-            return score(right)-score(left);
-          });
-          const total=totals.sort((left,right)=>{
-            const score=item=>(/total.?count|total.?num|total.?records/i.test(item.path)?10:0)+(/\.data\./i.test(item.path)?5:0);
-            return score(right)-score(left);
-          })[0]||null;
-          const retcode=payload&&typeof payload==="object"&&!Array.isArray(payload)
-            ?(payload.retcode??payload.ret_code??payload.code??payload.errno??null):null;
-          return {
-            json:true,
-            topLevelKeys:payload&&typeof payload==="object"&&!Array.isArray(payload)?Object.keys(payload).slice(0,40):[],
-            retcode:retcode==null?null:String(retcode).slice(0,60),
-            message:rootMessages[0]||"",
-            recordCount:total?Number(total.value):(ranked[0]?.count??null),
-            recordArrayPath:ranked[0]?.path||"",
-            declaredTotal:total?Number(total.value):null,
-            recordKeys:ranked[0]?.keys||[],
-            candidates:ranked.slice(0,5).map(item=>({path:item.path,count:item.count,arrayLength:item.arrayLength,keys:item.keys}))
-          };
-        };
-        const finishSearchRequest=(request,status,bodyText)=>{
-          if(!request||request.finished)return;
-          request.finished=true;
-          request.status=Number(status||0);
-          if(isFinanceListPath(request.path)){
-            request.payloadSummary=summarizeFinanceSearchPayload(bodyText);
+            .find(root=>norm(root.textContent)==="export"&&
+              Array.from(root.querySelectorAll("button.ssc-button.batch-actions-btn"))
+                .some(button=>visible(button)&&norm(button.innerText||button.textContent)==="export"))||null;
+        },20000,"SPX Finance native Export dropdown");
+        const financeExportButton=Array.from(financeExportRoot.querySelectorAll("button.ssc-button.batch-actions-btn"))
+          .find(button=>visible(button)&&norm(button.innerText||button.textContent)==="export");
+        if(!financeExportButton)throw new Error("SPX Finance Export control was visible, but its batch-actions button was not found.");
+        const vueInstancesFromElement=element=>{
+          const found=[];
+          for(let node=element;node&&node!==document.body;node=node.parentElement){
+            const instance=node.__vue__||node.__vueParentComponent?.proxy||null;
+            if(instance)found.push(instance);
           }
-          pendingSearchRequests=Math.max(0,pendingSearchRequests-1);
-          searchLastActivity=Date.now();
+          return found;
         };
-        const nativeSearchFetch=window.fetch;
-        const nativeSearchXhrOpen=XMLHttpRequest.prototype.open;
-        const nativeSearchXhrSend=XMLHttpRequest.prototype.send;
-        window.fetch=function(input,init){
-          const url=String(input&&input.url?input.url:input||"");
-          const method=String(init?.method||(input&&input.method)||"GET").toUpperCase();
-          const request=beginSearchRequest(method,url);
-          let pending;
-          try{pending=nativeSearchFetch.apply(this,arguments);}
-          catch(error){finishSearchRequest(request,0);throw error;}
-          if(!request)return pending;
-          return pending.then(async response=>{
-            if(isFinanceListPath(request.path)){
-              try{
-                const responseBody=await response.clone().text();
-                finishSearchRequest(request,response.status,responseBody);
-              }catch(_){finishSearchRequest(request,response.status,"");}
-            }else finishSearchRequest(request,response.status);
-            return response;
-          },error=>{
-            finishSearchRequest(request,0);
-            throw error;
-          });
-        };
-        XMLHttpRequest.prototype.open=function(method,url){
-          this.__badocFinanceSearchRequest={method:String(method||"GET").toUpperCase(),url:String(url||"")};
-          return nativeSearchXhrOpen.apply(this,arguments);
-        };
-        XMLHttpRequest.prototype.send=function(){
-          const meta=this.__badocFinanceSearchRequest||{};
-          const request=beginSearchRequest(meta.method,meta.url);
-          if(request){
-            const xhr=this;
-            this.addEventListener("loadend",()=>{
-              let responseBody="";
-              if(isFinanceListPath(request.path)){
-                try{
-                  if(xhr.responseType==="json")responseBody=JSON.stringify(xhr.response??null);
-                  else if(!xhr.responseType||xhr.responseType==="text")responseBody=String(xhr.responseText||"");
-                  else if(xhr.response&&typeof xhr.response==="object")responseBody=JSON.stringify(xhr.response);
-                }catch(_){}
-              }
-              finishSearchRequest(request,xhr.status,responseBody);
-            },{once:true});
+        const findVueAncestor=(roots,predicate)=>{
+          const seen=new Set();
+          for(const root of roots){
+            let instance=root,depth=0;
+            while(instance&&depth++<10&&!seen.has(instance)){
+              seen.add(instance);
+              if(predicate(instance))return instance;
+              instance=instance.$parent||instance.parent||null;
+            }
           }
-          try{return nativeSearchXhrSend.apply(this,arguments);}
-          catch(error){finishSearchRequest(request,0);throw error;}
+          return null;
         };
-        const getResultsTable=()=>Array.from(document.querySelectorAll("table"))
-          .find(table=>visible(table)&&table.querySelectorAll("thead th").length>0)||null;
-        const getResultRows=table=>Array.from(table?.querySelectorAll("tbody tr")||[])
-          .filter(row=>{
-            if(!visible(row))return false;
-            const cells=Array.from(row.querySelectorAll("td"));
-            if(!cells.length)return false;
-            const rowText=norm(row.innerText||row.textContent);
-            if(!rowText||/^(no data|no records|no results|暂无数据|没有数据)$/.test(rowText))return false;
-            return cells.some(cell=>norm(cell.innerText||cell.textContent)!=="");
-          });
-        let table=null;
-        let visibleRows=0;
+        const buttonVue=financeExportButton.__vue__||financeExportButton.__vueParentComponent?.proxy||null;
+        const dropdownVm=findVueAncestor([
+          buttonVue?.$parent?.$parent||null,buttonVue?.$parent||null,buttonVue,
+          ...vueInstancesFromElement(financeExportRoot),...vueInstancesFromElement(financeExportButton)
+        ].filter(Boolean),instance=>typeof instance.handleCommand==="function");
+        if(!dropdownVm)throw new Error("SPX Finance Export control was found, but its native Vue dropdown command handler was not available. The export was not clicked or guessed.");
+        progress("raw-export-command","Calling SPX's native handleCommand('Export') method. No DOM click or filter changes…");
+        dropdownVm.handleCommand.call(dropdownVm,"Export");
+        const findFinanceExportComponent=()=>{
+          const found=new Map();
+          const confirmButtons=Array.from(document.querySelectorAll("button"))
+            .filter(button=>visible(button)&&norm(button.innerText||button.textContent)==="confirm");
+          for(const button of confirmButtons){
+            const roots=[button.__vue__||button.__vueParentComponent?.proxy||null,...vueInstancesFromElement(button)].filter(Boolean);
+            const vm=findVueAncestor(roots,instance=>typeof instance.confirm==="function"&&typeof instance.exportFunction==="function");
+            if(!vm)continue;
+            const props=vm.$options?.propsData||{};
+            const contextName=String(props.contextName||vm.contextName||"");
+            const routeHead=norm(String(config.route||"").split("/")[0]),context=norm(contextName);
+            const score=context&&(context.includes(routeHead)||routeHead.includes(context))?100:0;
+            found.set(vm,{vm,contextName,score});
+          }
+          const candidates=[...found.values()].sort((a,b)=>b.score-a.score);
+          if(!candidates.length)return null;
+          if(candidates.length===1||candidates[0].score>candidates[1].score)return candidates[0];
+          return null;
+        };
+        let financeExportCandidate=null;
         try{
-          progress("search", "SPX filters are set. Running Search for "+selectedDate+"…");
-          const searchClickedAt=Date.now();
-          searchButton.click();
-          let lastProgressAt=searchClickedAt;
-          let lastRowsSignature=null;
-          let rowsStableSince=Date.now();
-          let settled=false;
-          while(Date.now()-searchClickedAt<90000){
-            const now=Date.now();
-            const loading=Array.from(document.querySelectorAll(".ant-spin-spinning,.el-loading-mask,.ssc-spin-spinning,[aria-busy=true]"))
-              .some(visible);
-            const currentTable=getResultsTable();
-            const currentRows=getResultRows(currentTable);
-            const rowsSignature=currentTable
-              ?currentRows.slice(0,25).map(row=>norm(row.innerText||row.textContent)).join("|")
-              :"<table-not-ready>";
-            if(rowsSignature!==lastRowsSignature){
-              lastRowsSignature=rowsSignature;
-              rowsStableSince=now;
-            }
-            const requestQuiet=searchRequestStarted&&pendingSearchRequests===0&&now-searchLastActivity>=1800;
-            const domQuiet=now-rowsStableSince>=1600;
-            if(searchRequestStarted&&requestQuiet&&domQuiet&&!loading&&now-searchClickedAt>=2200){
-              table=currentTable;
-              visibleRows=currentRows.length;
-              settled=true;
-              break;
-            }
-            if(!searchRequestStarted&&now-searchClickedAt>=15000){
-              const currentCount=currentRows.length;
-              throw new Error("SPX Search was clicked, but no Search network request was detected within 15 seconds. The table currently shows "+currentCount+" row(s), which is not treated as a confirmed result. Check whether SPX accepted the Search action and whether the page is responsive.");
-            }
-            if(now-lastProgressAt>=5000){
-              const pendingText=pendingSearchRequests+" request(s) still active";
-              const rowText=currentRows.length
-                ?currentRows.length.toLocaleString()+" visible data row(s) so far"
-                :"no data rows rendered yet; result count is not final";
-              progress("search",searchRequestStarted
-                ?"Waiting for SPX Search to finish… "+pendingText+"; "+rowText+"."
-                :"Waiting for SPX to start its Search request…");
-              lastProgressAt=now;
-            }
-            await sleep(250);
+          financeExportCandidate=await waitFor(findFinanceExportComponent,12000,"SPX Finance Export confirmation component");
+        }catch(error){
+          const confirmCount=Array.from(document.querySelectorAll("button"))
+            .filter(button=>visible(button)&&norm(button.innerText||button.textContent)==="confirm").length;
+          throw new Error("SPX opened its native Export command, but the Finance confirmation component was not identified. Visible Confirm buttons: "+confirmCount+". "+String(error?.message||error));
+        }
+        const financeExportVm=financeExportCandidate.vm;
+        const originalExportFunction=financeExportVm.exportFunction;
+        let exportApiResult=null,exportFunctionCalled=false;
+        financeExportVm.exportFunction=async function(){
+          const response=await originalExportFunction.apply(this,arguments);
+          exportFunctionCalled=true;
+          const body=response?.data??response??null;
+          try{exportApiResult=JSON.parse(JSON.stringify(body));}
+          catch(_){
+            exportApiResult={retcode:body?.retcode??body?.code,message:String(body?.message||body?.msg||"").slice(0,240),
+              data:{task_id:body?.data?.task_id??body?.task_id,download_url:body?.data?.download_url??body?.download_url,file_name:body?.data?.file_name??body?.file_name}};
           }
-          if(!settled){
-            const recent=searchRequests.slice(-6).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
-            throw new Error("SPX Search did not settle within 90 seconds. Pending requests: "+pendingSearchRequests+". Recent requests: "+(recent||"none captured")+".");
-          }
-        }finally{
-          searchTracking=false;
-          window.fetch=nativeSearchFetch;
-          XMLHttpRequest.prototype.open=nativeSearchXhrOpen;
-          XMLHttpRequest.prototype.send=nativeSearchXhrSend;
-        }
-        progress("results", "SPX Search request completed. Confirming the rendered results…");
-        table=table||getResultsTable();
-        visibleRows=table?getResultRows(table).length:0;
-        const financeListRequest=[...searchRequests].reverse().find(item=>isFinanceListPath(item.path));
-        const financePayload=financeListRequest?.payloadSummary||null;
-        const financeRetcode=financePayload?.retcode;
-        if(financeRetcode!==null&&financeRetcode!==undefined&&financeRetcode!==""&&!/^(?:0|200|success)$/i.test(String(financeRetcode))){
-          throw new Error("SPX Finance Search API rejected the query despite HTTP "+financeListRequest.status+". API code: "+financeRetcode+". "+String(financePayload?.message||"").slice(0,240)+" Response keys: "+(financePayload?.topLevelKeys||[]).join(", ")+".");
-        }
-        if(!visibleRows){
-          const apiCount=financePayload?.recordCount;
-          if(apiCount!==null&&apiCount!==undefined&&Number.isFinite(Number(apiCount))&&Number(apiCount)>0){
-            visibleRows=Number(apiCount);
-            progress("results","SPX Finance API returned "+visibleRows.toLocaleString()+" record(s) at "+(financePayload.recordArrayPath||"its data array")+". The page did not render standard table rows; continuing with the SPX export action.");
-          }else if(apiCount!==null&&apiCount!==undefined&&Number.isFinite(Number(apiCount))&&Number(apiCount)===0){
-            throw new Error("SPX Finance API confirmed 0 records for "+config.label+" on "+selectedDate+". API response: "+String(financePayload?.message||"").slice(0,240)+". Data array: "+(financePayload.recordArrayPath||"not identified")+". Declared total: "+String(financePayload.declaredTotal??"not provided")+". Check the SPX date range and report filters.");
-          }else{
-            const responseDetails=financePayload
-              ?"HTTP "+financeListRequest.status+" JSON="+financePayload.json+"; top-level keys: "+(financePayload.topLevelKeys||[]).join(", ")+"; message: "+String(financePayload.message||"none")+"; candidate arrays: "+(financePayload.candidates||[]).map(item=>item.path+" ("+item.count+")").join(", ")
-              :"No JSON body was captured from "+(financeListRequest?.method||"the Search")+" "+(financeListRequest?.path||"/api/spx/financev2/adminapi/ticket/list")+".";
-            const recent=searchRequests.slice(-8).map(item=>item.method+" "+item.path+" [HTTP "+item.status+"]").join("; ");
-            throw new Error("SPX Search returned no visible table rows and the Finance API payload could not confirm a record count. "+responseDetails+". Other Search requests: "+recent+". Export was not started.");
-          }
-        }
-        const confirmedDateGroup=findFormItem(config.dateLabel);
-        const confirmedDateInputs=confirmedDateGroup
-          ?Array.from(confirmedDateGroup.node.querySelectorAll("input")).filter(visible)
-          :[];
-        if(confirmedDateInputs.length!==2||!confirmedDateInputs.every(inputDateMatches)){
-          throw new Error("SPX "+config.dateLabel+" changed after Search. Expected "+selectedDate+" for both date-range fields; current values: "+confirmedDateInputs.map(input=>input.value).join(" → ")+".");
-        }
-        const startValue=String(confirmedDateInputs[0].value||"").trim();
-        const endValue=String(confirmedDateInputs[1].value||"").trim();
-        const filterSummary=config.dateLabel+" "+startValue+" → "+endValue+"; "+(config.filters||[]).map(item=>item.join(" = ")).join("; ");
-
-        const capturedResponses=[];
-        const pendingCaptures=[];
-        const observedRequests=[];
-        let captureEnabled=false;
-        let capturedBlob=null;
-        let capturedBlobName="";
-        let capturedHref="";
-        const nativeFetch=window.fetch;
-        const nativeXhrOpen=XMLHttpRequest.prototype.open;
-        const nativeXhrSend=XMLHttpRequest.prototype.send;
-        const nativeCreateObjectURL=URL.createObjectURL;
-        const nativeAnchorClick=HTMLAnchorElement.prototype.click;
-        const nativeWindowOpen=window.open;
-        const isExportPath=value=>{
-          try{return /export|download/i.test(new URL(String(value||""),location.href).pathname);}
-          catch(_){return /export|download/i.test(String(value||""));}
+          return response;
         };
-        const getTaskId=(value,depth=0,allowGenericId=false)=>{
-          if(value==null||depth>7)return 0;
-          if(Array.isArray(value)){for(const item of value){const id=getTaskId(item,depth+1,allowGenericId);if(id)return id;}return 0;}
+        progress("raw-export-submit","Submitting SPX's native Finance export with the component's default values. No date, status, or payment-method filters are being changed…");
+        try{await financeExportVm.confirm.call(financeExportVm);}
+        finally{financeExportVm.exportFunction=originalExportFunction;}
+        if(!exportFunctionCalled||!exportApiResult)throw new Error("SPX Finance confirmation closed without calling its native exportFunction. Context: "+financeExportCandidate.contextName+". The raw export was not submitted.");
+        const getNativeTaskId=(value,depth=0)=>{
+          if(value==null||depth>8)return 0;
+          if(Array.isArray(value)){for(const item of value){const id=getNativeTaskId(item,depth+1);if(id)return id;}return 0;}
           if(typeof value!=="object")return 0;
-          const keys=["task_id","taskId","export_task_id","exportTaskId","export_id","exportId","export_task"];
-          if(allowGenericId)keys.push("id");
-          for(const key of keys){
-            const id=Number(value[key]||0);
-            if(Number.isSafeInteger(id)&&id>0)return id;
-          }
-          for(const key of ["task","export_task","exportTask","data","result"]){
-            const id=getTaskId(value[key],depth+1,allowGenericId);
-            if(id)return id;
-          }
+          for(const key of ["task_id","taskId","export_task_id","exportTaskId","export_id","exportId"]){const id=Number(value[key]||0);if(Number.isSafeInteger(id)&&id>0)return id;}
+          for(const key of ["task","export_task","exportTask","data","result"]){const id=getNativeTaskId(value[key],depth+1);if(id)return id;}
           return 0;
         };
-        const getDownloadUrl=(value,depth=0,parentKey="")=>{
-          if(value==null||depth>7||typeof value!=="object")return "";
-          const keys=["download_url","signed_download_url","file_url","downloadUrl","signedUrl","fileUrl"];
-          if(/download|file|export/i.test(parentKey))keys.push("url");
-          for(const key of keys){
-            const url=String(value[key]||"").trim();
-            if(/^https?:\/\//i.test(url))return url;
-          }
-          for(const key of ["data","result","task","export_task","exportTask","download","file"]){
-            const url=getDownloadUrl(value[key],depth+1,key);
-            if(url)return url;
-          }
+        const getNativeDownloadUrl=(value,depth=0)=>{
+          if(value==null||depth>8||typeof value!=="object")return "";
+          for(const key of ["download_url","signed_download_url","file_url","downloadUrl","signedUrl","fileUrl"]){const url=String(value[key]||"").trim();if(/^https?:\/\//i.test(url))return url;}
+          for(const key of ["data","result","task","export_task","exportTask","download","file"]){const url=getNativeDownloadUrl(value[key],depth+1);if(url)return url;}
           return "";
         };
-        const summarizeExportPayload=(value)=>{
-          if(!value||typeof value!=="object")return {json:false,topLevelKeys:[]};
-          const interesting=[];
-          const visit=(node,path,depth)=>{
-            if(node==null||depth>6)return;
-            if(Array.isArray(node)){node.slice(0,4).forEach((item,index)=>visit(item,path+"["+index+"]",depth+1));return;}
-            if(typeof node!=="object")return;
-            for(const [key,child] of Object.entries(node)){
-              if(/task.?id|export.?id|download.?url|file.?url|signed.?url/i.test(key)){
-                interesting.push(path+"."+key);
-              }
-              if(child&&typeof child==="object")visit(child,path+"."+key,depth+1);
-            }
-          };
-          visit(value,"$",0);
-          const data=value.data&&typeof value.data==="object"?value.data:null;
-          const retcode=value.retcode??value.ret_code??value.code??value.errno??null;
-          return {
-            json:true,
-            topLevelKeys:Object.keys(value).slice(0,24),
-            dataKeys:data&&!Array.isArray(data)?Object.keys(data).slice(0,24):[],
-            retcode:retcode==null?"":String(retcode).slice(0,60),
-            message:String(value.message||value.msg||value.error||"").slice(0,180),
-            taskAndFileKeys:interesting.slice(0,16),
-            taskId:getTaskId(value,0,true),
-            downloadUrl:!!getDownloadUrl(value)
-          };
-        };
-        const toBase64=buffer=>{
-          const bytes=new Uint8Array(buffer);
-          let binary="";
-          for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
-          return btoa(binary);
-        };
-        const parseDispositionName=value=>{
-          const match=String(value||"").match(/filename\*?=(?:UTF-8''|")?([^;"\r\n]+)/i);
-          return match?.[1]?decodeURIComponent(match[1].replace(/["']/g,"").trim()):"";
-        };
-        const recordResponse=async(meta,body)=>{
-          if(!captureEnabled)return;
-          const url=String(meta.url||"");
-          let path=url, sameOrigin=false;
-          try{
-            const parsedUrl=new URL(url,location.href);
-            path=parsedUrl.pathname;
-            sameOrigin=parsedUrl.origin===location.origin;
-          }catch(_){}
-          let parsed=null;
-          const bodyText=typeof body.text==="string"?body.text:"";
-          if(bodyText&&bodyText.length<=2*1024*1024){
-            try{parsed=JSON.parse(bodyText);}catch(_){}
-          }
-          const exportPath=isExportPath(url);
-          const taskId=getTaskId(parsed,0,exportPath);
-          const downloadUrl=getDownloadUrl(parsed);
-          const type=String(meta.contentType||"").toLowerCase();
-          const isFile=/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd|application\/pdf/i.test(type);
-          const apiRequest=sameOrigin&&/^\/api\//i.test(path);
-          const summary=summarizeExportPayload(parsed);
-          if(apiRequest||exportPath||taskId||downloadUrl||isFile){
-            observedRequests.push({
-              path,method:String(meta.method||"GET").toUpperCase(),status:Number(meta.status||0),
-              contentType:type,observedAt:Date.now(),summary
-            });
-            if(observedRequests.length>40)observedRequests.shift();
-          }
-          if(!exportPath&&!taskId&&!downloadUrl&&!isFile)return;
-          capturedResponses.push({
-            path,method:String(meta.method||"GET"),status:Number(meta.status||0),
-            ok:!!meta.ok,contentType:type,contentDisposition:String(meta.contentDisposition||""),
-            fileName:parseDispositionName(meta.contentDisposition)||capturedBlobName,
-            text:bodyText.slice(0,2*1024*1024),
-            base64:typeof body.base64==="string"?body.base64:"",
-            taskId,downloadUrl,summary
-          });
-        };
-        window.fetch=function(input,init){
-          const requestUrl=String(input&&input.url?input.url:input||"");
-          const requestMethod=String(init?.method||(input&&input.method)||"GET").toUpperCase();
-          const promise=nativeFetch.apply(this,arguments);
-          if(captureEnabled){
-            const capture=promise.then(async response=>{
-              try{
-                const clone=response.clone();
-                const contentType=clone.headers.get("content-type")||"";
-                const disposition=clone.headers.get("content-disposition")||"";
-                const type=contentType.toLowerCase();
-                if(/csv|excel|spreadsheet|octet-stream|application\/zip|application\/vnd/i.test(type)){
-                  await recordResponse({url:response.url||requestUrl,method:requestMethod,status:response.status,ok:response.ok,contentType,contentDisposition:disposition},{base64:toBase64(await clone.arrayBuffer())});
-                }else{
-                  await recordResponse({url:response.url||requestUrl,method:requestMethod,status:response.status,ok:response.ok,contentType,contentDisposition:disposition},{text:await clone.text()});
-                }
-              }catch(_){}
-            }).catch(()=>{});
-            pendingCaptures.push(capture);
-          }
-          return promise;
-        };
-        XMLHttpRequest.prototype.open=function(method,url){
-          this.__badocFinanceMeta={method:String(method||"GET").toUpperCase(),url:String(url||"")};
-          return nativeXhrOpen.apply(this,arguments);
-        };
-        XMLHttpRequest.prototype.send=function(body){
-          if(captureEnabled){
-            const xhr=this,meta=xhr.__badocFinanceMeta||{method:"GET",url:""};
-            const capture=new Promise(resolve=>{
-              xhr.addEventListener("loadend",async()=>{
-                try{
-                  const contentType=xhr.getResponseHeader("content-type")||"";
-                  const disposition=xhr.getResponseHeader("content-disposition")||"";
-                  let payload={};
-                  if(xhr.response instanceof Blob)payload.base64=toBase64(await xhr.response.arrayBuffer());
-                  else if(xhr.response instanceof ArrayBuffer)payload.base64=toBase64(xhr.response);
-                  else if(xhr.responseType==="json")payload.text=JSON.stringify(xhr.response??{});
-                  else{
-                    try{payload.text=String(xhr.responseText||"");}
-                    catch(_){payload.text=typeof xhr.response==="string"?xhr.response:"";}
-                  }
-                  await recordResponse({url:xhr.responseURL||meta.url,method:meta.method,status:xhr.status,ok:xhr.status>=200&&xhr.status<300,contentType,contentDisposition:disposition},payload);
-                }catch(_){}
-                resolve();
-              },{once:true});
-            });
-            pendingCaptures.push(capture);
-          }
-          return nativeXhrSend.apply(this,arguments);
-        };
-        URL.createObjectURL=function(blob){
-          if(captureEnabled&&blob instanceof Blob){
-            capturedBlob=blob;
-            capturedBlobName=String(blob.name||capturedBlobName||"");
-          }
-          return nativeCreateObjectURL.apply(this,arguments);
-        };
-        HTMLAnchorElement.prototype.click=function(){
-          if(captureEnabled){
-            capturedBlobName=this.download||capturedBlobName;
-            capturedHref=this.href||capturedHref;
-          }
-          return nativeAnchorClick.apply(this,arguments);
-        };
-        window.open=function(url){
-          if(captureEnabled&&url){capturedHref=String(url);return null;}
-          return nativeWindowOpen.apply(this,arguments);
-        };
-        try{
-          progress("export-button","SPX results are ready. Locating the Finance Export dropdown…");
-          const textOf=el=>String(el?.innerText||el?.textContent||"").replace(/\s+/g," ").trim();
-          const normKey=value=>String(value||"").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"").trim();
-          const attrValues=el=>[el?.getAttribute?.("aria-label"),el?.getAttribute?.("title"),el?.getAttribute?.("data-testid"),el?.getAttribute?.("data-test"),el?.getAttribute?.("data-tooltip"),el?.getAttribute?.("aria-description")].filter(Boolean).map(String);
-          const labelsOf=el=>[textOf(el),...attrValues(el)].filter(Boolean);
-          const deepVisible=el=>{
-            if(!el||el.isConnected===false)return false;
-            const doc=el.ownerDocument||document,view=doc.defaultView||window,rect=el.getBoundingClientRect();
-            if(!(rect.width>0&&rect.height>0))return false;
-            for(let node=el;node&&node!==doc.documentElement;node=node.parentElement){
-              const style=view.getComputedStyle(node);
-              if(style.display==="none"||style.visibility==="hidden"||Number(style.opacity)===0||node.hidden||node.getAttribute?.("aria-hidden")==="true")return false;
-            }
-            return true;
-          };
-          const isDisabled=el=>!!el?.disabled||el?.getAttribute?.("aria-disabled")==="true"||el?.hasAttribute?.("disabled")||/(^|\s)(disabled|is-disabled)(\s|$)/i.test(String(el?.className||""));
-          const isActionable=el=>{
-            if(!el)return false;
-            const tag=String(el.tagName||"").toLowerCase(),role=String(el.getAttribute?.("role")||""),cls=String(el.className?.baseVal||el.className||"");
-            const view=el.ownerDocument?.defaultView||window,style=view.getComputedStyle(el);
-            return tag==="button"||tag==="a"||role==="button"||role==="menuitem"||el.hasAttribute?.("tabindex")||el.hasAttribute?.("aria-haspopup")||el.hasAttribute?.("aria-controls")||typeof el.onclick==="function"||/button|dropdown|caret|trigger|action|menu-item/i.test(cls)||style.cursor==="pointer";
-          };
-          const allElements=()=>{
-            const roots=[document],out=[],seen=new Set();
-            for(const frame of document.querySelectorAll("iframe")){try{if(frame.contentDocument)roots.push(frame.contentDocument);}catch(_){}}
-            const walk=root=>{
-              if(!root?.querySelectorAll)return;
-              for(const el of root.querySelectorAll("*")){
-                if(seen.has(el))continue;seen.add(el);out.push(el);
-                if(el.shadowRoot)walk(el.shadowRoot);
-              }
-            };
-            roots.forEach(walk);return out;
-          };
-          const elements=allElements();
-          const isExportLabel=el=>labelsOf(el).some(value=>/^(?:export|exportmenu|exportdropdown|exportoptions|exportbutton|exporttrigger|exportcaret)$/i.test(normKey(value)));
-          const exportTextNodes=elements.filter(el=>deepVisible(el)&&!isDisabled(el)&&isExportLabel(el));
-          const nearbyExportDiagnostics=elements.filter(el=>deepVisible(el)&&labelsOf(el).some(value=>/export/i.test(value))).slice(0,35).map(el=>({
-            tag:String(el.tagName||"").toLowerCase(),text:textOf(el).slice(0,90),aria:String(el.getAttribute?.("aria-label")||""),title:String(el.getAttribute?.("title")||""),
-            testid:String(el.getAttribute?.("data-testid")||""),role:String(el.getAttribute?.("role")||""),className:String(el.className?.baseVal||el.className||"").slice(0,120)
-          }));
-          const triggerMap=new Map();
-          for(const labelNode of exportTextNodes){
-            let wrapper=null;
-            for(let node=labelNode;node&&node!==document.body;node=node.parentElement){
-              const cls=String(node.className?.baseVal||node.className||"");
-              if(/ssc-dropdown|dropdown-reference|el-dropdown|ant-dropdown|dropdown|button.?group/i.test(cls)||node.hasAttribute?.("aria-haspopup")||node.hasAttribute?.("aria-controls")){wrapper=node;break;}
-              if(textOf(node).length>140)break;
-            }
-            if(!wrapper)wrapper=labelNode.parentElement||labelNode;
-            const handles=[wrapper,...(wrapper.querySelectorAll?[...wrapper.querySelectorAll("button,a,[role='button'],[tabindex],[aria-haspopup],[aria-controls],[class*='caret'],[class*='dropdown'],[class*='trigger']")]:[])];
-            const hoverTargets=[];
-            for(let node=wrapper,depth=0;node&&node!==document.body&&depth<5;node=node.parentElement,depth++){
-              hoverTargets.push(node);
-              if(/ssc-dropdown|el-dropdown|ant-dropdown|dropdown/i.test(String(node.className?.baseVal||node.className||"")))break;
-            }
-            if(!hoverTargets.includes(labelNode))hoverTargets.push(labelNode);
-            for(const handle of handles){
-              if(!deepVisible(handle)||isDisabled(handle)||!isActionable(handle))continue;
-              const cls=String(handle.className?.baseVal||handle.className||""),tag=String(handle.tagName||"").toLowerCase(),handleKey=normKey(textOf(handle)),attrs=attrValues(handle).map(normKey);
-              const caret=/caret|dropdown|drop-down|more-options/i.test(cls)||/menu|listbox/i.test(handle.getAttribute?.("aria-haspopup")||"")||handle.hasAttribute?.("aria-controls")||(handle.hasAttribute?.("aria-haspopup")&&handle.getAttribute?.("role")!=="menuitem");
-              const directExport=handleKey==="export"||attrs.includes("export")||isExportLabel(handle);
-              if(!caret&&!directExport&&handle!==wrapper)continue;
-              let score=caret?300:100;
-              if(handle.hasAttribute("aria-haspopup"))score+=65;if(handle.hasAttribute("aria-controls"))score+=55;if(tag==="button")score+=25;if(/caret|dropdown/i.test(cls))score+=50;if(/primary/i.test(cls))score-=35;
-              const item={element:handle,hoverTargets,label:textOf(handle)||attrValues(handle)[0]||"Export dropdown",tag,score,className:cls.slice(0,120),wrapper:String(wrapper.className?.baseVal||wrapper.className||"").slice(0,120),ariaHaspopup:handle.getAttribute("aria-haspopup")||"",ariaControls:handle.getAttribute("aria-controls")||""};
-              const prior=triggerMap.get(handle);if(!prior||item.score>prior.score)triggerMap.set(handle,item);
-            }
-          }
-          const triggerList=[...triggerMap.values()].sort((a,b)=>b.score-a.score);
-          const exportButtonPick=triggerList.find(item=>item.tag==="button"&&normKey(item.label)==="export")||triggerList.find(item=>normKey(item.label)==="export")||triggerList[0]||null;
-          if(!exportButtonPick)throw new Error("SPX Finance Export button could not be located. Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
-          const exportButton=exportButtonPick.element;
-          const exportDropdownReference=exportButton.closest(".ssc-dropdown-reference")||exportButtonPick.hoverTargets.find(el=>/ssc-dropdown-reference/i.test(String(el.className||"")))||exportButton.parentElement||exportButton;
-          const exportDropdownRoot=exportButton.closest(".ssc-dropdown")||exportDropdownReference.closest?.(".ssc-dropdown")||null;
-          // SPX renders Export as a split dropdown button; its arrow SVG is the menu trigger.
-          const dropdownIcon=exportButton.querySelector?.("svg.dropdown-btn-line-icon,.dropdown-btn-line-icon")||
-            exportDropdownReference.querySelector?.("svg.dropdown-btn-line-icon,.dropdown-btn-line-icon")||null;
-          const exportButtonDiagnostics=triggerList.slice(0,10).map(item=>({score:item.score,tag:item.tag,label:item.label,className:item.className,wrapper:item.wrapper,ariaHasPopup:item.ariaHaspopup,ariaControls:item.ariaControls}));
-          const menuContext=el=>{
-            for(let node=el,depth=0;node&&node!==document.body&&depth<6;node=node.parentElement,depth++){
-              const role=String(node.getAttribute?.("role")||""),cls=String(node.className?.baseVal||node.className||"");
-              if(role==="menu"||role==="listbox"||role==="menuitem"||role==="option"||/menu-item|dropdown-item|ssc-dropdown-item|ssc-menu-item|dropdown-menu|menu-list|menu__item/i.test(cls))return true;
-            }
-            return String(el.tagName||"").toLowerCase()==="li";
-          };
-          const exportMenuLabel=el=>{
-            const key=normKey(textOf(el));
-            return key.length>0&&key.length<=70&&(/^export(?:all|data|report|results?|searchresults?|batchsearchresults?|excel|csv|xlsx?|xls|toexcel|tocsv|asexcel|ascsv).*$/.test(key)||/^(?:excel|csv|xlsx?|xls|download(?:all|data|excel|csv|xlsx?|xls|report)?)$/.test(key));
-          };
-          const triggerElements=new Set([exportButton,exportDropdownReference,exportDropdownRoot].filter(Boolean));
-          const collectExportOptions=()=>allElements().filter(el=>{
-            if(!deepVisible(el)||isDisabled(el)||!menuContext(el)||!exportMenuLabel(el))return false;
-            if(triggerElements.has(el)||el===exportButton||exportButton.contains?.(el)||el.contains?.(exportButton))return false;
-            return true;
-          }).sort((a,b)=>{
-            const depth=el=>{let n=0;for(let x=el;x&&x!==document.body;x=x.parentElement)n++;return n;};
-            return depth(b)-depth(a)||textOf(a).length-textOf(b).length;
-          });
-          const popupDiagnostics=()=>{
-            const result=[];
-            for(const el of allElements()){
-              if(!deepVisible(el))continue;
-              const role=String(el.getAttribute?.("role")||""),cls=String(el.className?.baseVal||el.className||"");
-              if(!/menu|dropdown|popover|popper|overlay|listbox/i.test(role+" "+cls))continue;
-              const value=textOf(el);
-              if(value){const rect=el.getBoundingClientRect();result.push({tag:String(el.tagName||"").toLowerCase(),id:String(el.id||"").slice(0,80),className:cls.replace(/\s+/g," ").slice(0,120),role,text:value.slice(0,160),rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)},childLabels:Array.from(el.querySelectorAll?.("[role='menuitem'],[role='option'],[class*='menu-item'],[class*='dropdown-item'],li")||[]).filter(deepVisible).slice(0,8).map(textOf)});}
-            }
-            return result.slice(0,18);
-          };
-          const describeDropdownStructure=root=>!root?[]:[root,...Array.from(root.querySelectorAll("*"))].slice(0,40).map(el=>({tag:String(el.tagName||"").toLowerCase(),className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),role:String(el.getAttribute?.("role")||"").slice(0,32),visible:deepVisible(el),text:textOf(el).slice(0,72)}));
-          const getButtonState=el=>el?{ariaExpanded:el.getAttribute("aria-expanded"),ariaHasPopup:el.getAttribute("aria-haspopup"),ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",className:String(el.className?.baseVal||el.className||"").slice(0,140)}:null;
-        let trustedInputSequence=0;
-        const requestTrustedMouseInput=async(action,target)=>{
-          if(!target||!target.isConnected)throw new Error("The SPX dropdown input target is no longer available.");
-          const rect=target.getBoundingClientRect();
-          if(!(rect.width>0&&rect.height>0))throw new Error("The SPX dropdown input target is not visible.");
-          const x=Math.round(rect.left+rect.width/2),y=Math.round(rect.top+rect.height/2);
-          const requestId=String(progressToken||"")+"-"+String(++trustedInputSequence);
-          const result=await new Promise((resolve,reject)=>{
-            const timer=setTimeout(()=>{
-              window.removeEventListener("message",handler);
-              reject(new Error("Chrome did not answer the trusted SPX mouse-input request within 12 seconds."));
-            },12000);
-            const handler=event=>{
-              const data=event.data;
-              if(event.source!==window||event.origin!==location.origin||!data||
-                 data.source!=="BADOC_FINANCE_TRUSTED_INPUT_RESULT_V1"||
-                 String(data.token||"")!==String(progressToken||"")||
-                 String(data.reportKey||"")!==String(reportKey||"")||
-                 String(data.requestId||"")!==requestId)return;
-              clearTimeout(timer);
-              window.removeEventListener("message",handler);
-              resolve(data.result||{ok:false,error:"Chrome returned an empty trusted-input response."});
-            };
-            window.addEventListener("message",handler);
-            try{
-              window.postMessage({source:"BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1",token:String(progressToken||""),reportKey:String(reportKey||""),requestId,action,x,y},location.origin);
-            }catch(error){
-              clearTimeout(timer);
-              window.removeEventListener("message",handler);
-              reject(error);
-            }
-          });
-          if(!result?.ok)throw new Error(String(result?.error||"Chrome could not perform trusted mouse input."));
-          return result;
-        };
-          const initialButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot),icon:getButtonState(dropdownIcon)};
-          const eventCountSet=()=>({click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0,pointerdown:0,pointerup:0,mousedown:0,mouseup:0,trusted:0});
-          const exportEventCounts={button:eventCountSet(),reference:eventCountSet(),dropdown:eventCountSet(),icon:eventCountSet()};
-          const eventTargets=[["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot],["icon",dropdownIcon]].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
-          const exportEventHandlers=[];
-          for(const [kind,el] of eventTargets)for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter","pointerdown","pointerup","mousedown","mouseup"]){
-            const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;if(event.isTrusted)exportEventCounts[kind].trusted++;};
-            el.addEventListener(type,handler,true);exportEventHandlers.push({el,type,handler});
-          }
-          const menuDiagnosticsBefore=popupDiagnostics(),menuTextBefore=new Set(menuDiagnosticsBefore.map(item=>item.text));
-          const waitForMenu=async timeout=>{
-            const deadline=Date.now()+timeout;
-            while(Date.now()<deadline){const options=collectExportOptions();if(options.length)return options;await sleep(120);}
-            return collectExportOptions();
-          };
-          const activationTarget=dropdownIcon||exportButton;
-          progress("export-hover","Moving the real browser pointer over the SPX dropdown arrow…");
-          await requestTrustedMouseInput("hover",activationTarget);
-          let exportOptions=await waitForMenu(1600);
-          const newMenusAfterHover=popupDiagnostics().filter(item=>!menuTextBefore.has(item.text));
-          if(!exportOptions.length&&!newMenusAfterHover.length&&![exportButton,exportDropdownReference,exportDropdownRoot].some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true")){
-            progress("export-click","Trusted hover did not open the Finance Export menu. Sending one real browser click to the dropdown arrow…");
-            await requestTrustedMouseInput("click",activationTarget);
-            exportOptions=await waitForMenu(4500);
-          }else if(!exportOptions.length&&newMenusAfterHover.length){
-            throw new Error("SPX opened a dropdown, but no Finance Export option label was recognized. Visible menus: "+JSON.stringify(newMenusAfterHover.slice(0,10))+". Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
-          }
-
-          const exportOptionLabels=exportOptions.slice(0,12).map(textOf),exportPopupDiagnostics=popupDiagnostics();
-          let selectedExportOption="";
-          if(exportOptions.length){
-            const unique=new Map();
-            for(const option of exportOptions){const label=textOf(option),key=normKey(label);if(!unique.has(key))unique.set(key,option);}
-            const options=[...unique.entries()];
-            const preferred=options.find(([key])=>/export(?:all|data|results|searchresults|report)/.test(key))||
-              options.find(([key])=>/export(?:excel|csv|xlsx|xls|toexcel|tocsv|asexcel|ascsv)/.test(key))||
-              options.find(([key])=>/^(?:excel|csv|xlsx|xls|download)$/.test(key))||(options.length===1?options[0]:null);
-            if(!preferred)throw new Error("SPX Finance Export menu is open, but its options are ambiguous: "+exportOptionLabels.join(" | ")+". No option was clicked. Visible menus: "+JSON.stringify(exportPopupDiagnostics.slice(0,8)));
-            const chosen=preferred[1];selectedExportOption=textOf(chosen).slice(0,90);
-            let clickTarget=chosen;
-            for(let node=chosen;node&&node!==document.body;node=node.parentElement){
-              const role=String(node.getAttribute?.("role")||""),cls=String(node.className?.baseVal||node.className||"");
-              if(role==="menuitem"||role==="option"||/menu-item|dropdown-item|ssc-dropdown-item|ssc-menu-item/i.test(cls)||String(node.tagName||"").toLowerCase()==="button"){clickTarget=node;break;}
-              if(textOf(node)&&normKey(textOf(node))!==normKey(textOf(chosen)))break;
-            }
-            progress("export-menu","Finance Export menu opened. Selecting "+selectedExportOption+"…");
-            try{clickTarget.scrollIntoView({block:"center",inline:"nearest"});}catch(_){}
-            progress("export-menu","Sending a trusted browser click to the selected Finance menu option…");
-            await requestTrustedMouseInput("click",clickTarget);
-            await sleep(350);
-          }else{
-            progress("export-menu","No Finance Export menu option appeared. Monitoring for a direct export response from the toolbar action…");
-          }
-          for(const {el,type,handler} of exportEventHandlers)el.removeEventListener(type,handler,true);
-          const postClickButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot),icon:getButtonState(dropdownIcon)};
-          const describeDropdownStructureFinal=describeDropdownStructure(exportDropdownRoot);
-          const exportActionStartedAt=Date.now();
-          progress("download", "Export action triggered. Monitoring SPX Finance export requests and file downloads…");
-          const captureStart=Date.now();
-          let lastCaptureProgressAt=0;
-          while(Date.now()-captureStart<65000&&!capturedResponses.length&&!capturedBlob&&!capturedHref){
-            const elapsed=Date.now()-captureStart;
-            if(elapsed-lastCaptureProgressAt>=5000){
-              progress("download", "Waiting for SPX to return the export file… "+Math.floor(elapsed/1000)+"s.");
-              lastCaptureProgressAt=elapsed;
-            }
-            await sleep(250);
-          }
-          await Promise.race([Promise.allSettled(pendingCaptures),sleep(1500)]);
-          const ranked=capturedResponses.filter(item=>!/(?:export_task\/list|list_for_portal)/i.test(item.path))
-            .sort((a,b)=>Number(!!b.taskId)-Number(!!a.taskId)||Number(b.method==="POST")-Number(a.method==="POST"));
-          const item=ranked[0]||capturedResponses[capturedResponses.length-1]||null;
-          let taskId=Number(item?.taskId||0);
-          let downloadUrl=String(item?.downloadUrl||"");
-          let base64=String(item?.base64||"");
-          const fileName=String(item?.fileName||capturedBlobName||("spx_"+reportKey+"_"+selectedDate));
-          const responseText=String(item?.text||"");
-          if(!taskId&&responseText){
-            try{
-              const json=JSON.parse(responseText);
-              taskId=getTaskId(json);
-              downloadUrl=downloadUrl||getDownloadUrl(json);
-              const detail=String(json?.message||json?.msg||json?.error||"").trim();
-              if(!taskId&&!downloadUrl&&(json?.retcode!==undefined&&Number(json.retcode)!==0)){
-                throw new Error("SPX export request failed: "+(detail||("retcode "+json.retcode))+".");
-              }
-            }catch(error){
-              if(error instanceof Error&&/SPX export request failed/.test(error.message))throw error;
-            }
-          }
-          if(!base64&&capturedBlob){
-            if(capturedBlob.size>35*1024*1024)throw new Error("SPX export is "+Math.round(capturedBlob.size/1024/1024)+" MB; the 35 MB safe transfer limit was reached.");
-            base64=toBase64(await capturedBlob.arrayBuffer());
-          }
-          if(!downloadUrl&&capturedHref&&/^https?:\/\//i.test(capturedHref))downloadUrl=capturedHref;
-          if(!taskId&&!downloadUrl&&!base64&&responseText&&!/^\s*(\{|\[|<!doctype|<html)/i.test(responseText)){
-            base64=toBase64(new TextEncoder().encode(responseText).buffer);
-          }
-          if(!taskId&&!downloadUrl&&!base64){
-            const requests=observedRequests.filter(item=>Number(item.observedAt||0)>=exportActionStartedAt-750)
-              .slice(-12).map(item=>{
-                const summary=item.summary||{};
-                const keys=(summary.taskAndFileKeys||[]).join(",");
-                return item.method+" "+item.path+" [HTTP "+item.status+"; "+(item.contentType||"unknown content type")+
-                  (summary.topLevelKeys?.length?"; keys="+summary.topLevelKeys.join(","):"")+
-                  (summary.dataKeys?.length?"; data="+summary.dataKeys.join(","):"")+
-                  (summary.retcode?"; code="+summary.retcode:"")+
-                  (summary.message?"; message="+summary.message:"")+
-                  (keys?"; task/file keys="+keys:"")+"]";
-              }).join("; ");
-            const menuText=exportOptions.length
-              ?" Associated menu options: "+exportOptionLabels.join(" | ")+". Selected: "+(selectedExportOption||"none")+"."
-              :" No new associated Export dropdown option appeared.";
-            const safeButtonDetails=exportButtonDiagnostics.map(item=>
-              item.tag+" label="+JSON.stringify(item.label)+" class="+JSON.stringify(item.className)+
-              " role="+JSON.stringify(item.role)+" haspopup="+JSON.stringify(item.ariaHasPopup)+
-              " expanded="+JSON.stringify(item.ariaExpanded)+" controls="+JSON.stringify(item.ariaControls)+
-              " parents="+JSON.stringify(item.parentChain)
-            ).join(" || ");
-            const safePopupDetails=exportPopupDiagnostics.map(item=>
-              item.tag+"."+item.className+" role="+item.role+" id="+item.id+
-              " items="+JSON.stringify(item.childLabels)+" at="+item.rect.x+","+item.rect.y
-            ).join(" || ");
-            const dropdownTree=describeDropdownStructure(exportDropdownRoot);
-            const clickDetails=" Export events observed: "+JSON.stringify(exportEventCounts)+
-              "; initial state="+JSON.stringify(initialButtonState)+
-              "; after-click state="+JSON.stringify(postClickButtonState)+".";
-            const domDetails=" Export button candidates: "+(safeButtonDetails||"none")+
-              ". Visible popup diagnostics: "+(safePopupDetails||"none")+
-              ". Selected SSC dropdown structure: "+JSON.stringify(dropdownTree)+".";
-            throw new Error("SPX Export action produced no recognized file or export task. "+
-              (requests?"Requests started after Export: "+requests+". ":"No SPX API request was observed after the Export action. ")+
-              menuText+clickDetails+domDetails+
-              " The extension did not detect a Finance export request. No unrelated page menu item was clicked.");
-          }
-          progress("file-captured", taskId>0 ? "SPX export task "+taskId+" was received." : "SPX export file response was received. Preparing the download…");
-          const pageResult={
-            ok:true,taskId,downloadUrl,base64,responseText,fileName,
-            contentType:item?.contentType||capturedBlob?.type||"",
-            contentDisposition:item?.contentDisposition||"",
-            endpointPath:item?.path||"",httpStatus:Number(item?.status||0),
-            visibleRows,filtersApplied:filterSummary,reportKey,selectedDate
-          };
-          // Relay a completion envelope through the isolated-world receiver as a
-          // fallback when Chrome does not return the MAIN-world executeScript value.
-          const relayResult={...pageResult};
-          if(relayResult.base64&&relayResult.base64.length>2*1024*1024){
-            relayResult.base64="";
-            relayResult.base64Omitted=true;
-          }
-          try{
-            window.postMessage({
-              source:"BADOC_FINANCE_SPX_RESULT_V1",
-              token:String(progressToken||""),
-              reportKey:String(reportKey||""),
-              result:relayResult
-            },location.origin);
-          }catch(_){}
-          return pageResult;
-        }finally{
-          captureEnabled=false;
-          window.fetch=nativeFetch;
-          XMLHttpRequest.prototype.open=nativeXhrOpen;
-          XMLHttpRequest.prototype.send=nativeXhrSend;
-          URL.createObjectURL=nativeCreateObjectURL;
-          HTMLAnchorElement.prototype.click=nativeAnchorClick;
-          window.open=nativeWindowOpen;
+        const nativeTaskId=getNativeTaskId(exportApiResult),nativeDownloadUrl=getNativeDownloadUrl(exportApiResult);
+        const nativeRetcode=exportApiResult?.retcode??exportApiResult?.ret_code??exportApiResult?.code??null;
+        if(nativeRetcode!==null&&nativeRetcode!==undefined&&!/^(?:0|200|success)$/i.test(String(nativeRetcode))){
+          throw new Error("SPX rejected the raw Finance export request. API code: "+nativeRetcode+". "+String(exportApiResult?.message||exportApiResult?.msg||"").slice(0,240));
         }
-
-        }catch(error){
-          const failure={
-            ok:false,
-            error:String(error?.message||error||"Unknown SPX Finance page error").slice(0,7000),
-            stage:currentStage,
-            progressMessage:currentProgressMessage,
-            reportKey:String(reportKey||""),
-            selectedDate:String(selectedDate||"")
-          };
-          progress("failed","SPX Finance failed during "+(currentStage||"page execution")+": "+failure.error);
-          try{
-            window.postMessage({
-              source:"BADOC_FINANCE_SPX_RESULT_V1",
-              token:String(progressToken||""),
-              reportKey:String(reportKey||""),
-              result:failure
-            },location.origin);
-          }catch(_){}
-          return failure;
+        if(!nativeTaskId&&!nativeDownloadUrl){
+          throw new Error("SPX's native Finance exportFunction ran, but returned no task ID or download URL. Response keys: "+Object.keys(exportApiResult||{}).join(", ")+". Response message: "+String(exportApiResult?.message||exportApiResult?.msg||"none")+".");
+        }
+        const nativeFileName=String(exportApiResult?.data?.file_name||exportApiResult?.data?.filename||exportApiResult?.file_name||("spx_"+reportKey+"_"+selectedDate+".xlsx"));
+        const pageResult={ok:true,taskId:nativeTaskId,downloadUrl:nativeDownloadUrl,responseText:JSON.stringify(exportApiResult),
+          fileName:nativeFileName,endpointPath:"native-finance-vue-export",httpStatus:200,visibleRows:0,
+          filtersApplied:"No filters changed in SPX; Manila date and report filters will be applied locally in Badoc Hub.",
+          reportKey,selectedDate,rawExport:true,exportContext:financeExportCandidate.contextName};
+        progress("raw-export-accepted",nativeTaskId
+          ?"SPX accepted the raw Finance export task "+nativeTaskId+". Using the Assigned Today task/download pipeline…"
+          :"SPX returned a direct raw Finance download URL. Downloading it through the existing Finance pipeline…");
+        try{window.postMessage({source:"BADOC_FINANCE_SPX_RESULT_V1",token:String(progressToken||""),reportKey:String(reportKey||""),result:pageResult},location.origin);}catch(_){}
+        return pageResult;
         }finally{
           // Restore the SPX page the user had open before the Finance export.
           if(restoreRoute&&location.hash!==originalHash){
@@ -5277,25 +4494,6 @@ async function runFinanceSpxExportJob(job) {
     console.error("BADOC SPX Finance export failed:",error);
     send("BADOC_SPX_FINANCE_ERROR",{message:error?.message||String(error)});
   } finally {
-    // Keep one debugger attachment for this job so Chrome shows its debugger
-    // warning once, then detach before restoring the user's previous tab.
-    if(job.trustedDebuggerAttached&&Number(job.trustedDebuggerTabId)===tabId){
-      try{await chrome.debugger.detach({tabId});}catch(_){}
-      job.trustedDebuggerAttached=false;
-      job.trustedDebuggerTabId=0;
-    }
-    // Trusted CDP mouse input requires the SPX tab to be active. Restore the tab
-    // that was active before Finance briefly activated SPX, unless the user has
-    // already switched to another tab themselves.
-    const previousActiveTabId=Number(job.previousActiveTabId||0);
-    if(previousActiveTabId>0&&previousActiveTabId!==tabId){
-      try{
-        const activeNow=await chrome.tabs.query({active:true,windowId:Number(job.previousWindowId||0)});
-        if(Number(activeNow[0]?.id)===tabId){
-          await chrome.tabs.update(previousActiveTabId,{active:true});
-        }
-      }catch(_){}
-    }
     // The SPX tab belongs to the user. Never close or remove it.
     releaseActiveJob(job);
   }
@@ -6051,79 +5249,6 @@ chrome.runtime.onConnect.addListener(port => {
   });
 });
 
-
-async function dispatchFinanceTrustedMouseInput(job,tabId,action,x,y){
-  const debuggee={tabId:Number(tabId)};
-  if(!Number.isInteger(debuggee.tabId)||debuggee.tabId<=0)throw new Error("Invalid SPX tab for trusted mouse input.");
-  if(!chrome.debugger?.attach||!chrome.debugger?.sendCommand)throw new Error("Chrome trusted mouse input is unavailable. Reload Badoc Hub Extension and approve its Debugger permission.");
-  try{
-    if(!job?.trustedDebuggerAttached){
-      await chrome.debugger.attach(debuggee,"1.3");
-      job.trustedDebuggerAttached=true;
-      job.trustedDebuggerTabId=debuggee.tabId;
-    }else if(Number(job.trustedDebuggerTabId)!==debuggee.tabId){
-      throw new Error("The active Finance debugger session is attached to a different tab.");
-    }
-    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mouseMoved",x,y,button:"none",buttons:0});
-    if(action==="hover"){
-      await new Promise(resolve=>setTimeout(resolve,650));
-      return {ok:true,action,x,y,trustedInput:true};
-    }
-    if(action!=="click")throw new Error("Unsupported trusted mouse action.");
-    await new Promise(resolve=>setTimeout(resolve,120));
-    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mousePressed",x,y,button:"left",buttons:1,clickCount:1});
-    await new Promise(resolve=>setTimeout(resolve,70));
-    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mouseReleased",x,y,button:"left",buttons:0,clickCount:1});
-    await new Promise(resolve=>setTimeout(resolve,180));
-    return {ok:true,action,x,y,trustedInput:true};
-  }catch(error){
-    const detail=String(error?.message||error||"Unknown Chrome debugger error");
-    throw new Error("Chrome could not deliver trusted mouse input to SPX. "+detail+
-      (/(another debugger|already attached|debugger is attached)/i.test(detail)
-        ?" Close Chrome DevTools attached to this SPX tab, then retry."
-        :" Confirm the updated extension's Debugger permission, then reload SPX and retry."));
-  }
-}
-
-
-chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
-  if(message?.type!=="BADOC_FINANCE_TRUSTED_INPUT")return false;
-  const tabId=Number(sender?.tab?.id)||0;
-  const token=String(message.token||"");
-  const reportKey=String(message.reportKey||"");
-  const requestId=String(message.requestId||"");
-  const action=String(message.action||"");
-  const x=Number(message.x),y=Number(message.y);
-  const senderUrl=String(sender?.url||"");
-  let senderOrigin=String(sender?.origin||"");
-  try{if(!senderOrigin&&senderUrl)senderOrigin=new URL(senderUrl).origin;}catch(_){}
-  const job=[...activeJobs.values()].find(item=>
-    item.kind==="finance-spx-export"&&Number(item.spxTabId)===tabId&&
-    String(item.startedAt||"")===token&&String(item.reportKey||"")===reportKey
-  );
-  if(!job||senderOrigin!==SPX_ORIGIN||!requestId||!["hover","click"].includes(action)||
-     !Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>12000||y>12000){
-    sendResponse({ok:false,error:"Rejected an unverified SPX Finance trusted-input request."});
-    return false;
-  }
-  void (async()=>{
-    try{
-      const tab=await chrome.tabs.get(tabId);
-      if(!String(tab?.url||"").startsWith(SPX_ORIGIN+"/"))throw new Error("The trusted-input target is no longer the signed-in SPX tab.");
-      if(!tab.active){
-        const currentlyActive=await chrome.tabs.query({active:true,windowId:tab.windowId});
-        if(!job.previousActiveTabId&&currentlyActive[0]?.id&&Number(currentlyActive[0].id)!==tabId){
-          job.previousActiveTabId=Number(currentlyActive[0].id);
-          job.previousWindowId=Number(tab.windowId);
-        }
-        await chrome.tabs.update(tabId,{active:true});
-      }
-      const result=await dispatchFinanceTrustedMouseInput(job,tabId,action,Math.round(x),Math.round(y));
-      sendResponse({...result,requestId});
-    }catch(error){sendResponse({ok:false,requestId,error:String(error?.message||error)});}
-  })();
-  return true;
-});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "BADOC_FINANCE_SPX_RESULT") {

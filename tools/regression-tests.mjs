@@ -51,260 +51,47 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.15');
-  assert.equal(firefoxExtensionManifest.version,'69.5.41');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.15"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.41"/);
+  assert.equal(chromeExtensionManifest.version,'2.16');
+  assert.equal(firefoxExtensionManifest.version,'69.5.42');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.16"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.42"/);
 });
-test('Chrome Finance dropdown uses trusted browser input instead of synthetic DOM events',()=>{
-  const jobBlock=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxExportJob(job) {"),financeChrome.indexOf("async function runParcelSecondaryJob(job) {"));
-  assert.ok(chromeExtensionManifest.permissions.includes('debugger'));
-  assert.match(financeChrome,/chrome\.debugger\.attach/);
-  assert.match(financeChrome,/Input\.dispatchMouseEvent/);
-  assert.match(jobBlock,/BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1/);
-  assert.match(jobBlock,/requestTrustedMouseInput\("hover",activationTarget\)/);
-  assert.match(jobBlock,/requestTrustedMouseInput\("click",activationTarget\)/);
-  assert.match(jobBlock,/requestTrustedMouseInput\("click",clickTarget\)/);
-  assert.match(financeChrome,/chrome\.tabs\.update\(tabId,\{active:true\}\)/);
-  assert.match(jobBlock,/job\.previousActiveTabId/);
-  assert.match(jobBlock,/chrome\.tabs\.update\(previousActiveTabId,\{active:true\}\)/);
-  assert.match(jobBlock,/event\.isTrusted/);
+test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
+  assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
+  assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
+  assert.match(reportsRuntime,/COD Collection Method/);
+  assert.match(reportsRuntime,/COD Settlement Method/);
+  assert.match(reportsRuntime,/Fully Collected/);
+  assert.match(reportsRuntime,/Asia\/Manila/);
+  for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
+    const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
+    assert.match(job,/dropdownVm\.handleCommand\.call\(dropdownVm,"Export"\)/);
+    assert.match(job,/financeExportVm\.confirm\.call\(financeExportVm\)/);
+    assert.match(job,/financeExportVm\.exportFunction=async function/);
+    assert.match(job,/native-finance-vue-export/);
+    assert.match(job,/No filters changed in SPX/);
+    assert.match(job,/waitForAssignedTodayExportTask\(taskId/);
+    assert.match(job,/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance "\+spec.label\)/);
+    assert.match(job,/getSignedDownloadUrl\(taskId,mediaInfo\.source,mediaInfo\.mediaId\)/);
+    assert.doesNotMatch(job,/dispatchPointerActivation|requestTrustedMouseInput|collectExportOptions/);
+    assert.match(job,/restoreRoute=!location\.hash\.includes\(config\.route\)/);
+    assert.match(job,/location\.hash=originalHash/);
+    assert.doesNotMatch(job,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
+  }
+  assert.ok(!chromeExtensionManifest.permissions.includes('debugger'));
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
   assert.doesNotMatch(embeddedFinanceBackground,/countExportClick/);
 });
-test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its original route',()=>{
+test('Finance EOD, SPP, and SPM retain all native SPX report routes',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
     assert.ok(financeChrome.includes(route),'Chrome Finance export route '+route);
     assert.ok(financeFirefox.includes(route),'Firefox Finance export route '+route);
   }
-  for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
-    const jobBlock=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
-    assert.match(jobBlock,new RegExp(api+"\\.tabs\\.query"));
-    assert.match(jobBlock,/restoreRoute=!location\.hash\.includes\(config\.route\)/);
-    assert.match(jobBlock,/location\.hash="#\/"\+config\.route/);
-    assert.match(jobBlock,/location\.hash=originalHash/);
-    assert.doesNotMatch(jobBlock,new RegExp(api+"\\.tabs\\.(?:create|remove)"));
-    assert.match(jobBlock,/existing signed-in SPX tab/);
-    assert.ok(jobBlock.includes('const confirmedDateGroup=findFormItem(config.dateLabel);'),'Finance export must re-read the visible date filter after Search');
-    assert.ok(jobBlock.includes('confirmedDateInputs.every(inputDateMatches)'),'Finance export must confirm both date-range values remain selected');
-    assert.ok(jobBlock.includes('const startValue=String(confirmedDateInputs[0].value||"").trim();'),'Finance filter summary must define its start date value');
-    assert.ok(jobBlock.includes('const endValue=String(confirmedDateInputs[1].value||"").trim();'),'Finance filter summary must define its end date value');
-    assert.match(jobBlock,/const capturedResponses=\[\]/);
-    assert.match(jobBlock,/world:"ISOLATED"/);
-    assert.match(jobBlock,/__BADOC_FINANCE_PROGRESS_RECEIVER_V1__/);
-    assert.match(jobBlock,/BADOC_FINANCE_SPX_PROGRESS_V1/);
-    assert.match(jobBlock,/BADOC_FINANCE_SPX_STAGE/);
-    assert.match(jobBlock,/addEventListener\("message",handler\)/);
-    assert.match(jobBlock,/progress\("date-filter"/);
-    assert.match(jobBlock,/progress\("search"/);
-    assert.match(jobBlock,/const searchRequests=\[\]/);
-    assert.match(jobBlock,/beginSearchRequest/);
-    assert.ok(jobBlock.includes('if(!isFinanceListPath(path))return null;'),'Finance Search must ignore unrelated SPX telemetry and background requests');
-    assert.match(jobBlock,/pendingSearchRequests===0/);
-    assert.match(jobBlock,/searchLastActivity/);
-    assert.match(jobBlock,/no data rows rendered yet; result count is not final/);
-    assert.match(jobBlock,/SPX Finance API confirmed 0 records/);
-    assert.match(jobBlock,/SPX Search returned no visible table rows and the Finance API payload could not confirm a record count/);
-    assert.match(jobBlock,/no Search network request was detected/);
-    assert.match(jobBlock,/XMLHttpRequest\.prototype\.open/);
-    assert.match(jobBlock,/getResultRows/);
-    assert.match(jobBlock,/summarizeFinanceSearchPayload/);
-    assert.match(jobBlock,/recordArrayPath/);
-    assert.match(jobBlock,/value\.length===0/);
-    assert.match(jobBlock,/apiCount!==null&&apiCount!==undefined/);
-    assert.match(jobBlock,/payloadSummary/);
-    assert.match(jobBlock,/isFinanceListPath/);
-    assert.match(jobBlock,/SPX Finance API confirmed 0 records/);
-    assert.match(jobBlock,/SPX Finance API returned /);
-    assert.match(jobBlock,/response body exceeds 8 MB inspection limit/);
-    assert.match(jobBlock,/summarizeExportPayload/);
-    assert.match(jobBlock,/taskAndFileKeys/);
-    assert.match(jobBlock,/sameOrigin&&\/\^\\\/api\\\//);
-    assert.match(jobBlock,/Requests started after Export:/);
-    assert.match(jobBlock,/No SPX API request was observed after the Export action/);
-    assert.match(jobBlock,/collectExportOptions/);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    assert.doesNotMatch(jobBlock,/countExportClick/);
-    assert.match(jobBlock,/ambiguous/i);
-    assert.match(jobBlock,/exportActionStartedAt/);
-    assert.match(jobBlock,/Requests started after Export/);
-    assert.doesNotMatch(jobBlock,/querySelectorAll\("\[role=menuitem\],\.ant-dropdown-menu-item,\.el-dropdown-menu__item,\.ssc-dropdown-menu-item,\[class\*=dropdown-menu\] \[class\*=item\],li,button,a"\)/);
-    assert.match(jobBlock,/progress\("download"/);
-    assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT_V1/);
-    assert.match(jobBlock,/result:failure/);
-    assert.match(jobBlock,/catch\(error\)/);
-    assert.match(jobBlock,/BADOC_FINANCE_SPX_RESULT/);
-    assert.match(jobBlock,/job\.pageResultPromise/);
-    assert.match(jobBlock,/resultDeadline=Date\.now\(\)\+180000/);
-    assert.match(jobBlock,/No explicit success or failure result arrived from the SPX page within 180 seconds/);
-    assert.match(jobBlock,/SPX Finance page did not complete successfully/);
-    assert.match(jobBlock,/currentStage/);
-    assert.match(jobBlock,/progressMessage:currentProgressMessage/);
-    assert.match(jobBlock,/directResult/);
-    assert.doesNotMatch(jobBlock,/SPX Finance page did not complete the export action/);
-    assert.match(source,/BADOC_FINANCE_SPX_RESULT/);
-    assert.match(source,/BADOC_FINANCE_SPX_STAGE/);
-    assert.match(source,/Number\(item\.spxTabId\) === tabId/);
-    assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
-    assert.match(jobBlock,/window\.fetch=function/);
-
-    assert.match(jobBlock,/const allElements=\(\)=>/);
-    assert.match(jobBlock,/dropdownIcon=exportButton\.querySelector/);
-    assert.match(jobBlock,/svg\.dropdown-btn-line-icon/);
-            assert.match(jobBlock,/icon:eventCountSet\(\)/);
-    assert.match(jobBlock,/icon:getButtonState\(dropdownIcon\)/);
-
-    assert.match(jobBlock,/rect:\{x:Math\.round\(rect\.x\),y:Math\.round\(rect\.y\),width:Math\.round\(rect\.width\),height:Math\.round\(rect\.height\)\}/);
-    assert.match(jobBlock,/const exportTextNodes=elements\.filter/);
-    assert.match(jobBlock,/const triggerMap=new Map/);
-    assert.match(jobBlock,/const menuContext=el=>/);
-    assert.match(jobBlock,/const collectExportOptions=\(\)=>allElements\(\)\.filter/);
-    assert.match(jobBlock,/const waitForMenu=async timeout=>/);
-      assert.match(jobBlock,/Visible menus:/);
-    assert.match(jobBlock,/Finance Export menu is open, but its options are ambiguous/);
-    assert.match(jobBlock,/error:String\(error\?\.message\|\|error\|\|"Unknown SPX Finance page error"\)\.slice\(0,7000\)/);
-    assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);
-    assert.ok((jobBlock.match(/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance "\+spec.label\)/g)||[]).length>=2,"Finance export must hydrate media_id in both task-response paths");
-    assert.match(jobBlock,/if\(!mediaInfo\.mediaId\)throw new Error/);
-    assert.match(jobBlock,/getSignedDownloadUrl\(taskId,mediaInfo\.source,mediaInfo\.mediaId\)/);
-    assert.match(jobBlock,/getSignedDownloadUrl\(taskId/);
-    assert.match(jobBlock,/extensionFetchBuffer\(signedUrl/);
-    assert.doesNotMatch(jobBlock,/SPX Finance page returned no export file/);
-  }
-  for(const source of [financeChrome,financeFirefox]){
-    assert.ok(source.includes('filters:[["Collection Status","Fully Collected"]]'),'SPM must select Fully Collected only');
-    assert.ok(source.includes('filters:[["Status","All"]]'),'EOD must preserve Status = All');
-    assert.ok(source.includes('filters:[["COD Collection Method","QRPH"],["COD Settlement Method","QRPH"]]'),'SPP must use QRPH for both COD method filters');
-    assert.ok(source.includes('li.ssc-date-table-date-cell-wrap'),'Finance dates must use SPX calendar day cells');
-    assert.ok(source.includes('matukoy'),'Finance date selection must confirm the SPX date picker');
-    assert.ok(source.includes('.ssc-select-reference'),'Finance dropdowns must target SPX custom select controls');
-    assert.ok(source.includes('COD Collection Method'));
-    assert.ok(source.includes('COD Settlement Method'));
-    assert.ok(source.includes('Fully Collected'));
-  }
-  for(const source of [financeChromeSpXContent,financeFirefoxSpXContent]){
-    assert.doesNotMatch(source,/BADOC_FINANCE_SPX_PROGRESS_V1/);
-  }
-  for(const source of [financeChrome,financeFirefox]){
-    for(const label of ['Update Time','COD Delivered Time','COD Collection Method','COD Settlement Method','Collection Status']){
-      assert.ok(source.includes(label),'SPX Finance filter '+label);
-    }
-    assert.match(source,/BADOC_SPX_FINANCE_CSV/);
-    assert.match(source,/financeBufferToCsv/);
-  }
-  assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
-  assert.match(indexHtml,/Export today's SPX Finance records using the Manila date/);
-  for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
-  assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
-  assert.match(reportsRuntime,/assignmentTaskReportDate\(\)/);
-  assert.match(reportsRuntime,/BADOC_START_FINANCE_SPX_EXPORT/);
-  assert.match(reportsRuntime,/BADOC_SPX_FINANCE_CSV/);
-  for(const bridge of [financeChromeBridge,financeFirefoxBridge]){
-    assert.match(bridge,/payload\.reportKey = String\(data\.reportKey/);
-    assert.match(bridge,/payload\.selectedDate = String\(data\.selectedDate/);
-    assert.match(bridge,/const payload = \{ type: data\.type \};/);
-    const noPortBranch=bridge.match(/if \(!port\) \{([\s\S]*?)\n    \}\n    try \{/);
-    assert.ok(noPortBranch,"extension no-port branch is present");
-    assert.doesNotMatch(noPortBranch[1],/payload\.reportKey/);
-  }
+  assert.match(financeChrome,/BADOC_FINANCE_SPX_RESULT_V1/);
+  assert.match(financeFirefox,/BADOC_FINANCE_SPX_RESULT_V1/);
 });
-const cfr1Sync=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
-function extract(startMarker,endMarker){
-  const start=core.indexOf(startMarker);assert.notEqual(start,-1,`missing ${startMarker}`);
-  const end=core.indexOf(endMarker,start);assert.notEqual(end,-1,`missing ${endMarker}`);
-  return core.slice(start,end);
-}
-const sandbox={window:{},norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),spxTN:r=>String(r?.['SLS Tracking Number']??r?.['SPX TN']??r?.['Tracking Number']??'').trim().toUpperCase()};
-vm.createContext(sandbox);
-vm.runInContext(extract('function parseCSV(text){','\nwindow.__badocParseCSV=parseCSV;'),sandbox);
-vm.runInContext(extract('function badocPickupTimeValue(row){','\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;'),sandbox);
-vm.runInContext(extract('function mergeRowsUnique(rows){','\nfunction mergeAllBatches(){'),sandbox);
-
-
-function makeParcelImportHarness(){
-  const state={
-    batches:[],current:null,role:"Admin",window:{},saveCount:0,memoryOnlyStorage:false,
-    norm:sandbox.norm,spxTN:sandbox.spxTN,parseCSV:sandbox.parseCSV,
-    mergeParcelRowsPreservingPickup:sandbox.mergeParcelRowsPreservingPickup,
-    mergeRowsUnique:sandbox.mergeRowsUnique,
-    classify(rows){return {valid:rows.map(row=>({...row,_area:"Badoc"})),mis:[]};},
-    saveTownSettings(){},
-    async saveBatches(){state.saveCount++;return true;},
-    render(){},
-    showPage(){}
-  };
-  state.mergeAllBatches=function(){
-    const ordered=[...state.batches].sort((a,b)=>(a.time||0)-(b.time||0));
-    const rows=state.mergeRowsUnique(ordered.flatMap(batch=>Array.isArray(batch.rows)?batch.rows:[]));
-    const classified=state.classify(rows);
-    return {name:"Combined uploads",time:Date.now(),rows,valid:classified.valid,mis:classified.mis,combined:true};
-  };
-  vm.createContext(state);
-  vm.runInContext(extract('function parcelRowsEqual(a,b){','\nasync function importParcelCsvText'),state);
-  vm.runInContext(extract('async function importParcelCsvText','\nconst EXCEPTION_TN_KEY'),state);
-  return state;
-}
-
-function makeDashboardStatusHarness(exportRows){
-  const state={
-    window:{__badocOnholdExportRows:exportRows},
-    current:{valid:[],mis:[]},
-    norm:value=>String(value??'').trim().replace(/\s+/g,' ').toUpperCase(),
-    spxTN:row=>String(row?.['SLS Tracking Number']??row?.['SPX TN']??row?.['Tracking Number']??'').trim().toUpperCase(),
-    isExceptionRow:()=>false,
-    badocLoadOnholdExportRows:()=>[],
-    badocOnholdStatus:row=>String(row?.['Parcel Status To']??'').trim().toUpperCase()==='ONHOLD',
-    allowedMap:()=>({BADOC:'Badoc'})
-  };
-  vm.createContext(state);
-  const metaStart=core.indexOf('const BADOC_ROW_META=new WeakMap();');
-  const metaEnd=core.indexOf('\nwindow.__badocRowMeta=badocRowMeta;',metaStart);
-  assert.notEqual(metaStart,-1,'parcel row metadata helper exists');
-  assert.notEqual(metaEnd,-1,'parcel row metadata helper boundary exists');
-  vm.runInContext(core.slice(metaStart,metaEnd),state);
-  const mergeStart=core.indexOf('function badocPickupTimeValue(row){');
-  const mergeEnd=core.indexOf('\nwindow.__badocMergeParcelRows=mergeParcelRowsPreservingPickup;',mergeStart);
-  assert.notEqual(mergeStart,-1,'parcel row merge helper exists');
-  assert.notEqual(mergeEnd,-1,'parcel row merge helper boundary exists');
-  vm.runInContext(core.slice(mergeStart,mergeEnd),state);
-  const rowsStart=core.indexOf('function getParcelCountRows(options={}){');
-  const rowsEnd=core.indexOf('\n// Parcel Records combines uploaded valid rows',rowsStart);
-  assert.notEqual(rowsStart,-1,'dashboard parcel population helper exists');
-  assert.notEqual(rowsEnd,-1,'dashboard parcel population helper boundary exists');
-  vm.runInContext(core.slice(rowsStart,rowsEnd),state);
-  return state;
-}
 
 test('Batch Search sends the original ordered source matrix directly to Reports',()=>{
   const extension=readFileSync(resolve(root,'extension/background.js'),'utf8');
