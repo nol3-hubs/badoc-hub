@@ -53,8 +53,8 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
   assert.equal(chromeExtensionManifest.version,'2.10');
   assert.equal(firefoxExtensionManifest.version,'69.5.37');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.9"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.36"/);
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.10"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.37"/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
@@ -159,9 +159,9 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/XMLHttpRequest\.prototype\.send/);
     assert.match(jobBlock,/window\.fetch=function/);
     assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);
-    assert.ok((jobBlock.match(/waitForAssignmentTaskMediaId\\(taskId,completedInfo,job,"Finance "\\+spec.label\\)/g)||[]).length>=2,"Finance export must hydrate media_id in both task-response paths");
-    assert.match(jobBlock,/if\\(!mediaInfo\\.mediaId\\)throw new Error/);
-    assert.match(jobBlock,/getSignedDownloadUrl\\(taskId,mediaInfo\\.source,mediaInfo\\.mediaId\\)/);
+    assert.ok((jobBlock.match(/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance "\+spec.label\)/g)||[]).length>=2,"Finance export must hydrate media_id in both task-response paths");
+    assert.match(jobBlock,/if\(!mediaInfo\.mediaId\)throw new Error/);
+    assert.match(jobBlock,/getSignedDownloadUrl\(taskId,mediaInfo\.source,mediaInfo\.mediaId\)/);
     assert.match(jobBlock,/getSignedDownloadUrl\(taskId/);
     assert.match(jobBlock,/extensionFetchBuffer\(signedUrl/);
     assert.doesNotMatch(jobBlock,/SPX Finance page returned no export file/);
