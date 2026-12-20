@@ -679,8 +679,20 @@ window.updateOperationProgress=function(){
     ...cfr1BatchRows,
     ...cfr1DashboardRows.map((r,i)=>({r,btime:0,batchTime:0,ri:i,source:"dashboard-merged"}))
   ];
+  const cfr1CloudResetGeneration=Number(window.__badocCfr1ResetGeneration||0);
+  const cfr1ResetObservedAt=Number(window.__badocCfr1ResetObservedAt||0);
+  const cfr1SyncAllReadyAt=Number(window.__badocSyncAllSnapshotReadyAt||0);
+  const cfr1FreshFullSyncAfterReset=cfr1CloudResetGeneration>0&&cfr1ResetObservedAt>0&&
+    cfr1SyncAllReadyAt>cfr1ResetObservedAt&&
+    window.__badocOnholdExportsLoaded===true&&cfr1BatchRows.length>0&&cfr1DashboardRows.length>0;
+  // Only a completed full Sync All after the shared reset may discard this
+  // device's stale membership and rebuild from current source batches.
+  if(cfr1FreshFullSyncAfterReset&&Number(cfr1Ledger._resetGeneration??0)!==cfr1CloudResetGeneration){
+    cfr1Ledger={date:cfr1DateKey,cutoff:cfr1Four.getTime(),records:{},frozen:false,_resetGeneration:cfr1CloudResetGeneration};
+    window.__badocCfr1LedgerMemory=cfr1Ledger;
+  }
   const cfr1ResetGeneration=Number(cfr1Ledger._resetGeneration??window.__badocCfr1ResetGeneration??0);
-  const cfr1FullSyncRebuildReady=Number(window.__badocSyncAllSnapshotReadyAt||0)>0&&
+  const cfr1FullSyncRebuildReady=cfr1FreshFullSyncAfterReset&&
     cfr1ResetGeneration>0&&
     Number(cfr1Ledger._fullSyncRebuildGeneration??-1)!==cfr1ResetGeneration&&
     window.__badocOnholdExportsLoaded===true&&
