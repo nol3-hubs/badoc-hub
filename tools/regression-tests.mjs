@@ -59,10 +59,10 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
-  assert.match(reportsRuntime,/function financeEodCopyRows\(rows\)/);
+  assert.match(reportsRuntime,/function financeEodCopyRows\(rows,selectedDate\)/);
   for(const header of ["Driver Id","Driver Name","Total COD amount(Delivered)","ASF Amount","RSF Amount"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
-  assert.match(reportsRuntime,/reportKey==="eod"\?financeEodCopyRows\(rows\):rows/);
+  assert.match(reportsRuntime,/reportKey==="eod"\?financeEodCopyRows\(rows,String\(data.selectedDate\|\|""\)\):rows/);
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
   assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
