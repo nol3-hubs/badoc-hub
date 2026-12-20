@@ -6,8 +6,8 @@ Repository for the Badoc Hub parcel operations dashboard and its SPX browser ext
 
 ## Current extension versions
 
-- **Chrome:** 2.13
-- **Firefox:** 69.5.40
+- **Chrome:** 2.14
+- **Firefox:** 69.5.41
 
 The extension source packages are maintained in `extension/` and `extension-firefox/`. Chrome's built-in installer is generated from `extension/` into `js/bridge-files.js` by `tools/sync_bridge.py`. The packaging workflows publish ZIP/XPI files and SHA-256 checksums in `downloads/`.
 

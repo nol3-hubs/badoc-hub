@@ -1,3 +1,10 @@
+UPDATE — 2026-12-20 · Finance SSC split-button arrow activation (Chrome 2.14 / Firefox 69.5.41)
+- The SPX DOM diagnostic confirmed a split SSC Export control: .ssc-dropdown > .ssc-dropdown-reference > button.ssc-button.batch-actions-btn containing svg.dropdown-btn-line-icon.
+- Finance now locates that arrow SVG and activates the dropdown arrow itself with one pointerdown/mousedown/pointerup/mouseup/click sequence, rather than clicking the parent Export button.
+- Added arrow-specific event counters and before/after element state to verify the exact target that received interaction.
+- If the arrow is missing, the existing button is used as a single fallback. The routine still waits for a visible menu option before selecting anything.
+- Applied to Chrome and Firefox. Chrome bumped to 2.14; Firefox to 69.5.41. Regression coverage updated for the arrow-target event path.
+
 UPDATE — 2026-12-20 · Finance export dropdown discovery (Chrome 2.12 / Firefox 69.5.39)
 - Replaced the narrow Finance menu scan with the broader SSC dropdown discovery strategy used by the Batch Search exporter, adapted to Finance menu labels.
 - Finance now inspects same-origin iframe and shadow-root elements, identifies the actual Export trigger and wrapper, hovers the SSC reference, waits for visible menu options, then uses one click or keyboard fallback only when necessary.

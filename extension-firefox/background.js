@@ -3168,6 +3168,9 @@ async function runFinanceSpxExportJob(job) {
           const exportButton=exportButtonPick.element;
           const exportDropdownReference=exportButton.closest(".ssc-dropdown-reference")||exportButtonPick.hoverTargets.find(el=>/ssc-dropdown-reference/i.test(String(el.className||"")))||exportButton.parentElement||exportButton;
           const exportDropdownRoot=exportButton.closest(".ssc-dropdown")||exportDropdownReference.closest?.(".ssc-dropdown")||null;
+          // SPX renders Export as a split dropdown button; its arrow SVG is the menu trigger.
+          const dropdownIcon=exportButton.querySelector?.("svg.dropdown-btn-line-icon,.dropdown-btn-line-icon")||
+            exportDropdownReference.querySelector?.("svg.dropdown-btn-line-icon,.dropdown-btn-line-icon")||null;
           const exportButtonDiagnostics=triggerList.slice(0,10).map(item=>({score:item.score,tag:item.tag,label:item.label,className:item.className,wrapper:item.wrapper,ariaHasPopup:item.ariaHaspopup,ariaControls:item.ariaControls}));
           const menuContext=el=>{
             for(let node=el,depth=0;node&&node!==document.body&&depth<6;node=node.parentElement,depth++){
@@ -3202,11 +3205,12 @@ async function runFinanceSpxExportJob(job) {
           };
           const describeDropdownStructure=root=>!root?[]:[root,...Array.from(root.querySelectorAll("*"))].slice(0,40).map(el=>({tag:String(el.tagName||"").toLowerCase(),className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),role:String(el.getAttribute?.("role")||"").slice(0,32),visible:deepVisible(el),text:textOf(el).slice(0,72)}));
           const getButtonState=el=>el?{ariaExpanded:el.getAttribute("aria-expanded"),ariaHasPopup:el.getAttribute("aria-haspopup"),ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",className:String(el.className?.baseVal||el.className||"").slice(0,140)}:null;
-          const initialButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot)};
-          const exportEventCounts={button:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},reference:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0},dropdown:{click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0}};
-          const eventTargets=[["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot]].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
+          const initialButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot),icon:getButtonState(dropdownIcon)};
+          const eventCountSet=()=>({click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0,pointerdown:0,pointerup:0,mousedown:0,mouseup:0});
+          const exportEventCounts={button:eventCountSet(),reference:eventCountSet(),dropdown:eventCountSet(),icon:eventCountSet()};
+          const eventTargets=[["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot],["icon",dropdownIcon]].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
           const exportEventHandlers=[];
-          for(const [kind,el] of eventTargets)for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter"]){
+          for(const [kind,el] of eventTargets)for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter","pointerdown","pointerup","mousedown","mouseup"]){
             const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;};
             el.addEventListener(type,handler,true);exportEventHandlers.push({el,type,handler});
           }
@@ -3217,6 +3221,18 @@ async function runFinanceSpxExportJob(job) {
             try{
               if(view.PointerEvent){target.dispatchEvent(new view.PointerEvent("pointerover",{...init,pointerType:"mouse",isPrimary:true}));target.dispatchEvent(new view.PointerEvent("pointerenter",{...init,bubbles:false,pointerType:"mouse",isPrimary:true}));}
               target.dispatchEvent(new view.MouseEvent("mouseover",init));target.dispatchEvent(new view.MouseEvent("mouseenter",{...init,bubbles:false}));
+            }catch(_){}
+          };
+          const dispatchPointerActivation=target=>{
+            if(!target||!target.isConnected)return;
+            const rect=target.getBoundingClientRect(),view=target.ownerDocument?.defaultView||window;
+            const common={bubbles:true,cancelable:true,composed:true,view,clientX:rect.left+Math.max(1,rect.width/2),clientY:rect.top+Math.max(1,rect.height/2),button:0};
+            try{
+              if(view.PointerEvent)target.dispatchEvent(new view.PointerEvent("pointerdown",{...common,pointerId:1,pointerType:"mouse",isPrimary:true,buttons:1}));
+              target.dispatchEvent(new view.MouseEvent("mousedown",{...common,buttons:1}));
+              if(view.PointerEvent)target.dispatchEvent(new view.PointerEvent("pointerup",{...common,pointerId:1,pointerType:"mouse",isPrimary:true,buttons:0}));
+              target.dispatchEvent(new view.MouseEvent("mouseup",{...common,buttons:0}));
+              target.dispatchEvent(new view.MouseEvent("click",{...common,detail:1,buttons:0}));
             }catch(_){}
           };
           const menuDiagnosticsBefore=popupDiagnostics(),menuTextBefore=new Set(menuDiagnosticsBefore.map(item=>item.text));
@@ -3232,9 +3248,12 @@ async function runFinanceSpxExportJob(job) {
           let exportOptions=await waitForMenu(1800);
           const newMenusAfterHover=popupDiagnostics().filter(item=>!menuTextBefore.has(item.text));
           if(!exportOptions.length&&!newMenusAfterHover.length&&![exportButton,exportDropdownReference,exportDropdownRoot].some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true")){
-            progress("export-click","Hover did not open a Finance Export menu. Trying one click on the matched Export button…");
-            try{exportButton.click();}catch(_){}
-            exportOptions=await waitForMenu(3500);
+            const activationTarget=dropdownIcon||exportButton;
+            progress("export-click",dropdownIcon
+              ?"Hover did not open the Finance Export menu. Activating the SVG dropdown arrow with one pointer click…"
+              :"Hover did not open the Finance Export menu. Activating the Export button with one pointer click…");
+            dispatchPointerActivation(activationTarget);
+            exportOptions=await waitForMenu(4500);
           }else if(!exportOptions.length&&newMenusAfterHover.length){
             throw new Error("SPX opened a dropdown, but no Finance Export option label was recognized. Visible menus: "+JSON.stringify(newMenusAfterHover.slice(0,10))+". Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
           }
@@ -3273,7 +3292,7 @@ async function runFinanceSpxExportJob(job) {
             progress("export-menu","No Finance Export menu option appeared. Monitoring for a direct export response from the toolbar action…");
           }
           for(const {el,type,handler} of exportEventHandlers)el.removeEventListener(type,handler,true);
-          const postClickButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot)};
+          const postClickButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot),icon:getButtonState(dropdownIcon)};
           const describeDropdownStructureFinal=describeDropdownStructure(exportDropdownRoot);
           const exportActionStartedAt=Date.now();
           progress("download", "Export action triggered. Monitoring SPX Finance export requests and file downloads…");

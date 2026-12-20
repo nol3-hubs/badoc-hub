@@ -51,8 +51,8 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.13');
-  assert.equal(firefoxExtensionManifest.version,'69.5.40');
+  assert.equal(chromeExtensionManifest.version,'2.14');
+  assert.equal(firefoxExtensionManifest.version,'69.5.41');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.11"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.38"/);
 });
@@ -166,6 +166,15 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/window\.fetch=function/);
 
     assert.match(jobBlock,/const allElements=\(\)=>/);
+    assert.match(jobBlock,/dropdownIcon=exportButton\.querySelector/);
+    assert.match(jobBlock,/svg\.dropdown-btn-line-icon/);
+    assert.match(jobBlock,/const dispatchPointerActivation=target=>/);
+    assert.match(jobBlock,/new view\.PointerEvent\("pointerdown"/);
+    assert.match(jobBlock,/new view\.PointerEvent\("pointerup"/);
+    assert.match(jobBlock,/dispatchPointerActivation\(activationTarget\)/);
+    assert.match(jobBlock,/icon:eventCountSet\(\)/);
+    assert.match(jobBlock,/icon:getButtonState\(dropdownIcon\)/);
+
     assert.match(jobBlock,/rect:\{x:Math\.round\(rect\.x\),y:Math\.round\(rect\.y\),width:Math\.round\(rect\.width\),height:Math\.round\(rect\.height\)\}/);
     assert.match(jobBlock,/const exportTextNodes=elements\.filter/);
     assert.match(jobBlock,/const triggerMap=new Map/);
