@@ -19,7 +19,7 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
   assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
-  assert.match(indexHtml,/Export today's SPX Finance records using the Manila date/);
+  assert.match(indexHtml,/Export raw SPX Finance reports\. Badoc Hub applies the Manila date and report-specific filters locally before copying/);
   for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
   assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
   assert.match(reportsRuntime,/assignmentTaskReportDate\(\)/);
