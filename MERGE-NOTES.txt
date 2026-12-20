@@ -381,3 +381,9 @@ UPDATE — 2026-12-20 · SPP direct Fee Collection list API (Chrome 2.22 / Firef
 - Reconstructs the original 70-column Fee List CSV from the list API fields. The mapping was compared with all 70 fields of the first 24 uploaded CSV records; all 24 rows matched exactly, including Manila timestamps, amount scaling, tab-suffixed payer/transaction IDs, and record order.
 - SPP no longer submits an asynchronous export task and no longer waits for its queue, task_id, media_id, or signed URL.
 - Updated Chrome and Firefox manifest versions, bridge installer requirements, Settings version labels, regression and performance checks. Chrome packaging regenerates the embedded Chrome bridge in the dashboard.
+
+
+UPDATE — 2026-12-20 · SPP date end boundary correction (Chrome 2.23 / Firefox 69.5.47)
+- Corrected the SPP direct Fee Collection list end timestamp from Manila 23:00:00 to 23:59:59 inclusive.
+- The API fields cod_pending_collect_end_timestamp and cod_pending_collect_timestamp now use startSec + 86,400 - 1. For the supplied December 20, 2026 date: 1797782399.
+- Request now covers the complete Manila calendar day through 11:59:59 PM. Regression expectation updated to the exact payload.
