@@ -112,7 +112,7 @@ test('Forward Order POST exports use the authenticated SPX page fetch layer',()=
   const assigned=background.match(/async function runAssignedTodayExportSource\([\s\S]*?\n\}/)?.[0]||'';
   const delivery=background.match(/async function submitParcelDeliveryExport\([\s\S]*?\n\}/)?.[0]||'';
 
-  assert.equal(manifest.version,'2.10');
+  assert.equal(manifest.version,'2.11');
   assert.match(helper,/chrome\.scripting\.executeScript/);
   assert.match(helper,/world: "MAIN"/);
   assert.match(helper,/window\.fetch\(path/);

@@ -4989,15 +4989,26 @@ async function runFinanceSpxExportJob(job) {
             el.dispatchEvent(new MouseEvent("mouseover",{bubbles:true,cancelable:true,view:window}));
             el.dispatchEvent(new MouseEvent("mouseenter",{bubbles:false,cancelable:false,view:window}));
           };
-          progress("export-menu","Hovering the SSC dropdown reference and opening its Export control…");
-          dispatchHover(exportDropdownRoot);
+          // Hover only the actual SSC dropdown reference. Sending synthetic
+          // mouse events to the wrapper, reference, and child button in sequence
+          // duplicates bubbling events and can toggle the same dropdown more than once.
+          progress("export-hover","Hovering the SSC dropdown reference…");
           dispatchHover(exportDropdownReference);
-          dispatchHover(exportButton);
-          exportButton.focus?.();
-          exportButton.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true,view:window,button:0}));
-          exportButton.dispatchEvent(new MouseEvent("mouseup",{bubbles:true,cancelable:true,view:window,button:0}));
-          exportButton.click();
-          await sleep(180);
+          progress("export-hover","SSC dropdown reference hover dispatched. Checking whether its Export menu opened…");
+          const hoverOpenedOptions=collectExportOptions();
+          const dropdownExpandedOnHover=[exportButton,exportDropdownReference,exportDropdownRoot]
+            .some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true");
+          if(hoverOpenedOptions.length||dropdownExpandedOnHover){
+            progress("export-menu","SSC Export menu opened on hover. Keeping it open and inspecting its options…");
+            await sleep(180);
+          }else{
+            // Some SPX builds open this control on click rather than hover. Click
+            // once only; never send a second click after the menu has opened.
+            progress("export-click","Hover did not open the SSC Export menu. Trying one click on the Export control…");
+            exportButton.focus?.();
+            exportButton.click();
+            await sleep(180);
+          }
           const postClickButtonState={
             button:getButtonState(exportButton),
             reference:getButtonState(exportDropdownReference),

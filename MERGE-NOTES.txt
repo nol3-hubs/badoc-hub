@@ -1,3 +1,10 @@
+UPDATE — 2026-12-20 · SPX Finance dropdown interaction recovery (Chrome 2.11 / Firefox 69.5.38)
+- Corrected the Finance export menu interaction that could send duplicate synthetic hover events to the SSC dropdown wrapper, reference, and child button, then click the button again even when the menu had already opened.
+- The exporter now dispatches hover only to the SSC dropdown reference, checks for an opened menu or aria-expanded state, and only performs one click when hover did not open the menu.
+- Added separate progress stages for hover, menu detection, and click fallback so a stall can be localized from the operation dialog.
+- Applied the same behavior to Chrome and Firefox. Extension versions bumped to Chrome 2.11 and Firefox 69.5.38.
+- Regression tests now require the one-target hover and conditional single-click behavior. Live authenticated SPX Finance validation remains required.
+
 UPDATE — 2026-12-20 · SPX Finance export media_id hydration (Chrome 2.10 / Firefox 69.5.37)
 - Fixed Finance EOD, SPP, and SPM task-based downloads to re-read the full unfiltered SPX task record and wait up to 30 seconds for a real media_id before requesting the signed download URL.
 - Applied the same recovery to both Finance task-response paths in Chrome and Firefox. The lookup progress is now reported in the Finance operation modal.

@@ -51,10 +51,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.10');
-  assert.equal(firefoxExtensionManifest.version,'69.5.37');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.10"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.37"/);
+  assert.equal(chromeExtensionManifest.version,'2.11');
+  assert.equal(firefoxExtensionManifest.version,'69.5.38');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.11"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.38"/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
@@ -120,6 +120,12 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/\.ssc-menu-item/);
     assert.match(jobBlock,/exportEventCounts/);
     assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
+    assert.match(jobBlock,/Hovering the SSC dropdown reference/);
+    assert.match(jobBlock,/const hoverOpenedOptions=collectExportOptions\\(\\)/);
+    assert.match(jobBlock,/dropdownExpandedOnHover/);
+    assert.match(jobBlock,/if\\(hoverOpenedOptions.length\\|\\|dropdownExpandedOnHover\\)/);
+    assert.doesNotMatch(jobBlock,/dispatchHover\\(exportDropdownRoot\\)/);
+    assert.doesNotMatch(jobBlock,/exportButton.dispatchEvent\\(new MouseEvent\\("mousedown"/);
     assert.match(jobBlock,/new PointerEvent\("pointerenter"/);
     assert.match(jobBlock,/postClickButtonState/);
     assert.match(jobBlock,/popupDiagnostics/);
@@ -132,7 +138,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/isNearExportButton/);
     assert.match(jobBlock,/initialVisibleMenuItems/);
     assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
-    assert.match(jobBlock,/dispatchHover\(exportButton\)/);
+
     assert.match(jobBlock,/const exportEventHandlers=\[\]/);
     assert.match(jobBlock,/removeEventListener\(type,handler,true\)/);
     assert.doesNotMatch(jobBlock,/countExportClick/);
