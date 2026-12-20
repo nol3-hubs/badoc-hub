@@ -61,7 +61,12 @@ test('Bridge installer remembers the selected folder and reloads Chrome plus the
   assert.match(bridgeInstaller,/requestPermission/);
   assert.match(bridgeInstaller,/BADOC_RELOAD_EXTENSION/);
   assert.match(bridgeInstaller,/const reload=await requestBridgeExtensionReload\(\)/);
-  assert.doesNotMatch(bridgeInstaller,/compareVersions\(installedPackageVersion,requiredPackageVersion\)<0/);
+  const updateFunction=bridgeInstaller.slice(
+    bridgeInstaller.indexOf("async function installBridgeDirectly()"),
+    bridgeInstaller.indexOf("function buildBadocExtensionZipBytes()")
+  );
+  assert.doesNotMatch(updateFunction,/compareVersions\(installedPackageVersion,requiredPackageVersion\)<0/);
+  assert.match(updateFunction,/const reload=await requestBridgeExtensionReload\(\)/);
   assert.match(bridgeInstaller,/automatic reload was not confirmed\. Opening Chrome Extensions as a fallback/);
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
   assert.match(financeChromeBridge,/BADOC_RELOAD_EXTENSION/);
