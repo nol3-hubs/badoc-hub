@@ -1,3 +1,10 @@
+UPDATE — 2026-12-20 · SPX Finance export media_id hydration (Chrome 2.10 / Firefox 69.5.37)
+- Fixed Finance EOD, SPP, and SPM task-based downloads to re-read the full unfiltered SPX task record and wait up to 30 seconds for a real media_id before requesting the signed download URL.
+- Applied the same recovery to both Finance task-response paths in Chrome and Firefox. The lookup progress is now reported in the Finance operation modal.
+- If SPX never publishes media_id, the export now stops with a clear diagnostic instead of sending an invalid signed-download request that SPX rejects with code 40902.
+- Chrome extension bumped to 2.10 and Firefox extension to 69.5.37. Chrome packaging regenerates the embedded installer and ZIP; Firefox packaging regenerates the XPI.
+- Regression tests cover media_id hydration in both Finance task paths. Live authenticated SPX export is still required to verify SPX publishes the metadata for the affected report.
+
 UPDATE — 2026-11-23 · Assignment Task direct artifact download (Chrome v1.5.19)
 - SPX completed task records expose a usable file_name path for Assignment Task even when media_id is empty.
 - Added a direct authenticated GET of the task-specific file_name path, following the same SPX-origin file download pattern already used by the Rider CSV exporter.
