@@ -9,6 +9,7 @@ const ASSIGNMENT_TASK_EXPORT_NAME = "feeder_assignment_task";
 const ASSIGNMENT_TASK_STATION_ID = 3061;
 const TASK_LIST_PATH = "/spxdata/api/export_platform/export_task/list_for_portal";
 const SIGNED_URL_PATH = "/spxdata/api/export_platform/export_task/get_signed_download_url";
+const FINANCE_DRIVER_ACCOUNT_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_driver_daily_account";
 const EXPORT_NAME = "inbound_to_from_spx";
 const STATION_ID = 3061; // legacy Badoc fallback only; not used to validate hub-aware jobs
 const VERSION = extApi.runtime.getManifest().version;
@@ -525,8 +526,8 @@ function extractAssignedParcelOids(csvText) {
   };
 }
 
-async function waitForAssignedTodayExportTask(taskId, startSec, job, label) {
-  const deadline = Date.now() + 4 * 60 * 1000, sources = ["fms", "fm", ""];
+async function waitForAssignedTodayExportTask(taskId, startSec, job, label, waitMs = 4 * 60 * 1000) {
+  const deadline = Date.now() + Math.max(1000, Number(waitMs) || 4 * 60 * 1000), sources = ["fms", "fm", ""];
   let lastStatus = null, lastQueue = null, lastMessageAt = 0, lastWideScanAt = 0, lastTaskPreview = "", lookupErrors = [];
   const locate = results => {
     for (const result of results) {
@@ -2400,6 +2401,61 @@ async function financeBufferToCsv(buffer, fallbackName) {
   return {text,fileName:name+".csv"};
 }
 
+
+async function downloadFinanceDriverAccountTaskFile(task,taskId,selectedDate){
+  if(!task||String(task.biz_name||"")!=="finance"||String(task.export_name||"")!=="export_fee_driver_daily_account"||Number(task.export_status??task.status??task.task_status)!==2)throw new Error("SPX task metadata is not a completed Finance driver-account task.");
+  const rawPath=String(task.file_name||"").trim();
+  const match=rawPath.match(/(?:^|\/)(PH_export_fee_driver_daily_account_(\d{8})_(\d+)\.csv)$/i);
+  if(!match||Number(match[3])!==Number(taskId)||match[2]!==String(selectedDate||"").replace(/-/g,""))throw new Error("SPX driver-account task did not return its expected task-specific CSV file_name.");
+  const url=new URL(rawPath,SPX_ORIGIN+"/");
+  if(url.origin!==SPX_ORIGIN||url.username||url.password||url.search||url.hash||!url.pathname.startsWith("/downloads/export/"))throw new Error("SPX driver-account file_name resolved outside the approved SPX export download path.");
+  const response=await extensionFetchText(url.toString(),{headers:{"Accept":"text/csv,text/plain,application/octet-stream,*/*","Referer":SPX_ORIGIN+"/"}});
+  const text=String(response?.text||"").replace(/^\uFEFF/,"");
+  if(!response.ok)throw new Error("SPX direct driver-account file download failed (HTTP "+response.status+").");
+  if(!text.trim()||/^(?:<!doctype|<html|\{|\[)/i.test(text.trim().slice(0,300)))throw new Error("SPX direct driver-account task file did not contain readable CSV data.");
+  return {text,fileName:match[1],status:response.status};
+}
+async function runFinanceSpxDriverAccountApiExport(job,spec,date,send){
+  const body={condition:{eq:{am_station_type:2,start_account_date:date,end_account_date:date}}};
+  send("BADOC_SPX_FINANCE_PROGRESS",{message:"Submitting SPX EOD driver-account export for "+date+"…"});
+  const response=await extensionFetchText(SPX_ORIGIN+FINANCE_DRIVER_ACCOUNT_EXPORT_PATH,{
+    method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/plain, */*"},body:JSON.stringify(body)
+  });
+  const apiResult=parseJsonResponse("SPX EOD driver-account export",response);
+  if(!response.ok||Number(apiResult?.retcode??apiResult?.code)!==0)throw new Error("SPX EOD driver-account export request failed (HTTP "+response.status+"): "+String(apiResult?.message||apiResult?.msg||apiResult?.retcode||"Unknown SPX error"));
+  const taskId=getExportTaskId(apiResult);
+  if(!Number.isSafeInteger(taskId)||taskId<=0)throw new Error("SPX accepted the EOD driver-account request but returned no recognizable task_id.");
+  send("BADOC_SPX_FINANCE_PROGRESS",{taskId,message:"SPX accepted EOD driver-account export task "+taskId+". Waiting for the generated file…"});
+  const waitStartSec=Math.max(0,Math.floor((Number(job.startedAt||Date.now())-10*60*1000)/1000));
+  const completedInfo=await waitForAssignedTodayExportTask(taskId,waitStartSec,job,"Finance EOD",10*60*1000);
+  let completedTask=completedInfo?.task||{},source=completedInfo?.source||"fms";
+  if(completedTask.biz_name&&String(completedTask.biz_name)!=="finance")throw new Error("SPX returned a different export type for EOD task "+taskId+".");
+  if(completedTask.export_name&&String(completedTask.export_name)!=="export_fee_driver_daily_account")throw new Error("SPX returned export "+String(completedTask.export_name)+" instead of export_fee_driver_daily_account.");
+  let mediaId=getExportMediaId(completedTask);
+  if(!mediaId&&!String(completedTask.file_name||"").trim()){
+    const mediaInfo=await waitForAssignmentTaskMediaId(taskId,completedInfo,job,"Finance EOD driver-account");
+    completedTask=mediaInfo.task||completedTask;source=mediaInfo.source||source;mediaId=mediaInfo.mediaId||getExportMediaId(completedTask);
+  }
+  let downloaded=null;const taskFileName=String(completedTask.file_name||"").split(/[\\/]/).pop();
+  if(mediaId){
+    try{const signedUrl=await getSignedDownloadUrl(taskId,source,mediaId);downloaded=await downloadCsv(signedUrl);}
+    catch(error){
+      if(!String(completedTask.file_name||"").trim())throw error;
+      send("BADOC_SPX_FINANCE_PROGRESS",{taskId,message:"SPX signed media download was unavailable; trying the task-specific file_name…"});
+      downloaded=await downloadFinanceDriverAccountTaskFile(completedTask,taskId,date);
+    }
+  }else if(String(completedTask.file_name||"").trim())downloaded=await downloadFinanceDriverAccountTaskFile(completedTask,taskId,date);
+  else throw new Error("SPX EOD task "+taskId+" completed without a media_id or task-specific file_name.");
+  const csvText=String(downloaded?.text||"").replace(/^\uFEFF/,"");
+  if(!csvText.trim()||/^(?:<!doctype|<html|\{|\[)/i.test(csvText.trim().slice(0,300)))throw new Error("SPX EOD driver-account download was empty or was not a CSV file.");
+  const fallbackName="PH_export_fee_driver_daily_account_"+date.replace(/-/g,"")+"_"+taskId+".csv";
+  const fileName=String(downloaded.fileName||taskFileName||fallbackName).split(/[\\/]/).pop();
+  const rowCount=Math.max(0,csvText.split(/\r?\n/).filter(Boolean).length-1);
+  if(!rowCount)throw new Error("SPX EOD driver-account export downloaded successfully but contained no data rows.");
+  send("BADOC_SPX_FINANCE_CSV",{csvText,fileName,rowCount,endpointPath:FINANCE_DRIVER_ACCOUNT_EXPORT_PATH,visibleRows:0,filtersApplied:"No local filters. Complete native SPX export_fee_driver_daily_account CSV."});
+  send("BADOC_SPX_FINANCE_PROGRESS",{taskId,message:"Complete SPX EOD driver-account CSV received · "+rowCount.toLocaleString()+" data row(s) · all source columns preserved."});
+}
+
 async function runFinanceSpxExportJob(job) {
   const spec=BADOC_FINANCE_SPX_REPORTS[job.reportKey];
   const date=/^\d{4}-\d{2}-\d{2}$/.test(String(job.selectedDate||""))?job.selectedDate:phDateString();
@@ -2407,6 +2463,7 @@ async function runFinanceSpxExportJob(job) {
   let tabId=0;
   try {
     if(!spec)throw new Error("Unknown SPX Finance report. Choose EOD, SPP, or SPM.");
+    if(job.reportKey==="spm"){await runFinanceSpxDriverAccountApiExport(job,spec,date,send);return;}
     send("BADOC_SPX_FINANCE_PROGRESS",{message:"Using the existing signed-in SPX tab for "+spec.label+" (no new tab)…"});
     const preferredWindowId=Number(job?.ownerPort?.sender?.tab?.windowId);
     const spxTabs=await extApi.tabs.query({url:`${SPX_ORIGIN}/*`});

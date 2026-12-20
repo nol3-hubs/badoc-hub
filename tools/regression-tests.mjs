@@ -59,10 +59,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.18');
-  assert.equal(firefoxExtensionManifest.version,'69.5.42');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.16"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.42"/);
+  assert.equal(chromeExtensionManifest.version,'2.19');
+  assert.equal(firefoxExtensionManifest.version,'69.5.43');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.19"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.43"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
@@ -189,6 +189,19 @@ test('Finance local filters apply Updated time plus Approved for EOD and preserv
   assert.deepEqual(Array.from(spmLabelStillUsesExistingPath.rows,row=>row.OID),['1'],'SPM continues using its existing Approved/date filter');
   assert.throws(()=>context.filterFinanceRowsLocally([{'Status':'Approved'}],'eod','2026-12-20'),/missing its date column/);
   assert.throws(()=>context.financeEodCopyRows([{'Ticket no.':'T1'}],'2026-12-20'),/missing the required column/);
+});
+test('EOD uses the native SPX driver-account task export and downloads the completed file',()=>{
+  for(const source of [financeChrome,financeFirefox]){
+    assert.ok(source.includes('const FINANCE_DRIVER_ACCOUNT_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_driver_daily_account";'));
+    assert.match(source,/async function runFinanceSpxDriverAccountApiExport\(job,spec,date,send\)/);
+    assert.match(source,/am_station_type:2,\s*start_account_date:date,\s*end_account_date:date/);
+    assert.match(source,/waitForAssignedTodayExportTask\(\s*taskId,waitStartSec,job,"Finance EOD",10\*60\*1000\s*\)/);
+    assert.match(source,/waitForAssignmentTaskMediaId\(taskId,completedInfo,job,"Finance EOD driver-account"\)/);
+    assert.match(source,/getSignedDownloadUrl\(taskId,source,mediaId\)/);
+    assert.match(source,/downloadCsv\(signedUrl\)/);
+    assert.match(source,/if\(job\.reportKey==="spm"\)\{await runFinanceSpxDriverAccountApiExport/);
+    assert.match(source,/No local filters\. Complete native SPX export_fee_driver_daily_account CSV/);
+  }
 });
 test('Finance EOD, SPP, and SPM retain all native SPX report routes',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
