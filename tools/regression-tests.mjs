@@ -59,10 +59,10 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
-  assert.ok(reportsRuntime.includes("function financeSpmCopyRows(rows)"));
-  for(const header of ["Driver Id","Driver Name","Total COD amount(Delivered)","ASF Amount","RSF Amount"])assert.ok(reportsRuntime.includes(header));
+  assert.ok(reportsRuntime.includes("function financeEodCopyRows(rows,selectedDate)"));
+  for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
-  assert.ok(reportsRuntime.includes("financeSpmCopyRows(rows)"));
+  assert.ok(reportsRuntime.includes('reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows'));
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
   assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
@@ -103,21 +103,37 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
 
 
 });
-test('Finance EOD remains date-only; SPM uses the five-column Driver A-Z copy',()=>{
+test('Finance local filters apply Updated time plus Approved for EOD and preserve SPP/SPM rules',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');
   const end=reportsRuntime.indexOf('let financeSpXReportButton=null;',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const context={};vm.createContext(context);
-  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeSpmCopyRows=financeSpmCopyRows;',context);
-
+  vm.runInContext(reportsRuntime.slice(start,end)+';globalThis.filterFinanceRowsLocally=filterFinanceRowsLocally;globalThis.financeEodCopyRows=financeEodCopyRows;',context);
   const eod=context.filterFinanceRowsLocally([
-    {'Updated time':'12/20/2026 15:49','Status':'Approved','OID':'1'},
-    {'Updated time':'12/19/2026 23:59','Status':'Approved','OID':'2'},
-    {'Updated time':'12/20/2026 12:00','Status':'Pending','OID':'3'},
-    {'Updated time':'12/20/2026 12:10','Status':'Cancelled','OID':'4'}
+    {'Updated time':'12/20/2026 15:49','Status':'Approved','Ticket no.':'T1','OID':'1'},
+    {'Updated time':'12/19/2026 23:59','Status':'Approved','Ticket no.':'T2','OID':'2'},
+    {'Updated time':'12/20/2026 12:00','Status':'Pending','Ticket no.':'T3','OID':'3'},
+    {'Updated time':'12/20/2026 12:10','Status':'Cancelled','Ticket no.':'T4','OID':'4'}
   ],'eod','2026-12-20');
-  assert.deepEqual(Array.from(eod.rows,row=>row.OID),['1','3','4'],'EOD keeps all statuses on the selected Updated time date');
-  assert.equal(eod.summary,'Updated time = 2026-12-20');
+  assert.deepEqual(Array.from(eod.rows,row=>row.OID),['1'],'EOD requires Updated time on the selected Manila date and Approved status only');
+  assert.match(eod.summary,/Updated time|Manila date/);
+  assert.match(eod.summary,/Status = Approved/);
+
+  const sourceRows=[
+    {'Ticket no.':'T2','Num of orders':'2','Total amount':'200','Driver ID':'22','Driver':'zoe alpha','Raised time':'12/20/2026 10:00','Updated time':'12/20/2026 10:01','Operator':'Ops','Status':'Approved','Bank Account':'B2','Station Name':'Badoc Hub','Fee Type':'COD','Pending Collection Reason':''},
+    {'Ticket no.':'T1','Num of orders':'1','Total amount':'100','Driver ID':'11','Driver':'Amy Beta','Raised time':'12/20/2026 09:00','Updated time':'12/20/2026 09:01','Operator':'Ops','Status':'Approved','Bank Account':'B1','Station Name':'Badoc Hub','Fee Type':'COD,ASF','Pending Collection Reason':''}
+  ];
+  const projected=Array.from(context.financeEodCopyRows(sourceRows,'2026-12-20'),row=>({...row}));
+  assert.deepEqual(Object.keys(projected[0]),[
+    'Ticket no.','Num of orders','Total amount','Driver ID','Driver',
+    'Raised time','Updated time','Operator','Status','Bank Account',
+    'Station Name','Fee Type','Intended Date'
+  ]);
+  assert.deepEqual(projected.map(row=>row.Driver),['Amy Beta','zoe alpha'],'EOD rows sort by Driver A–Z');
+  assert.ok(projected.every(row=>row['Intended Date']==='12-20-2026'),'Intended Date uses MM-DD-YYYY');
+  assert.equal(projected[0]['Pending Collection Reason'],undefined);
+  assert.equal(projected[0]['Total amount'],'100');
+  assert.equal(projected[0]['Fee Type'],'COD,ASF');
 
   const spp=context.filterFinanceRowsLocally([
     {'COD Delivered Time':'2026-12-20 08:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'1'},
@@ -125,27 +141,14 @@ test('Finance EOD remains date-only; SPM uses the five-column Driver A-Z copy',(
     {'COD Delivered Time':'2026-12-19 23:00:00','COD Collection Method':'QRPH','COD Settlement Method':'QRPH','OID':'3'}
   ],'spp','2026-12-20');
   assert.deepEqual(Array.from(spp.rows,row=>row.OID),['1'],'SPP requires QRPH collection and settlement on the selected date');
-
   const spm=context.filterFinanceRowsLocally([
     {'Date':'2026-12-20','Collection Status':'Fully Collected','OID':'1'},
     {'Date':'2026-12-20','Collection Status':'Partially Collected','OID':'2'},
     {'Date':'2026-12-19','Collection Status':'Fully Collected','OID':'3'}
   ],'spm','2026-12-20');
   assert.deepEqual(Array.from(spm.rows,row=>row.OID),['1'],'SPM requires Fully Collected on the selected date');
-
-  const sourceRows=[
-    {'Driver Id':'22','Driver Name':'zoe alpha','Total COD amount(Delivered)':'200','ASF Amount':'20','RSF Amount':'2','Other':'not copied'},
-    {'Driver ID':'11','Driver Name':'Amy Beta','Total COD amount(Delivered)':'100','ASF Amount':'10','RSF Amount':'1','Other':'not copied'}
-  ];
-  const projected=Array.from(context.financeSpmCopyRows(sourceRows),row=>({...row}));
-  assert.deepEqual(Object.keys(projected[0]),['Driver Id','Driver Name','Total COD amount(Delivered)','ASF Amount','RSF Amount']);
-  assert.deepEqual(projected.map(row=>row['Driver Name']),['Amy Beta','zoe alpha'],'SPM rows sort by Driver Name A-Z');
-  assert.equal(projected[0]['Total COD amount(Delivered)'],'100');
-  assert.equal(projected[0]['ASF Amount'],'10');
-  assert.equal(projected[0]['RSF Amount'],'1');
-  assert.equal(projected[0].Other,undefined);
   assert.throws(()=>context.filterFinanceRowsLocally([{'Status':'Approved'}],'eod','2026-12-20'),/missing its date column/);
-  assert.throws(()=>context.financeSpmCopyRows([{'Driver Name':'Amy'}]),/missing the required column/);
+  assert.throws(()=>context.financeEodCopyRows([{'Ticket no.':'T1'}],'2026-12-20'),/missing the required column/);
 });
 test('Finance EOD, SPP, and SPM retain all native SPX report routes',()=>{
   for(const route of ['shippingFeeReceiptTicket/list','shippingFeeCollection/orderModuleHub','shippingFeeCollection/driverModuleHub']){
