@@ -140,6 +140,28 @@
       return;
     }
 
+    if (data.type === "BADOC_RELOAD_EXTENSION") {
+      try {
+        chrome.runtime.sendMessage({ type: "BADOC_RELOAD_EXTENSION" }, response => {
+          const error = chrome.runtime.lastError;
+          if (error || !response?.ok) {
+            emit("BADOC_EXTENSION_RELOAD_RESULT", {
+              ok: false,
+              error: error?.message || response?.message || "The extension did not accept the reload request."
+            });
+            return;
+          }
+          emit("BADOC_EXTENSION_RELOAD_RESULT", {
+            ok: true,
+            reloadInMs: Number(response.reloadInMs) || 1000
+          });
+        });
+      } catch (error) {
+        emit("BADOC_EXTENSION_RELOAD_RESULT", { ok: false, error: error?.message || String(error) });
+      }
+      return;
+    }
+
 
     if (data.type === "BADOC_LOOKUP_PICKUP_INFO") {
       const reqId = String(data.reqId || "");

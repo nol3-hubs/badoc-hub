@@ -5706,6 +5706,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     return false;
   }
+  if (message?.type === "BADOC_RELOAD_EXTENSION") {
+    if (!isBadocPageSender(sender)) {
+      sendResponse({ ok: false, message: "Extension reload requests are accepted only from Badoc Hub." });
+      return false;
+    }
+    const reloadInMs = 1000;
+    sendResponse({ ok: true, reloadInMs });
+    // Reply to the page first, then reload the unpacked extension after the
+    // dashboard has received the acknowledgement.
+    setTimeout(() => {
+      try { chrome.runtime.reload(); }
+      catch (error) { console.error("Badoc Hub Extension reload failed:", error); }
+    }, reloadInMs);
+    return false;
+  }
+
   if (message?.type === "BADOC_OPEN_EXTENSIONS") {
     chrome.tabs.create({ url: "chrome://extensions/" })
       .then(() => sendResponse({ ok: true }))

@@ -1,7 +1,7 @@
 (function(){
 const BRIDGE_VERSION="1";
   const BRIDGE_CHECK_TIMEOUT=5000;
-  const REQUIRED_CHROME_VERSION="2.24";
+  const REQUIRED_CHROME_VERSION="2.25";
   const REQUIRED_FIREFOX_VERSION="69.5.48";
   let installedPackageVersion="";
   const isFirefox=/Firefox\//i.test(navigator.userAgent);
@@ -95,59 +95,172 @@ const BRIDGE_VERSION="1";
     try{await writable.write(data);}finally{await writable.close();}
   }
 
+  const BADOC_BRIDGE_FOLDER_DB="badoc-hub-extension-updater";
+  const BADOC_BRIDGE_FOLDER_STORE="handles";
+  const BADOC_BRIDGE_FOLDER_KEY="existing-chrome-extension";
+
+  function openBridgeFolderDatabase(){
+    return new Promise((resolve,reject)=>{
+      if(!window.indexedDB){reject(new Error("This browser cannot remember the selected folder."));return;}
+      const request=window.indexedDB.open(BADOC_BRIDGE_FOLDER_DB,1);
+      request.onupgradeneeded=()=>{
+        const db=request.result;
+        if(!db.objectStoreNames.contains(BADOC_BRIDGE_FOLDER_STORE))db.createObjectStore(BADOC_BRIDGE_FOLDER_STORE);
+      };
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error||new Error("Could not open saved-folder storage."));
+    });
+  }
+
+  async function readRememberedBridgeDirectory(){
+    const db=await openBridgeFolderDatabase();
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(BADOC_BRIDGE_FOLDER_STORE,"readonly");
+      const request=tx.objectStore(BADOC_BRIDGE_FOLDER_STORE).get(BADOC_BRIDGE_FOLDER_KEY);
+      request.onsuccess=()=>resolve(request.result||null);
+      request.onerror=()=>reject(request.error||new Error("Could not read the saved extension folder."));
+      tx.oncomplete=()=>db.close();
+      tx.onerror=()=>{db.close();reject(tx.error||new Error("Could not read the saved extension folder."));};
+    });
+  }
+
+  async function rememberBridgeDirectory(dir){
+    const db=await openBridgeFolderDatabase();
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(BADOC_BRIDGE_FOLDER_STORE,"readwrite");
+      tx.objectStore(BADOC_BRIDGE_FOLDER_STORE).put(dir,BADOC_BRIDGE_FOLDER_KEY);
+      tx.oncomplete=()=>{db.close();resolve(true);};
+      tx.onerror=()=>{db.close();reject(tx.error||new Error("Could not save the selected extension folder."));};
+      tx.onabort=()=>{db.close();reject(tx.error||new Error("Could not save the selected extension folder."));};
+    });
+  }
+
+  async function forgetRememberedBridgeDirectory(){
+    try{
+      const db=await openBridgeFolderDatabase();
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction(BADOC_BRIDGE_FOLDER_STORE,"readwrite");
+        tx.objectStore(BADOC_BRIDGE_FOLDER_STORE).delete(BADOC_BRIDGE_FOLDER_KEY);
+        tx.oncomplete=()=>{db.close();resolve(true);};
+        tx.onerror=()=>{db.close();reject(tx.error||new Error("Could not clear the saved extension folder."));};
+      });
+    }catch(error){console.warn("BADOC could not clear the remembered extension folder:",error);}
+  }
+
+  async function getRememberedBridgeDirectory(){
+    let dir=null;
+    try{dir=await readRememberedBridgeDirectory();}
+    catch(error){console.warn("BADOC could not read the remembered extension folder:",error);return null;}
+    if(!dir||typeof dir.queryPermission!=="function"){
+      if(dir)await forgetRememberedBridgeDirectory();
+      return null;
+    }
+    let permission="denied";
+    try{permission=await dir.queryPermission({mode:"readwrite"});}
+    catch(_){}
+    if(permission!=="granted"&&permission==="prompt"&&typeof dir.requestPermission==="function"){
+      try{permission=await dir.requestPermission({mode:"readwrite"});}
+      catch(_){permission="denied";}
+    }
+    if(permission==="granted")return dir;
+    await forgetRememberedBridgeDirectory();
+    return null;
+  }
+
+  async function requestBridgeExtensionReload(){
+    return await new Promise(resolve=>{
+      let settled=false;
+      const finish=result=>{
+        if(settled)return;
+        settled=true;
+        clearTimeout(timer);
+        window.removeEventListener("message",onMessage);
+        resolve(result);
+      };
+      const onMessage=event=>{
+        if(event.source!==window)return;
+        const data=event.data||{};
+        if(data.source!==BADOC_SPX_BRIDGE_SOURCE||data.type!=="BADOC_EXTENSION_RELOAD_RESULT")return;
+        finish({ok:data.ok===true,reloadInMs:Number(data.reloadInMs)||1000,error:String(data.error||"")});
+      };
+      const timer=setTimeout(()=>finish({ok:false,error:"The extension did not acknowledge the reload request."}),6000);
+      window.addEventListener("message",onMessage);
+      window.postMessage({source:BADOC_PAGE_SOURCE,type:"BADOC_RELOAD_EXTENSION"},"*");
+    });
+  }
+
   async function installBridgeDirectly(){
     if(typeof window.showDirectoryPicker!=="function"){
       setBridgeDownloadStatus("Direct Install is not available here. Open BADOC from your HTTPS GitHub Pages address in Chrome or Edge.");
       return;
     }
 
-    for(let attempt=1;attempt<=2;attempt++){
-      try{
-        setBridgeDownloadStatus(attempt===1
-          ? "Select the existing Badoc Hub Extension folder currently loaded in Chrome…"
-          : "Please select the same existing Badoc Hub Extension folder again…");
+    try{
+      setBridgeDownloadStatus("Checking for the saved Badoc Hub Extension folder…");
+      let dir=await getRememberedBridgeDirectory();
+      let usedRememberedFolder=!!dir;
+      if(!dir){
+        setBridgeDownloadStatus("Select the existing Badoc Hub Extension folder that Chrome currently loads. BADOC will remember it on this device.");
+        dir=await pickBridgeDirectory();
+      }
 
-        const dir=await pickBridgeDirectory();
-        await window.badocEnsureBridgeFiles(); BRIDGE_FILES_BASE64=window.BADOC_BRIDGE_FILES||{};
-        const names=Object.keys(BRIDGE_FILES_BASE64);
+      await window.badocEnsureBridgeFiles();
+      BRIDGE_FILES_BASE64=window.BADOC_BRIDGE_FILES||{};
+      const names=Object.keys(BRIDGE_FILES_BASE64);
+      if(!names.length)throw new Error("The dashboard package contains no extension files.");
 
-        // Verify this is the existing Badoc Hub extension directory, not a random folder.
-        const manifestHandle=await dir.getFileHandle("manifest.json").catch(()=>null);
-        if(!manifestHandle){
-          throw new Error("The selected folder has no manifest.json. Choose the existing Badoc Hub Extension folder that Chrome currently loads.");
-        }
-        const installedManifest=JSON.parse(await (await manifestHandle.getFile()).text());
-        const installedName=String(installedManifest.name||"");
-        if(!/badoc hub|spx bridge/i.test(installedName)){
-          throw new Error("The selected folder is not a Badoc Hub extension folder (found: "+(installedName||"unnamed") +").");
-        }
-        const nextManifest=JSON.parse(new TextDecoder().decode(base64ToBytes(BRIDGE_FILES_BASE64["manifest.json"])));
-        if(String(nextManifest.version||"")!==String(requiredPackageVersion)){
-          throw new Error("The dashboard package is incomplete or out of date. Expected extension v"+requiredPackageVersion+". Refresh Badoc Hub and try again.");
-        }
+      // Validate the selected/remembered directory before writing any package files.
+      const manifestHandle=await dir.getFileHandle("manifest.json").catch(()=>null);
+      if(!manifestHandle){
+        if(usedRememberedFolder)await forgetRememberedBridgeDirectory();
+        throw new Error("The selected folder has no manifest.json. Choose the existing Badoc Hub Extension folder that Chrome currently loads.");
+      }
+      const installedManifest=JSON.parse(await (await manifestHandle.getFile()).text());
+      const installedName=String(installedManifest.name||"");
+      if(!/badoc hub|spx bridge/i.test(installedName)){
+        if(usedRememberedFolder)await forgetRememberedBridgeDirectory();
+        throw new Error("The selected folder is not a Badoc Hub extension folder (found: "+(installedName||"unnamed") +").");
+      }
+      const nextManifest=JSON.parse(new TextDecoder().decode(base64ToBytes(BRIDGE_FILES_BASE64["manifest.json"])));
+      if(String(nextManifest.version||"")!==String(requiredPackageVersion)){
+        throw new Error("The dashboard package is incomplete or out of date. Expected extension v"+requiredPackageVersion+". Refresh Badoc Hub and try again.");
+      }
+      if(compareVersions(installedManifest.version,requiredPackageVersion)>0){
+        throw new Error("The selected extension folder is newer than this dashboard package. Refresh Badoc Hub before updating.");
+      }
 
-        for(const name of names){
-          await writeBridgeFile(dir,name,base64ToBytes(BRIDGE_FILES_BASE64[name]));
-        }
+      setBridgeDownloadStatus("Updating "+names.length+" extension files to v"+requiredPackageVersion+"…");
+      for(const name of names){
+        await writeBridgeFile(dir,name,base64ToBytes(BRIDGE_FILES_BASE64[name]));
+      }
 
-        setBridgeDownloadStatus("✅ Updated the existing Badoc Hub Extension folder to v"+requiredPackageVersion+". Open chrome://extensions and click Reload on the Badoc Hub Extension tile, then refresh Badoc Hub.");
-        return;
-      }catch(err){
-        if(err?.name==="AbortError"){
-          setBridgeDownloadStatus("Installation cancelled.");
-          return;
-        }
-        if(err?.name==="InvalidStateError" && attempt<2){
-          continue;
-        }
-        console.error("BADOC Badoc Hub Extension direct install failed:",err);
-        const msg=err?.message||String(err);
-        setBridgeDownloadStatus("❌ Install failed: "+msg+". Close any File Explorer window showing this folder, then try Install again.");
+      let folderRemembered=false;
+      try{await rememberBridgeDirectory(dir);folderRemembered=true;}
+      catch(error){console.warn("BADOC updated the extension but could not remember its folder:",error);}
+
+      setBridgeDownloadStatus("✅ Updated the existing Badoc Hub Extension folder to v"+requiredPackageVersion+". Requesting automatic extension reload…");
+      const reload=await requestBridgeExtensionReload();
+      if(!reload.ok){
+        setBridgeDownloadStatus("✅ Extension files were updated to v"+requiredPackageVersion+", but automatic reload was not confirmed. Open chrome://extensions, click Reload on Badoc Hub Extension, then refresh this dashboard. "+(reload.error||""));
         return;
       }
+
+      const refreshDelay=Math.max(2200,reload.reloadInMs+1200);
+      setBridgeDownloadStatus("✅ Extension v"+requiredPackageVersion+" reload scheduled. Badoc Hub will refresh automatically…");
+      window.setTimeout(()=>window.location.reload(),refreshDelay);
+      if(!folderRemembered){
+        console.warn("BADOC: folder access was not saved; the next update may ask you to select the folder again.");
+      }
+    }catch(err){
+      if(err?.name==="AbortError"){
+        setBridgeDownloadStatus("Installation cancelled.");
+        return;
+      }
+      console.error("BADOC Badoc Hub Extension direct install failed:",err);
+      const msg=err?.message||String(err);
+      setBridgeDownloadStatus("❌ Install failed: "+msg+". Close any File Explorer window showing this folder, then try Install again.");
     }
   }
-
 
   function buildBadocExtensionZipBytes(){
     const files=window.BADOC_BRIDGE_FILES||{};
