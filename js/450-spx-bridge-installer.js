@@ -26,7 +26,6 @@ const BRIDGE_VERSION="1";
   const BADOC_PAGE_SOURCE=window.BADOC_PAGE_SOURCE||"BADOC_PAGE";
   let bridgeCheckInFlight=null;
   let bridgeReady=false;
-  let bridgeInstallerNeedsManualReload=false;
 
   let BRIDGE_FILES_BASE64 = window.BADOC_BRIDGE_FILES || {}; // filled on demand by badocEnsureBridgeFiles()
 
@@ -239,19 +238,14 @@ const BRIDGE_VERSION="1";
       try{await rememberBridgeDirectory(dir);folderRemembered=true;}
       catch(error){console.warn("BADOC updated the extension but could not remember its folder:",error);}
 
-      // The currently loaded older extension cannot receive the new reload command yet.
-      // Use its existing Open Extensions action for this one-time bootstrap update.
-      if(compareVersions(installedPackageVersion,requiredPackageVersion)<0){
-        bridgeInstallerNeedsManualReload=true;
-        setBridgeDownloadStatus("✅ Files updated to v"+requiredPackageVersion+". This first upgrade needs one manual extension reload. Chrome Extensions will open; click Reload on Badoc Hub Extension, then refresh this dashboard. Later updates can reload automatically.");
-        await openChromeExtensions();
-        return;
-      }
-
+      // Always try the privileged self-reload handler first. Extension v2.25+
+      // already contains this message bridge, so a version comparison would
+      // incorrectly force normal upgrades (for example 2.25 -> 3.0) to manual.
       setBridgeDownloadStatus("✅ Updated the existing Badoc Hub Extension folder to v"+requiredPackageVersion+". Requesting automatic extension reload…");
       const reload=await requestBridgeExtensionReload();
       if(!reload.ok){
-        setBridgeDownloadStatus("✅ Extension files were updated to v"+requiredPackageVersion+", but automatic reload was not confirmed. Open chrome://extensions, click Reload on Badoc Hub Extension, then refresh this dashboard. "+(reload.error||""));
+        setBridgeDownloadStatus("✅ Extension files were updated to v"+requiredPackageVersion+", but automatic reload was not confirmed. Opening Chrome Extensions as a fallback. Click Reload on Badoc Hub Extension, then refresh this dashboard. "+(reload.error||""));
+        await openChromeExtensions();
         return;
       }
 
@@ -514,7 +508,7 @@ const BRIDGE_VERSION="1";
       updateVersionIndicator("disconnected",detail);
       return;
     }
-    if(data.type==="BADOC_EXTENSIONS_OPENED") setBridgeDownloadStatus(bridgeInstallerNeedsManualReload?"✅ Chrome Extensions opened. Click Reload on Badoc Hub Extension, then refresh this dashboard once. Later updates can reload automatically.":"✅ Chrome Extensions opened in a new tab.");
+    if(data.type==="BADOC_EXTENSIONS_OPENED") setBridgeDownloadStatus("✅ Chrome Extensions opened in a new tab.");
   });
     bridgeModal()?.addEventListener("click",e=>{if(e.target===bridgeModal())closeBridgeInstaller();});
     window.addEventListener("keydown",e=>{
