@@ -1,3 +1,11 @@
+UPDATE — 2026-12-20 · Trusted Chrome input for SPX Finance dropdown (Chrome 2.15)
+- Repeated Finance diagnostics showed the arrow received DOM-dispatched pointer and mouse events but SPX did not open the menu or issue an export API request. These events are synthetic and are not trusted browser input.
+- Chrome Finance now relays a tightly scoped trusted-input request from the SPX MAIN world through the isolated extension bridge to the service worker.
+- The service worker validates the active Finance job, originating SPX tab, report key, token, action, and screen coordinates, then uses chrome.debugger Input.dispatchMouseEvent to move and click the selected SSC dropdown arrow.
+- Added the Chrome "debugger" permission. Chrome will ask the user to approve the updated permission when reloading the extension.
+- The page first sends trusted hover input and checks for the menu; it sends one trusted click only if hover did not open it. Event diagnostics now count event.isTrusted.
+- Chrome bumped to 2.15. Firefox remains 69.5.41 and retains its current input path. Regression tests cover the Chrome trusted-input bridge.
+
 UPDATE — 2026-12-20 · Finance SSC split-button arrow activation (Chrome 2.14 / Firefox 69.5.41)
 - The SPX DOM diagnostic confirmed a split SSC Export control: .ssc-dropdown > .ssc-dropdown-reference > button.ssc-button.batch-actions-btn containing svg.dropdown-btn-line-icon.
 - Finance now locates that arrow SVG and activates the dropdown arrow itself with one pointerdown/mousedown/pointerup/mouseup/click sequence, rather than clicking the parent Export button.

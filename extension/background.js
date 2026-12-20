@@ -4176,6 +4176,13 @@ async function runFinanceSpxExportJob(job) {
           if(event.source!==window||event.origin!==location.origin||!data||
              String(data.token||"")!==String(progressToken||"")||
              String(data.reportKey||"")!==String(reportKey||""))return;
+          if(data.source==="BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1"){
+            const request={type:"BADOC_FINANCE_TRUSTED_INPUT",token:String(progressToken||""),reportKey:String(reportKey||""),requestId:String(data.requestId||""),action:String(data.action||""),x:Number(data.x),y:Number(data.y)};
+            const reply=result=>{try{window.postMessage({source:"BADOC_FINANCE_TRUSTED_INPUT_RESULT_V1",token:String(progressToken||""),reportKey:String(reportKey||""),requestId:request.requestId,result:result&&typeof result==="object"?result:{ok:false,error:"Chrome did not return a trusted-input result."}},location.origin);}catch(_){}};
+            try{Promise.resolve(api.runtime.sendMessage(request)).then(reply,error=>reply({ok:false,error:String(error?.message||error)}));}
+            catch(error){reply({ok:false,error:String(error?.message||error)});}
+            return;
+          }
           let message=null;
           if(data.source==="BADOC_FINANCE_SPX_PROGRESS_V1"){
             message={
@@ -4937,13 +4944,48 @@ async function runFinanceSpxExportJob(job) {
           };
           const describeDropdownStructure=root=>!root?[]:[root,...Array.from(root.querySelectorAll("*"))].slice(0,40).map(el=>({tag:String(el.tagName||"").toLowerCase(),className:String(el.className?.baseVal||el.className||"").replace(/\s+/g," ").slice(0,100),role:String(el.getAttribute?.("role")||"").slice(0,32),visible:deepVisible(el),text:textOf(el).slice(0,72)}));
           const getButtonState=el=>el?{ariaExpanded:el.getAttribute("aria-expanded"),ariaHasPopup:el.getAttribute("aria-haspopup"),ariaControls:el.getAttribute("aria-controls")||el.getAttribute("aria-owns")||"",className:String(el.className?.baseVal||el.className||"").slice(0,140)}:null;
+        let trustedInputSequence=0;
+        const requestTrustedMouseInput=async(action,target)=>{
+          if(!target||!target.isConnected)throw new Error("The SPX dropdown input target is no longer available.");
+          const rect=target.getBoundingClientRect();
+          if(!(rect.width>0&&rect.height>0))throw new Error("The SPX dropdown input target is not visible.");
+          const x=Math.round(rect.left+rect.width/2),y=Math.round(rect.top+rect.height/2);
+          const requestId=String(progressToken||"")+"-"+String(++trustedInputSequence);
+          const result=await new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>{
+              window.removeEventListener("message",handler);
+              reject(new Error("Chrome did not answer the trusted SPX mouse-input request within 12 seconds."));
+            },12000);
+            const handler=event=>{
+              const data=event.data;
+              if(event.source!==window||event.origin!==location.origin||!data||
+                 data.source!=="BADOC_FINANCE_TRUSTED_INPUT_RESULT_V1"||
+                 String(data.token||"")!==String(progressToken||"")||
+                 String(data.reportKey||"")!==String(reportKey||"")||
+                 String(data.requestId||"")!==requestId)return;
+              clearTimeout(timer);
+              window.removeEventListener("message",handler);
+              resolve(data.result||{ok:false,error:"Chrome returned an empty trusted-input response."});
+            };
+            window.addEventListener("message",handler);
+            try{
+              window.postMessage({source:"BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1",token:String(progressToken||""),reportKey:String(reportKey||""),requestId,action,x,y},location.origin);
+            }catch(error){
+              clearTimeout(timer);
+              window.removeEventListener("message",handler);
+              reject(error);
+            }
+          });
+          if(!result?.ok)throw new Error(String(result?.error||"Chrome could not perform trusted mouse input."));
+          return result;
+        };
           const initialButtonState={button:getButtonState(exportButton),reference:getButtonState(exportDropdownReference),dropdown:getButtonState(exportDropdownRoot),icon:getButtonState(dropdownIcon)};
-          const eventCountSet=()=>({click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0,pointerdown:0,pointerup:0,mousedown:0,mouseup:0});
+          const eventCountSet=()=>({click:0,mouseover:0,mouseenter:0,pointerover:0,pointerenter:0,pointerdown:0,pointerup:0,mousedown:0,mouseup:0,trusted:0});
           const exportEventCounts={button:eventCountSet(),reference:eventCountSet(),dropdown:eventCountSet(),icon:eventCountSet()};
           const eventTargets=[["button",exportButton],["reference",exportDropdownReference],["dropdown",exportDropdownRoot],["icon",dropdownIcon]].filter(([,el],index,array)=>el&&array.findIndex(([,candidate])=>candidate===el)===index);
           const exportEventHandlers=[];
           for(const [kind,el] of eventTargets)for(const type of ["click","mouseover","mouseenter","pointerover","pointerenter","pointerdown","pointerup","mousedown","mouseup"]){
-            const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;};
+            const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;if(event.isTrusted)exportEventCounts[kind].trusted++;};
             el.addEventListener(type,handler,true);exportEventHandlers.push({el,type,handler});
           }
           const dispatchHover=target=>{
@@ -4973,33 +5015,19 @@ async function runFinanceSpxExportJob(job) {
             while(Date.now()<deadline){const options=collectExportOptions();if(options.length)return options;await sleep(120);}
             return collectExportOptions();
           };
-          progress("export-hover","Hovering the SPX SSC Export dropdown wrapper…");
-          try{exportButton.scrollIntoView({block:"center",inline:"nearest"});}catch(_){}
-          try{exportButton.focus?.({preventScroll:true});}catch(_){}
-          dispatchHover(exportDropdownReference);
-          let exportOptions=await waitForMenu(1800);
+          const activationTarget=dropdownIcon||exportButton;
+          progress("export-hover","Moving the real browser pointer over the SPX dropdown arrow…");
+          await requestTrustedMouseInput("hover",activationTarget);
+          let exportOptions=await waitForMenu(1600);
           const newMenusAfterHover=popupDiagnostics().filter(item=>!menuTextBefore.has(item.text));
           if(!exportOptions.length&&!newMenusAfterHover.length&&![exportButton,exportDropdownReference,exportDropdownRoot].some(el=>String(el?.getAttribute?.("aria-expanded")||"").toLowerCase()==="true")){
-            const activationTarget=dropdownIcon||exportButton;
-            progress("export-click",dropdownIcon
-              ?"Hover did not open the Finance Export menu. Activating the SVG dropdown arrow with one pointer click…"
-              :"Hover did not open the Finance Export menu. Activating the Export button with one pointer click…");
-            dispatchPointerActivation(activationTarget);
+            progress("export-click","Trusted hover did not open the Finance Export menu. Sending one real browser click to the dropdown arrow…");
+            await requestTrustedMouseInput("click",activationTarget);
             exportOptions=await waitForMenu(4500);
           }else if(!exportOptions.length&&newMenusAfterHover.length){
             throw new Error("SPX opened a dropdown, but no Finance Export option label was recognized. Visible menus: "+JSON.stringify(newMenusAfterHover.slice(0,10))+". Visible Export elements: "+JSON.stringify(nearbyExportDiagnostics.slice(0,12)));
           }
-          if(!exportOptions.length){
-            try{
-              const view=exportButton.ownerDocument?.defaultView||window;
-              for(const [key,code] of [["Enter","Enter"],[" ","Space"],["ArrowDown","ArrowDown"]]){
-                exportButton.dispatchEvent(new view.KeyboardEvent("keydown",{key,code,bubbles:true,cancelable:true}));
-                exportButton.dispatchEvent(new view.KeyboardEvent("keyup",{key,code,bubbles:true,cancelable:true}));
-                exportOptions=await waitForMenu(650);if(exportOptions.length)break;
-                if(popupDiagnostics().some(item=>!menuTextBefore.has(item.text)))break;
-              }
-            }catch(_){}
-          }
+
           const exportOptionLabels=exportOptions.slice(0,12).map(textOf),exportPopupDiagnostics=popupDiagnostics();
           let selectedExportOption="";
           if(exportOptions.length){
@@ -6021,6 +6049,69 @@ chrome.runtime.onConnect.addListener(port => {
       }, BADOC_PORT_RECONNECT_GRACE_MS);
     }
   });
+});
+
+
+async function dispatchFinanceTrustedMouseInput(tabId,action,x,y){
+  const debuggee={tabId:Number(tabId)};
+  if(!Number.isInteger(debuggee.tabId)||debuggee.tabId<=0)throw new Error("Invalid SPX tab for trusted mouse input.");
+  if(!chrome.debugger?.attach||!chrome.debugger?.sendCommand)throw new Error("Chrome trusted mouse input is unavailable. Reload Badoc Hub Extension and approve its Debugger permission.");
+  let attached=false;
+  try{
+    await chrome.debugger.attach(debuggee,"1.3");
+    attached=true;
+    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mouseMoved",x,y,button:"none",buttons:0});
+    if(action==="hover"){
+      await new Promise(resolve=>setTimeout(resolve,650));
+      return {ok:true,action,x,y,trustedInput:true};
+    }
+    if(action!=="click")throw new Error("Unsupported trusted mouse action.");
+    await new Promise(resolve=>setTimeout(resolve,120));
+    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mousePressed",x,y,button:"left",buttons:1,clickCount:1});
+    await new Promise(resolve=>setTimeout(resolve,70));
+    await chrome.debugger.sendCommand(debuggee,"Input.dispatchMouseEvent",{type:"mouseReleased",x,y,button:"left",buttons:0,clickCount:1});
+    await new Promise(resolve=>setTimeout(resolve,180));
+    return {ok:true,action,x,y,trustedInput:true};
+  }catch(error){
+    const detail=String(error?.message||error||"Unknown Chrome debugger error");
+    throw new Error("Chrome could not deliver trusted mouse input to SPX. "+detail+
+      (/(another debugger|already attached|debugger is attached)/i.test(detail)
+        ?" Close Chrome DevTools attached to this SPX tab, then retry."
+        :" Confirm the updated extension's Debugger permission, then reload SPX and retry."));
+  }finally{
+    if(attached){try{await chrome.debugger.detach(debuggee);}catch(_){}}
+  }
+}
+
+chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.type!=="BADOC_FINANCE_TRUSTED_INPUT")return false;
+  const tabId=Number(sender?.tab?.id)||0;
+  const token=String(message.token||"");
+  const reportKey=String(message.reportKey||"");
+  const requestId=String(message.requestId||"");
+  const action=String(message.action||"");
+  const x=Number(message.x),y=Number(message.y);
+  const senderUrl=String(sender?.url||"");
+  let senderOrigin=String(sender?.origin||"");
+  try{if(!senderOrigin&&senderUrl)senderOrigin=new URL(senderUrl).origin;}catch(_){}
+  const job=[...activeJobs.values()].find(item=>
+    item.kind==="finance-spx-export"&&Number(item.spxTabId)===tabId&&
+    String(item.startedAt||"")===token&&String(item.reportKey||"")===reportKey
+  );
+  if(!job||senderOrigin!==SPX_ORIGIN||!requestId||!["hover","click"].includes(action)||
+     !Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>12000||y>12000){
+    sendResponse({ok:false,error:"Rejected an unverified SPX Finance trusted-input request."});
+    return false;
+  }
+  void (async()=>{
+    try{
+      const tab=await chrome.tabs.get(tabId);
+      if(!String(tab?.url||"").startsWith(SPX_ORIGIN+"/"))throw new Error("The trusted-input target is no longer the signed-in SPX tab.");
+      const result=await dispatchFinanceTrustedMouseInput(tabId,action,Math.round(x),Math.round(y));
+      sendResponse({...result,requestId});
+    }catch(error){sendResponse({ok:false,requestId,error:String(error?.message||error)});}
+  })();
+  return true;
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

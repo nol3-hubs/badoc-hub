@@ -53,8 +53,8 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
   assert.equal(chromeExtensionManifest.version,'2.14');
   assert.equal(firefoxExtensionManifest.version,'69.5.41');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.11"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.38"/);
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.15"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.41"/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
