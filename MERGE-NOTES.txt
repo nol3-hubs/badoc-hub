@@ -1,3 +1,9 @@
+UPDATE — 2026-12-20 · EOD Fee Ticket sheet layout and filtering
+- EOD local filtering now uses the SPX "Updated time" column for the selected Manila report date and retains Status = Approved only.
+- EOD Copy Rows outputs all 13 visible Fee Ticket spreadsheet columns in the screenshot order: Ticket no., Num of orders, Total amount, Driver ID, Driver, Raised time, Updated time, Operator, Status, Bank Account, Station Name, Fee Type, Intended Date.
+- The former Pending Collection Reason field is replaced with Intended Date populated from the selected report date as MM-DD-YYYY (for example, 12-20-2026).
+- Copied EOD rows are sorted by Driver A–Z. SPP and SPM filtering/copy formats remain unchanged.
+
 UPDATE — 2026-12-20 · Fee Ticket direct file_name download fallback (Chrome 2.18)
 - The task-list response confirms completed Fee Ticket tasks have biz_name=finance, export_name=fee_ticket, export_status=2, a task-specific downloads/export/YYYY/MM/DD/<account>/PH_fee_ticket_YYYYMMDD_<task_id>.csv file_name, and an intentionally empty media_id.
 - EOD now validates that path against the task ID/date and fetches the CSV through the authenticated SPX page session; it no longer waits 30 seconds for a media_id that this export type does not publish.
