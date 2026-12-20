@@ -71,7 +71,7 @@ test('All Finance exports always use today\'s Manila date',()=>{
   const eod=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxDriverAccountApiExport"),financeChrome.indexOf("async function runFinanceSpxExportJob"));
   assert.ok(eod.includes("start_account_date:date,end_account_date:date"));
   const spp=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxFeeListApiExport"),financeChrome.indexOf("async function runFinanceSpxDriverAccountApiExport"));
-  assert.ok(spp.includes("financeSppListCondition(range.date"));
+  assert.ok(spp.includes("fetchFinanceSpxFeeListPage(range.date"));
   const spm=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxFeeTicketApiExport"),financeChrome.indexOf("async function downloadFinanceDriverAccountTaskFile"));
   assert.ok(spm.includes("const range = assignmentTaskDateRange(date)"));
   assert.ok(spm.includes("const startMs = range.startSec * 1000"));
