@@ -65,7 +65,7 @@ test('Bridge installer remembers the selected folder and reloads Chrome plus the
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
   assert.match(financeChromeBridge,/BADOC_RELOAD_EXTENSION/);
   assert.match(financeChrome,/chrome\.runtime\.reload\(\)/);
-  assert.equal(chromeExtensionManifest.version,'2.25');
+  assert.equal(chromeExtensionManifest.version,'3.0');
   assert.equal(embeddedFinanceBackground,financeChrome);
   assert.equal(Buffer.from(embeddedBridgeFiles['content.js'],'base64').toString('utf8'),financeChromeBridge);
 });
@@ -89,7 +89,7 @@ test('All Finance exports always use today\'s Manila date',()=>{
   assert.ok(spm.includes("mtime: [startMs, endMs]"));
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.25');
+  assert.equal(chromeExtensionManifest.version,'3.0');
   assert.equal(firefoxExtensionManifest.version,'69.5.48');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.24"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.48"/);
