@@ -372,3 +372,12 @@ UPDATE — 2026-12-20 · SPP direct-file fallback (Chrome 2.21 / Firefox 69.5.45
 - Corrected the shared timeout diagnostic to show the actual requested wait duration; SPP uses 10 minutes.
 - Chrome bumped to 2.21 and Firefox to 69.5.45; package workflows rebuild ZIP/XPI and the embedded Chrome bridge. Regression coverage checks both download modes and timeout text.
 - Task 30370529 is held in the user's authenticated SPX session and is not directly queryable from this repository connection.
+
+
+UPDATE — 2026-12-20 · SPP direct Fee Collection list API (Chrome 2.22 / Firefox 69.5.46)
+- Replaced the asynchronous export_fee_list worker dependency with the captured POST /api/spx/financev2/adminapi/fee/order/list endpoint.
+- Request payload matches the supplied SPX list request: Manila midnight through 23:00, COD Collection Method = QRPH (9), COD Settlement Method = QRPH (9), count 24, pageno 1.
+- Reads every page sequentially using the returned total (129 records = 6 pages in the supplied sample); rejects inconsistent totals or short pages rather than copying an incomplete report.
+- Reconstructs the original 70-column Fee List CSV from the list API fields. The mapping was compared with all 70 fields of the first 24 uploaded CSV records; all 24 rows matched exactly, including Manila timestamps, amount scaling, tab-suffixed payer/transaction IDs, and record order.
+- SPP no longer submits an asynchronous export task and no longer waits for its queue, task_id, media_id, or signed URL.
+- Updated Chrome and Firefox manifest versions, bridge installer requirements, Settings version labels, regression and performance checks. Chrome packaging regenerates the embedded Chrome bridge in the dashboard.
