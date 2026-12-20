@@ -59,6 +59,9 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
+  assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
+  assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
+  assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
     const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
     assert.match(job,/financeExportRoot=await waitFor/);
