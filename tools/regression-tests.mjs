@@ -65,7 +65,7 @@ test('Chrome Finance dropdown uses trusted browser input instead of synthetic DO
   assert.match(jobBlock,/requestTrustedMouseInput\("hover",activationTarget\)/);
   assert.match(jobBlock,/requestTrustedMouseInput\("click",activationTarget\)/);
   assert.match(jobBlock,/requestTrustedMouseInput\("click",clickTarget\)/);
-  assert.match(jobBlock,/chrome\.tabs\.update\(tabId,\{active:true\}\)/);
+  assert.match(financeChrome,/chrome\.tabs\.update\(tabId,\{active:true\}\)/);
   assert.match(jobBlock,/job\.previousActiveTabId/);
   assert.match(jobBlock,/chrome\.tabs\.update\(previousActiveTabId,\{active:true\}\)/);
   assert.match(jobBlock,/event\.isTrusted/);
