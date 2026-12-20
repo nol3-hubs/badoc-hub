@@ -2,19 +2,23 @@ name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
   schedule:
-    # GitHub's scheduler is best-effort. The first successful run after 11 PM
-    # saves and verifies today's EOD + CFR files, then clears operational sources.
-    # Last retry is 1:10 AM; verified EOD retries then stop so the clear has a reserved 30 minutes before 2:00 AM.
-    # Later slots are retries; a completed shared reset marker makes them exit safely.
-    - cron: '0 13 * * *'   # 9:00 PM Manila — start early and wait for the 11 PM cutoff
+    # Start several independent runners early. Each waits for 11 PM Manila;
+    # Firebase shared locks + the reset marker prevent concurrent clears.
+    # Multiple early starts reduce dependence on one delayed GitHub schedule event.
+    - cron: '0 12 * * *'   # 8:00 PM Manila — early standby
+    - cron: '30 12 * * *'  # 8:30 PM Manila — early standby
+    - cron: '0 13 * * *'   # 9:00 PM Manila — early standby
+    - cron: '30 13 * * *'  # 9:30 PM Manila — early standby
+    - cron: '0 14 * * *'   # 10:00 PM Manila — late standby
+    - cron: '30 14 * * *'  # 10:30 PM Manila — late standby
     - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
-    - cron: '25 15 * * *'  # 11:25 PM Manila — retry if primary has not completed
-    - cron: '45 15 * * *'  # 11:45 PM Manila — last primary retry
+    - cron: '25 15 * * *'  # 11:25 PM Manila — retry
+    - cron: '45 15 * * *'  # 11:45 PM Manila — retry
     - cron: '55 15 * * *'  # 11:55 PM Manila — final pre-midnight retry
     - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
     - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
     - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
-    - cron: '10 17 * * *'  # 1:10 AM Manila — last scheduled EOD retry; reserve final 30 minutes for clear
+    - cron: '10 17 * * *'  # 1:10 AM Manila — last scheduled EOD retry
   workflow_dispatch:
     inputs:
       mode:
@@ -34,14 +38,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: badoc-hub-github-cloud-reset
-  cancel-in-progress: false
-
 jobs:
   cloud-save-reset:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 420
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
