@@ -9,11 +9,16 @@ Cloud Scheduler billing, or a GitHub token secret for scheduled dispatch.
 
 ## Schedule
 
-The workflow `.github/workflows/auto-reset.yml` uses staggered retry slots (all times Manila):
+The workflow `.github/workflows/auto-reset.yml` launches independent standby runners (all times Manila):
 
 | Schedule | Manila time | Purpose |
 |---|---:|---|
-| `0 13 * * *` | 9:00 PM | Start early; wait until 11:00 PM |
+| `0 12 * * *` | 8:00 PM | Early standby; wait until 11 PM |
+| `30 12 * * *` | 8:30 PM | Additional standby |
+| `0 13 * * *` | 9:00 PM | Additional standby |
+| `30 13 * * *` | 9:30 PM | Additional standby |
+| `0 14 * * *` | 10:00 PM | Late standby |
+| `30 14 * * *` | 10:30 PM | Late standby |
 | `5 15 * * *` | 11:05 PM | Primary save/reset attempt |
 | `25 15 * * *` | 11:25 PM | Retry |
 | `45 15 * * *` | 11:45 PM | Retry |
@@ -23,12 +28,10 @@ The workflow `.github/workflows/auto-reset.yml` uses staggered retry slots (all 
 | `53 16 * * *` | 12:53 AM | Recovery retry |
 | `10 17 * * *` | 1:10 AM | Last scheduled retry |
 
-The early kickoff lets the hosted runner wait for the 11:00 PM Manila window.
-The later slots provide additional opportunities if a previous scheduled attempt
-does not complete.
 
-GitHub scheduled jobs can start late or be delayed. The schedule is therefore a
-retry opportunity, not a guarantee of exact start time. The dashboard's existing
+Each early standby runner waits for 11:00 PM Manila before beginning EOD work. The workflow no longer serializes these runners through GitHub's concurrency queue; Firebase shared reset locks and the dated reset marker arbitrate safely, so one runner performs the reset and the others exit after seeing the marker. The workflow timeout is 7 hours to cover setup, the wait, and the guarded reset window.
+
+GitHub scheduled jobs can still be delayed or skipped. Multiple early standby starts improve the chance that at least one runner is already waiting before 11 PM, but they cannot guarantee execution during a GitHub Actions outage or severe queue delay. The dashboard's existing
 safety logic remains authoritative:
 
 - Save Daily History and CFR summary as a pair with one shared capture ID.
