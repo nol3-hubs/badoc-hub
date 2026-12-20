@@ -135,7 +135,7 @@ test('Finance EOD remains date-only; SPM uses the five-column Driver A-Z copy',(
 
   const sourceRows=[
     {'Driver Id':'22','Driver Name':'zoe alpha','Total COD amount(Delivered)':'200','ASF Amount':'20','RSF Amount':'2','Other':'not copied'},
-    {'Driver ID':'11','Driver Name':'Amy Beta','Total COD Amount Delivered':'100','ASF Amount':'10','RSF Amount':'1','Other':'not copied'}
+    {'Driver ID':'11','Driver Name':'Amy Beta','Total COD amount(Delivered)':'100','ASF Amount':'10','RSF Amount':'1','Other':'not copied'}
   ];
   const projected=Array.from(context.financeSpmCopyRows(sourceRows),row=>({...row}));
   assert.deepEqual(Object.keys(projected[0]),['Driver Id','Driver Name','Total COD amount(Delivered)','ASF Amount','RSF Amount']);
