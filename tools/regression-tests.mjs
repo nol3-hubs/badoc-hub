@@ -121,11 +121,11 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/exportEventCounts/);
     assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
     assert.match(jobBlock,/Hovering the SSC dropdown reference/);
-    assert.match(jobBlock,/const hoverOpenedOptions=collectExportOptions\\(\\)/);
+    assert.ok(jobBlock.includes("const hoverOpenedOptions=collectExportOptions()"));
     assert.match(jobBlock,/dropdownExpandedOnHover/);
-    assert.match(jobBlock,/if\\(hoverOpenedOptions.length\\|\\|dropdownExpandedOnHover\\)/);
-    assert.doesNotMatch(jobBlock,/dispatchHover\\(exportDropdownRoot\\)/);
-    assert.doesNotMatch(jobBlock,/exportButton.dispatchEvent\\(new MouseEvent\\("mousedown"/);
+    assert.ok(jobBlock.includes("if(hoverOpenedOptions.length||dropdownExpandedOnHover)"));
+    assert.ok(!jobBlock.includes("dispatchHover(exportDropdownRoot)"));
+    assert.ok(!jobBlock.includes('exportButton.dispatchEvent(new MouseEvent("mousedown"'));
     assert.match(jobBlock,/new PointerEvent\("pointerenter"/);
     assert.match(jobBlock,/postClickButtonState/);
     assert.match(jobBlock,/popupDiagnostics/);
