@@ -2030,9 +2030,16 @@ async function waitForAssignmentTaskMediaId(taskId, completedInfo, job, label = 
     const now = Date.now();
     if (now - lastProgressAt >= 8000) {
       const elapsed = Math.floor((now - startedAt) / 1000);
-      sendToPort(job?.ownerPort, "BADOC_SPX_ASSIGNMENT_TASK_PROGRESS", {
-        message: "SPX marked Assignment Task " + taskId + " as Succeeded. Waiting for its file media_id to appear in the full task record… (" + elapsed + "s)"
-      });
+      const message = "SPX marked " + label + " task " + taskId + " as Succeeded. Waiting for its file media_id to appear in the full task record… (" + elapsed + "s)";
+      if (job?.kind === "finance-spx-export") {
+        sendToPort(job?.ownerPort, "BADOC_SPX_FINANCE_PROGRESS", { reportKey:job.reportKey||"", message });
+      } else if (job?.kind === "batch-search-result") {
+        sendToPort(job?.ownerPort, "BADOC_SPX_BATCH_SEARCH_PROGRESS", {
+          kind:"batch-search-result", message, selectedDate:job.selectedDate||""
+        });
+      } else {
+        sendToPort(job?.ownerPort, "BADOC_SPX_ASSIGNMENT_TASK_PROGRESS", { message });
+      }
       lastProgressAt = now;
     }
     const remaining = deadline - Date.now();
@@ -3500,8 +3507,9 @@ async function runFinanceSpxExportJob(job) {
       send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX accepted "+spec.label+" export task "+taskId+". Waiting for the signed export file…",taskId});
       const waitStartSec=Math.max(0,Math.floor((job.startedAt-10*60*1000)/1000));
       const completedInfo=await waitForAssignedTodayExportTask(taskId,waitStartSec,job,"Finance "+spec.label);
-      const mediaId=String(completedInfo.task?.media_id||completedInfo.task?.export_media_id||completedInfo.task?.mediaId||"");
-      const signedUrl=await getSignedDownloadUrl(taskId,completedInfo.source,mediaId);
+      const mediaInfo=await waitForAssignmentTaskMediaId(taskId,completedInfo,job,"Finance "+spec.label);
+      if(!mediaInfo.mediaId)throw new Error("SPX Finance "+spec.label+" export task "+taskId+" completed, but SPX did not publish media_id in its full task record after 30 seconds. The signed download was not requested because SPX rejects requests without media_id (40902).");
+      const signedUrl=await getSignedDownloadUrl(taskId,mediaInfo.source,mediaInfo.mediaId);
       send("BADOC_SPX_FINANCE_PROGRESS",{message:"SPX "+spec.label+" export task "+taskId+" is complete. Downloading the signed file…",taskId});
       const downloaded=await extensionFetchBuffer(signedUrl,{headers:{"Accept":"*/*"}});
       if(!downloaded.ok)throw new Error("SPX Finance signed download failed (HTTP "+downloaded.status+").");
@@ -3525,8 +3533,9 @@ async function runFinanceSpxExportJob(job) {
       if(taskId>0){
         const waitStartSec=Math.max(0,Math.floor((job.startedAt-10*60*1000)/1000));
         const completedInfo=await waitForAssignedTodayExportTask(taskId,waitStartSec,job,"Finance "+spec.label);
-        const mediaId=String(completedInfo.task?.media_id||completedInfo.task?.export_media_id||"");
-        const signedUrl=await getSignedDownloadUrl(taskId,completedInfo.source,mediaId);
+        const mediaInfo=await waitForAssignmentTaskMediaId(taskId,completedInfo,job,"Finance "+spec.label);
+        if(!mediaInfo.mediaId)throw new Error("SPX Finance "+spec.label+" export task "+taskId+" completed, but SPX did not publish media_id in its full task record after 30 seconds. The signed download was not requested because SPX rejects requests without media_id (40902).");
+        const signedUrl=await getSignedDownloadUrl(taskId,mediaInfo.source,mediaInfo.mediaId);
         const downloaded=await extensionFetchBuffer(signedUrl,{headers:{"Accept":"*/*"}});
         if(!downloaded.ok)throw new Error("SPX Finance signed download failed (HTTP "+downloaded.status+").");
         converted=await financeBufferToCsv(downloaded.buffer,fileNameFromSignedUrl(signedUrl)||sourceFileName);
