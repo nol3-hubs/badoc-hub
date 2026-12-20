@@ -1,3 +1,9 @@
+UPDATE — 2026-12-20 · Correct target is SPM, not EOD
+- Restored EOD's original date-only Updated time filter; the EOD export no longer applies Status = Approved and no longer changes its copied columns.
+- Moved the five-column driver summary projection to SPM: Driver Id, Driver Name, Total COD amount(Delivered), ASF Amount, RSF Amount.
+- SPM output is sorted by Driver Name A–Z. SPM retains its existing Date = selected report date and Collection Status = Fully Collected local filters.
+- Simplified the SPM success modal to show only the copied row count and format summary; removed the raw-row, filter, report-date and SPX-file detail cards.
+
 UPDATE — 2026-12-20 · EOD Fee Ticket sheet layout and filtering
 - EOD local filtering now uses the SPX "Updated time" column for the selected Manila report date and retains Status = Approved only.
 - EOD Copy Rows outputs all 13 visible Fee Ticket spreadsheet columns in the screenshot order: Ticket no., Num of orders, Total amount, Driver ID, Driver, Raised time, Updated time, Operator, Status, Bank Account, Station Name, Fee Type, Intended Date.
