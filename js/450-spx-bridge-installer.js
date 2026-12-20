@@ -1,7 +1,7 @@
 (function(){
 const BRIDGE_VERSION="1";
   const BRIDGE_CHECK_TIMEOUT=5000;
-  const REQUIRED_CHROME_VERSION="3.0";
+  const REQUIRED_CHROME_VERSION="3.1";
   const REQUIRED_FIREFOX_VERSION="69.5.48";
   let installedPackageVersion="";
   const isFirefox=/Firefox\//i.test(navigator.userAgent);
@@ -240,7 +240,7 @@ const BRIDGE_VERSION="1";
 
       // Always try the privileged self-reload handler first. Extension v2.25+
       // already contains this message bridge, so a version comparison would
-      // incorrectly force normal upgrades (for example 2.25 -> 3.0) to manual.
+      // incorrectly force normal upgrades (for example 3.0 -> 3.1) to manual.
       setBridgeDownloadStatus("✅ Updated the existing Badoc Hub Extension folder to v"+requiredPackageVersion+". Requesting automatic extension reload…");
       const reload=await requestBridgeExtensionReload();
       if(!reload.ok){
