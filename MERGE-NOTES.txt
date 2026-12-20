@@ -1,3 +1,9 @@
+UPDATE — 2026-12-20 · Fee Ticket direct file_name download fallback (Chrome 2.18)
+- The task-list response confirms completed Fee Ticket tasks have biz_name=finance, export_name=fee_ticket, export_status=2, a task-specific downloads/export/YYYY/MM/DD/<account>/PH_fee_ticket_YYYYMMDD_<task_id>.csv file_name, and an intentionally empty media_id.
+- EOD now validates that path against the task ID/date and fetches the CSV through the authenticated SPX page session; it no longer waits 30 seconds for a media_id that this export type does not publish.
+- Other exports retain their existing media_id/signed-URL flow. The downloaded Fee Ticket CSV is handed to the dashboard's existing local filter.
+- Chrome extension version bumped to 2.18; installer, embedded bridge and package workflows follow the version.
+
 UPDATE — 2026-12-20 · Native raw Fee Ticket API for EOD (Chrome 2.17)
 - Replaced the fragile EOD Receipt Ticket dropdown/Confirm automation with the observed SPX POST endpoint /api/spx/financev2/adminapi/async/export/fee_ticket.
 - Reproduces the captured condition.eq payload with the SPX default rolling seven-day mtime range, page 1, and page size 24.
