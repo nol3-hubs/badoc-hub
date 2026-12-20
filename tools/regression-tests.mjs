@@ -59,10 +59,10 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.19');
-  assert.equal(firefoxExtensionManifest.version,'69.5.43');
-  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.19"/);
-  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.43"/);
+  assert.equal(chromeExtensionManifest.version,'2.20');
+  assert.equal(firefoxExtensionManifest.version,'69.5.44');
+  assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.20"/);
+  assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.44"/);
 });
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
@@ -119,6 +119,40 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(financeChromeRawFeeTicketApi,/neither a recognized direct file_name nor a media_id/);
 
 
+});
+test('SPP uses the captured SPX export_fee_list API and retrieves the complete raw CSV',()=>{
+  for(const source of [financeChrome,financeFirefox]){
+    assert.ok(source.includes('const FINANCE_SPP_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_list";'));
+    assert.match(source,/function financeSppExportCondition\(selectedDate\)/);
+    assert.match(source,/cod_collection_method:\s*9/);
+    assert.match(source,/cod_settlement_method:\s*9/);
+    assert.match(source,/station_id:\s*STATION_ID/);
+    assert.match(source,/station_type:\s*12/);
+    const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
+    assert.match(job,/if\(job\.reportKey==="spp"\)\{await runFinanceSpxFeeListApiExport\(job,spec,date,send\);return;\}/);
+    const spp=source.slice(source.indexOf("async function runFinanceSpxFeeListApiExport"),source.indexOf("async function runFinanceSpxDriverAccountApiExport"));
+    assert.match(spp,/export_fee_list/);
+    assert.match(spp,/waitForAssignedTodayExportTask/);
+    assert.match(spp,/waitForAssignmentTaskMediaId/);
+    assert.match(spp,/getSignedDownloadUrl/);
+    assert.match(spp,/codcollectionmethod/);
+    assert.match(spp,/codsettlementmethod/);
+    assert.match(spp,/parseAssignedExportCsvRows/);
+    assert.match(spp,/every returned row and original column unchanged/);
+    assert.match(spp,/BADOC_SPX_FINANCE_CSV/);
+  }
+  const range=financeChrome.match(/function assignmentTaskDateRange\(selectedDate\)\s*\{[\s\S]*?\n\}/)?.[0];
+  const condition=financeChrome.match(/function financeSppExportCondition\(selectedDate\)\s*\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(range&&condition,'SPP Manila date condition helpers are available');
+  const context={STATION_ID:3061,phDateString:()=> '2026-12-20'};
+  vm.createContext(context);
+  vm.runInContext(range+'\n'+condition+'\nglobalThis.result=financeSppExportCondition("2026-12-20");',context);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.result)),{
+    am_station_type:2,cod_collection_method:9,cod_pending_collect_end_timestamp:1797782399,
+    cod_pending_collect_start_timestamp:1797696000,
+    cod_pending_collect_timestamp:["2026-12-19T16:00:00.000Z","2026-12-20T15:59:59.000Z"],
+    cod_settlement_method:9,station_id:3061,station_type:12
+  },'SPP request matches the observed December 20, 2026 Manila-day QRPH task condition');
 });
 test('Finance local filters apply Updated time plus Approved for SPM and preserve raw SPP/EOD exports',()=>{
   const start=reportsRuntime.indexOf('function financeLocalNorm(value){');

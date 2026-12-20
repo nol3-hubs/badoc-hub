@@ -6,6 +6,7 @@ const ASSIGNMENT_TASK_EXPORT_NAME = "feeder_assignment_task";
 const ASSIGNMENT_TASK_STATION_ID = 3061;
 const TASK_LIST_PATH = "/spxdata/api/export_platform/export_task/list_for_portal";
 const SIGNED_URL_PATH = "/spxdata/api/export_platform/export_task/get_signed_download_url";
+const FINANCE_SPP_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_list";
 const FINANCE_FEE_TICKET_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/fee_ticket";
 const FINANCE_DRIVER_ACCOUNT_EXPORT_PATH = "/api/spx/financev2/adminapi/async/export/export_fee_driver_daily_account";
 const FINANCE_FEE_TICKET_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -4354,6 +4355,121 @@ async function downloadFinanceDriverAccountTaskFile(task,taskId,selectedDate,pre
   if(!converted?.text)throw new Error("SPX driver-account task file did not contain readable CSV data.");
   return {text:converted.text,fileName:match[1],status:response.status};
 }
+function financeSppExportCondition(selectedDate) {
+  // Mirrors the observed export_fee_list task condition supplied from SPX.
+  const range = assignmentTaskDateRange(selectedDate);
+  return {
+    am_station_type: 2,
+    cod_collection_method: 9,
+    cod_pending_collect_end_timestamp: range.endSec,
+    cod_pending_collect_start_timestamp: range.startSec,
+    cod_pending_collect_timestamp: [
+      new Date(range.startSec * 1000).toISOString(),
+      new Date(range.endSec * 1000).toISOString()
+    ],
+    cod_settlement_method: 9,
+    station_id: STATION_ID,
+    station_type: 12
+  };
+}
+
+async function runFinanceSpxFeeListApiExport(job, spec, date, send) {
+  const range = assignmentTaskDateRange(date);
+  const condition = financeSppExportCondition(range.date);
+  const body = { condition };
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    message: "Submitting SPX SPP through the captured export_fee_list API for " + range.date + "…"
+  });
+
+  const response = await fetchSpxRequestFromAuthenticatedPage(SPX_ORIGIN + FINANCE_SPP_EXPORT_PATH, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "Accept": "application/json, text/plain, */*"},
+    body: JSON.stringify(body)
+  }, Number(job?.ownerPort?.sender?.tab?.windowId));
+  const apiResult = parseJsonResponse("SPX Finance SPP export_fee_list", response);
+  if (!response.ok || Number(apiResult?.retcode ?? apiResult?.code) !== 0) {
+    throw new Error("SPX SPP export_fee_list failed (HTTP " + response.status + "): " +
+      String(apiResult?.message || apiResult?.msg || apiResult?.retcode || "Unknown SPX error"));
+  }
+
+  const taskId = getExportTaskId(apiResult);
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    throw new Error("SPX accepted export_fee_list but returned no recognizable task_id.");
+  }
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "SPX accepted SPP export task " + taskId + ". Waiting for completion…"
+  });
+
+  const waitStartSec = Math.max(0, Math.floor((Number(job.startedAt || Date.now()) - 10 * 60 * 1000) / 1000));
+  const completedInfo = await waitForAssignedTodayExportTask(
+    taskId, waitStartSec, job, "Finance SPP", 10 * 60 * 1000
+  );
+  let completedTask = completedInfo?.task || {};
+  let source = completedInfo?.source || "fms";
+  if (completedTask.biz_name && String(completedTask.biz_name) !== "finance") {
+    throw new Error("SPX returned a non-Finance task for SPP export " + taskId + ".");
+  }
+  if (completedTask.export_name && String(completedTask.export_name) !== "export_fee_list") {
+    throw new Error("SPX returned " + String(completedTask.export_name) + " instead of export_fee_list.");
+  }
+
+  const mediaInfo = await waitForAssignmentTaskMediaId(taskId, completedInfo, job, "Finance SPP");
+  completedTask = mediaInfo.task || completedTask;
+  source = mediaInfo.source || source;
+  const mediaId = mediaInfo.mediaId || getExportMediaId(completedTask);
+  if (!mediaId) throw new Error("SPX SPP task " + taskId + " completed without a media_id.");
+
+  const signedUrl = await getSignedDownloadUrl(taskId, source, mediaId);
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "SPX SPP task " + taskId + " completed. Downloading its original CSV…"
+  });
+
+  const downloaded = await extensionFetchBuffer(signedUrl, {headers: {"Accept": "text/csv,text/plain,application/octet-stream,*/*"}});
+  if (!downloaded.ok) throw new Error("SPX SPP signed CSV download failed (HTTP " + downloaded.status + ").");
+  const fileBuffer = downloaded.buffer;
+  const downloadStatus = downloaded.status;
+  const signedFileName = fileNameFromSignedUrl(signedUrl);
+
+  const taskFileName = String(completedTask.file_name || "").split("/").pop();
+  const fallbackName = signedFileName && signedFileName !== "inbound_to_from_spx.csv"
+    ? signedFileName
+    : taskFileName && !taskFileName.startsWith("mms://")
+      ? taskFileName
+      : "PH_export_fee_list_" + range.date.replace(/-/g, "") + "_" + taskId + ".csv";
+  const converted = await financeBufferToCsv(fileBuffer, fallbackName);
+  if (!converted?.text) throw new Error("SPX SPP export_fee_list did not contain readable CSV data.");
+
+  const csvRows = parseAssignedExportCsvRows(converted.text);
+  if (csvRows.length < 2) throw new Error("SPX SPP export_fee_list contained no data rows.");
+  const headers = csvRows[0].map(value =>
+    String(value ?? "").normalize("NFKC").trim().toLowerCase().replace(/[^a-z0-9]/g, "")
+  );
+  for (const required of ["spxtrackingnumber", "codcollectionmethod", "codsettlementmethod"]) {
+    if (!headers.includes(required)) {
+      throw new Error("SPX SPP CSV is missing the expected " + required + " column; it was not copied.");
+    }
+  }
+
+  const rowCount = csvRows.length - 1;
+  send("BADOC_SPX_FINANCE_CSV", {
+    csvText: converted.text,
+    fileName: converted.fileName,
+    rowCount,
+    endpointPath: FINANCE_SPP_EXPORT_PATH,
+    httpStatus: downloadStatus,
+    visibleRows: 0,
+    filtersApplied: "SPX export_fee_list condition: Manila date " + range.date +
+      ", COD Collection Method = QRPH, COD Settlement Method = QRPH. " +
+      "The extension forwards every returned row and original column unchanged."
+  });
+  send("BADOC_SPX_FINANCE_PROGRESS", {
+    taskId,
+    message: "Original SPX SPP CSV received · " + rowCount.toLocaleString() + " data row(s) · all source columns preserved."
+  });
+}
+
 async function runFinanceSpxDriverAccountApiExport(job,spec,date,send){
   const body={condition:{eq:{am_station_type:2,start_account_date:date,end_account_date:date}}};
   const preferredWindowId=Number(job?.ownerPort?.sender?.tab?.windowId);
@@ -4403,6 +4519,7 @@ async function runFinanceSpxExportJob(job) {
   let tabId=0;
   try {
     if(!spec)throw new Error("Unknown SPX Finance report. Choose EOD, SPP, or SPM.");
+    if(job.reportKey==="spp"){await runFinanceSpxFeeListApiExport(job,spec,date,send);return;}
     if(job.reportKey==="eod"){await runFinanceSpxFeeTicketApiExport(job,spec,date,send);return;}
     if(job.reportKey==="spm"){await runFinanceSpxDriverAccountApiExport(job,spec,date,send);return;}
     send("BADOC_SPX_FINANCE_PROGRESS",{message:"Using the existing signed-in SPX tab for "+spec.label+" (no new tab)…"});

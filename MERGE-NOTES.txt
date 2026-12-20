@@ -354,3 +354,12 @@ UPDATE — 2026-12-02 · Pickup task display correction
 - Show “No matching order” for standalone task rows that have no corresponding Pickup Order export record, instead of an ambiguous dash. Preserve the task, Pickup Point ID, task number, and assigned rider.
 - Add regression checks for the Accepted → Assigned mapping and unmatched-order label.
 - Created rollback branch backup/pre-pickup-fix-2026-12-02 before editing. Changes are isolated on fix/pickup-accepted-status-2026-12-02.
+
+
+UPDATE — 2026-12-20 · SPP native export_fee_list API (Chrome 2.20 / Firefox 69.5.44)
+- Added /api/spx/financev2/adminapi/async/export/export_fee_list to both extension backgrounds.
+- Reproduces the supplied task condition: Badoc Hub station 3061, Manila-day COD pending-collection range, COD Collection Method QRPH, and COD Settlement Method QRPH.
+- Captures task_id, polls until the finance/export_fee_list task completes, waits for media_id, obtains the signed download URL, and downloads the original task CSV.
+- Validates expected SPP headers without filtering, sorting, dropping, or rewriting returned rows/columns before sending the CSV to Badoc Hub.
+- Chrome bumped to 2.20 and Firefox to 69.5.44; package workflows build the updated ZIP/XPI and refresh the Chrome bridge embedded in the dashboard.
+- Regression coverage validates the observed Manila-day condition and the task/media/signed-download flow. Live authenticated export still requires confirmation in the user's SPX session.
