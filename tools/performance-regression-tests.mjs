@@ -129,7 +129,7 @@ test('First Mile export and direct file mode use the signed-in SPX page session'
   const helper=background.match(/async function fetchSpxBufferFromAuthenticatedPage\([\s\S]*?\n\}/)?.[0]||'';
   const firstMile=background.match(/async function runFirstMileExportJob\(job\)\s*\{[\s\S]*?\n\}/)?.[0]||'';
 
-  assert.equal(manifest.version,'2.10');
+  assert.equal(manifest.version,'2.11');
   assert.match(helper,/chrome\.scripting\.executeScript/);
   assert.match(helper,/world: "MAIN"/);
   assert.match(helper,/window\.fetch\(path/);
