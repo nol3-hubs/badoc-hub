@@ -51,10 +51,20 @@ test('Bridge installer exposes an in-place update action for the existing Chrome
   assert.match(bridgeInstaller,/Updated the existing Badoc Hub Extension folder to v/);
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
-  assert.equal(chromeExtensionManifest.version,'2.14');
+  assert.equal(chromeExtensionManifest.version,'2.15');
   assert.equal(firefoxExtensionManifest.version,'69.5.41');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="2\.15"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.41"/);
+});
+test('Chrome Finance dropdown uses trusted browser input instead of synthetic DOM events',()=>{
+  const jobBlock=financeChrome.slice(financeChrome.indexOf("async function runFinanceSpxExportJob(job) {"),financeChrome.indexOf("async function runParcelSecondaryJob(job) {"));
+  assert.ok(chromeExtensionManifest.permissions.includes('debugger'));
+  assert.match(financeChrome,/chrome\\.debugger\\.attach/);
+  assert.match(financeChrome,/Input\\.dispatchMouseEvent/);
+  assert.match(jobBlock,/BADOC_FINANCE_TRUSTED_INPUT_REQUEST_V1/);
+  assert.match(jobBlock,/requestTrustedMouseInput\\("hover",activationTarget\\)/);
+  assert.match(jobBlock,/requestTrustedMouseInput\\("click",activationTarget\\)/);
+  assert.match(jobBlock,/event\\.isTrusted/);
 });
 test('Embedded Chrome installer package includes the Finance export listener cleanup fix',()=>{
   assert.ok(embeddedFinanceBackground.includes('const exportEventHandlers=[]'));
@@ -168,11 +178,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/const allElements=\(\)=>/);
     assert.match(jobBlock,/dropdownIcon=exportButton\.querySelector/);
     assert.match(jobBlock,/svg\.dropdown-btn-line-icon/);
-    assert.match(jobBlock,/const dispatchPointerActivation=target=>/);
-    assert.match(jobBlock,/new view\.PointerEvent\("pointerdown"/);
-    assert.match(jobBlock,/new view\.PointerEvent\("pointerup"/);
-    assert.match(jobBlock,/dispatchPointerActivation\(activationTarget\)/);
-    assert.match(jobBlock,/icon:eventCountSet\(\)/);
+            assert.match(jobBlock,/icon:eventCountSet\(\)/);
     assert.match(jobBlock,/icon:getButtonState\(dropdownIcon\)/);
 
     assert.match(jobBlock,/rect:\{x:Math\.round\(rect\.x\),y:Math\.round\(rect\.y\),width:Math\.round\(rect\.width\),height:Math\.round\(rect\.height\)\}/);
@@ -181,8 +187,7 @@ test('Finance EOD, SPP, and SPM reuse the signed-in SPX tab and restore its orig
     assert.match(jobBlock,/const menuContext=el=>/);
     assert.match(jobBlock,/const collectExportOptions=\(\)=>allElements\(\)\.filter/);
     assert.match(jobBlock,/const waitForMenu=async timeout=>/);
-    assert.match(jobBlock,/dispatchHover\(exportDropdownReference\)/);
-    assert.match(jobBlock,/Visible menus:/);
+      assert.match(jobBlock,/Visible menus:/);
     assert.match(jobBlock,/Finance Export menu is open, but its options are ambiguous/);
     assert.match(jobBlock,/error:String\(error\?\.message\|\|error\|\|"Unknown SPX Finance page error"\)\.slice\(0,7000\)/);
     assert.match(jobBlock,/waitForAssignedTodayExportTask\(taskId/);

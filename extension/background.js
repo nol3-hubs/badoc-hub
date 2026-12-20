@@ -4988,27 +4988,6 @@ async function runFinanceSpxExportJob(job) {
             const handler=event=>{if(Object.prototype.hasOwnProperty.call(exportEventCounts[kind],event.type))exportEventCounts[kind][event.type]++;if(event.isTrusted)exportEventCounts[kind].trusted++;};
             el.addEventListener(type,handler,true);exportEventHandlers.push({el,type,handler});
           }
-          const dispatchHover=target=>{
-            if(!target||!target.isConnected)return;
-            const rect=target.getBoundingClientRect(),view=target.ownerDocument?.defaultView||window;
-            const init={bubbles:true,cancelable:true,composed:true,view,clientX:rect.left+Math.max(1,rect.width/2),clientY:rect.top+Math.max(1,rect.height/2),button:0,buttons:0};
-            try{
-              if(view.PointerEvent){target.dispatchEvent(new view.PointerEvent("pointerover",{...init,pointerType:"mouse",isPrimary:true}));target.dispatchEvent(new view.PointerEvent("pointerenter",{...init,bubbles:false,pointerType:"mouse",isPrimary:true}));}
-              target.dispatchEvent(new view.MouseEvent("mouseover",init));target.dispatchEvent(new view.MouseEvent("mouseenter",{...init,bubbles:false}));
-            }catch(_){}
-          };
-          const dispatchPointerActivation=target=>{
-            if(!target||!target.isConnected)return;
-            const rect=target.getBoundingClientRect(),view=target.ownerDocument?.defaultView||window;
-            const common={bubbles:true,cancelable:true,composed:true,view,clientX:rect.left+Math.max(1,rect.width/2),clientY:rect.top+Math.max(1,rect.height/2),button:0};
-            try{
-              if(view.PointerEvent)target.dispatchEvent(new view.PointerEvent("pointerdown",{...common,pointerId:1,pointerType:"mouse",isPrimary:true,buttons:1}));
-              target.dispatchEvent(new view.MouseEvent("mousedown",{...common,buttons:1}));
-              if(view.PointerEvent)target.dispatchEvent(new view.PointerEvent("pointerup",{...common,pointerId:1,pointerType:"mouse",isPrimary:true,buttons:0}));
-              target.dispatchEvent(new view.MouseEvent("mouseup",{...common,buttons:0}));
-              target.dispatchEvent(new view.MouseEvent("click",{...common,detail:1,buttons:0}));
-            }catch(_){}
-          };
           const menuDiagnosticsBefore=popupDiagnostics(),menuTextBefore=new Set(menuDiagnosticsBefore.map(item=>item.text));
           const waitForMenu=async timeout=>{
             const deadline=Date.now()+timeout;
