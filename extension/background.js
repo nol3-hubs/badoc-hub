@@ -4136,6 +4136,72 @@ async function financeBufferToCsv(buffer, fallbackName) {
 }
 
 
+async function downloadFinanceFeeTicketTaskFile(task, taskId, preferredWindowId = -1) {
+  if (!task || String(task.biz_name || "") !== "finance" ||
+      String(task.export_name || "") !== "fee_ticket" ||
+      Number(task.export_status ?? task.status ?? task.task_status) !== 2) {
+    throw new Error("SPX task metadata is not a completed Finance Fee Ticket task.");
+  }
+
+  const rawPath = String(task.file_name || "").trim();
+  const match = rawPath.match(
+    /^downloads\/export\/(\d{4})\/(\d{2})\/(\d{2})\/(\d+)\/(PH_fee_ticket_(\d{8})_(\d+)\.csv)$/i
+  );
+  if (!match || Number(match[7]) !== Number(taskId)) {
+    throw new Error(
+      "SPX Fee Ticket task " + taskId +
+      " did not return a recognized task-specific CSV file_name."
+    );
+  }
+
+  const folderDate = match[1] + match[2] + match[3];
+  if (match[6] !== folderDate || /[\\?#]/.test(rawPath)) {
+    throw new Error("SPX Fee Ticket file_name has an invalid date or path.");
+  }
+
+  const url = new URL(rawPath, SPX_ORIGIN + "/");
+  if (url.origin !== SPX_ORIGIN || url.username || url.password ||
+      url.search || url.hash || url.pathname !== "/" + rawPath) {
+    throw new Error("SPX Fee Ticket file_name resolved outside the approved SPX download path.");
+  }
+
+  const response = await fetchSpxBufferFromAuthenticatedPage(
+    url.toString(),
+    {
+      method: "GET",
+      headers: {
+        "Accept": "text/csv,text/plain,application/octet-stream,*/*",
+        "Referer": SPX_ORIGIN + "/"
+      }
+    },
+    preferredWindowId
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      "SPX direct Fee Ticket file download failed (HTTP " + response.status + ")."
+    );
+  }
+
+  const bytes = new Uint8Array(response.buffer || new ArrayBuffer(0));
+  if (!bytes.length) {
+    throw new Error("SPX direct Fee Ticket file download returned an empty file.");
+  }
+
+  const preview = new TextDecoder("utf-8").decode(bytes.subarray(0, Math.min(bytes.length, 300))).trim();
+  if (/^(?:<!doctype|<html|\{|\[)/i.test(preview)) {
+    throw new Error("SPX direct Fee Ticket path returned HTML or JSON instead of CSV.");
+  }
+
+  return {
+    buffer: response.buffer,
+    status: response.status,
+    contentType: response.contentType || "",
+    contentDisposition: response.contentDisposition || "",
+    fileName: match[5]
+  };
+}
+
 async function runFinanceSpxFeeTicketApiExport(job, spec, date, send) {
   const endMs = Date.now();
   const startMs = endMs - FINANCE_FEE_TICKET_LOOKBACK_MS;
@@ -4194,42 +4260,52 @@ async function runFinanceSpxFeeTicketApiExport(job, spec, date, send) {
     taskId, waitStartSec, job, "Finance Fee Ticket"
   );
 
-  const mediaInfo = await waitForAssignmentTaskMediaId(
-    taskId, completedInfo, job, "Finance Fee Ticket"
-  );
+  const completedTask = completedInfo?.task || {};
+  const preferredWindowIdForDownload = Number(job?.ownerPort?.sender?.tab?.windowId);
+  let downloaded;
+  let fallbackName;
 
-  if (!mediaInfo.mediaId) {
-    throw new Error(
-      "SPX Fee Ticket task " + taskId +
-      " completed, but SPX did not publish its media_id. No file download was attempted."
+  // Finance Fee Ticket tasks use a normal SPX downloads/export/... CSV path
+  // and intentionally publish an empty media_id. Other task types continue
+  // to use the shared media_id + signed-URL pipeline.
+  if (String(completedTask.biz_name || "") === "finance" &&
+      String(completedTask.export_name || "") === "fee_ticket" &&
+      !String(completedTask.media_id || "").trim()) {
+    send("BADOC_SPX_FINANCE_PROGRESS", {
+      taskId,
+      message: "SPX Fee Ticket task completed. Downloading its task-specific file_name directly…"
+    });
+    downloaded = await downloadFinanceFeeTicketTaskFile(
+      completedTask, taskId, preferredWindowIdForDownload
     );
+    fallbackName = downloaded.fileName;
+  } else {
+    const mediaInfo = await waitForAssignmentTaskMediaId(
+      taskId, completedInfo, job, "Finance Fee Ticket"
+    );
+    if (!mediaInfo.mediaId) {
+      throw new Error(
+        "SPX Fee Ticket task " + taskId +
+        " has neither a recognized direct file_name nor a media_id. No file download was attempted."
+      );
+    }
+    const signedUrl = await getSignedDownloadUrl(
+      taskId, mediaInfo.source, mediaInfo.mediaId
+    );
+    downloaded = await extensionFetchBuffer(signedUrl, {
+      headers: { "Accept": "text/csv,text/plain,application/octet-stream,*/*" }
+    });
+    if (!downloaded.ok) {
+      throw new Error("SPX Fee Ticket signed download failed (HTTP " + downloaded.status + ").");
+    }
+    const taskFileName = String(
+      mediaInfo.task?.file_name ||
+      completedTask.file_name ||
+      ""
+    ).split(/[\\/]/).pop();
+    fallbackName = taskFileName ||
+      ("PH_fee_ticket_" + date.replace(/-/g, "") + "_" + taskId + ".csv");
   }
-
-  const signedUrl = await getSignedDownloadUrl(
-    taskId, mediaInfo.source, mediaInfo.mediaId
-  );
-
-  send("BADOC_SPX_FINANCE_PROGRESS", {
-    taskId,
-    message: "SPX Fee Ticket export is ready. Downloading the original CSV…"
-  });
-
-  const downloaded = await extensionFetchBuffer(signedUrl, {
-    headers: { "Accept": "text/csv,text/plain,application/octet-stream,*/*" }
-  });
-
-  if (!downloaded.ok) {
-    throw new Error("SPX Fee Ticket signed download failed (HTTP " + downloaded.status + ").");
-  }
-
-  const taskFileName = String(
-    mediaInfo.task?.file_name ||
-    completedInfo.task?.file_name ||
-    ""
-  ).split(/[\\/]/).pop();
-
-  const fallbackName = taskFileName ||
-    ("PH_fee_ticket_" + date.replace(/-/g, "") + "_" + taskId + ".csv");
 
   // Fee Ticket's native SPX endpoint returns CSV. Keep its text unchanged;
   // dashboard-side Manila date/report filters run only after this handoff.
