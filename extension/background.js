@@ -4928,7 +4928,7 @@ async function runFinanceSpxExportJob(job) {
               const role=String(el.getAttribute?.("role")||""),cls=String(el.className?.baseVal||el.className||"");
               if(!/menu|dropdown|popover|popper|overlay|listbox/i.test(role+" "+cls))continue;
               const value=textOf(el);
-              if(value)result.push({tag:String(el.tagName||"").toLowerCase(),id:String(el.id||"").slice(0,80),className:cls.replace(/\s+/g," ").slice(0,120),role,text:value.slice(0,160),childLabels:Array.from(el.querySelectorAll?.("[role='menuitem'],[role='option'],[class*='menu-item'],[class*='dropdown-item'],li")||[]).filter(deepVisible).slice(0,8).map(textOf)});
+              if(value){const rect=el.getBoundingClientRect();result.push({tag:String(el.tagName||"").toLowerCase(),id:String(el.id||"").slice(0,80),className:cls.replace(/\s+/g," ").slice(0,120),role,text:value.slice(0,160),rect:{x:Math.round(rect.x),y:Math.round(rect.y),width:Math.round(rect.width),height:Math.round(rect.height)},childLabels:Array.from(el.querySelectorAll?.("[role='menuitem'],[role='option'],[class*='menu-item'],[class*='dropdown-item'],li")||[]).filter(deepVisible).slice(0,8).map(textOf)});}
             }
             return result.slice(0,18);
           };
