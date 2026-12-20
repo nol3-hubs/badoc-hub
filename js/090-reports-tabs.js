@@ -100,7 +100,7 @@
           for(const filter of filterKeys){const actual=financeLocalNorm(row?.[filter.key]),wanted=financeLocalNorm(filter.value);if(filter.value==="QRPH"?!actual.includes(wanted):actual!==wanted)return false;}
           return true;
         });
-        const labels=["Manila date = "+wantedDate,...filterKeys.map(filter=>filter.key+" = "+filter.value)];
+        const labels=[dateKey+" = "+wantedDate,...filterKeys.map(filter=>filter.key+" = "+filter.value)];
         return {rows:filtered,rawCount:rows.length,matchedCount:filtered.length,dateColumn:dateKey,summary:labels.join("; ")};
       }
 
@@ -121,7 +121,7 @@ function financeEodCopyRows(rows,selectedDate){
           {header:"Intended Date",aliases:[]}
         ];
         if(!Array.isArray(rows)||!rows.length)return [];
-        const dateMatch=String(selectedDate||"").trim().match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        const dateMatch=String(selectedDate||"").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if(!dateMatch)throw new Error("EOD intended date is invalid. Expected YYYY-MM-DD internally.");
         const intendedDate=dateMatch[2]+"-"+dateMatch[3]+"-"+dateMatch[1];
         const headers=Object.keys(rows.find(row=>row&&typeof row==="object")||{});
