@@ -1,6 +1,6 @@
 # SPX BRIDGE for BADOC HUB — Firefox
 
-**Current package version:** 69.5.17  
+**Current package version:** 69.5.48  
 **Existing Mozilla add-on ID:** `spx-bridge-badoc-hub@nol3-hubs.github.io`  
 **Minimum Firefox version:** 128.0
 
@@ -18,8 +18,8 @@ This is the Firefox extension source for the Badoc Hub repository. It is maintai
 
 The GitHub Actions packaging workflow validates the source, runs Mozilla's `web-ext lint`, and publishes the unsigned XPI with its SHA-256 checksum.
 
-- [Download Firefox XPI 69.5.17](https://github.com/nol3-hubs/badoc-hub/raw/refs/heads/main/downloads/SPX-BRIDGE-BADOC-HUB-FIREFOX-69.5.17.xpi)
-- [View SHA-256 checksum](https://github.com/nol3-hubs/badoc-hub/blob/main/downloads/SPX-BRIDGE-BADOC-HUB-FIREFOX-69.5.17.sha256)
+- [Download Firefox XPI 69.5.48](https://github.com/nol3-hubs/badoc-hub/raw/refs/heads/main/downloads/SPX-BRIDGE-BADOC-HUB-FIREFOX-69.5.48.xpi)
+- [View SHA-256 checksum](https://github.com/nol3-hubs/badoc-hub/blob/main/downloads/SPX-BRIDGE-BADOC-HUB-FIREFOX-69.5.48.sha256)
 
 ## Submit as an update to the existing Mozilla listing
 

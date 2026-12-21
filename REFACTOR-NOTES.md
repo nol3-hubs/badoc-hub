@@ -8,7 +8,7 @@
 - Added CSP, meta description, preconnects. CSP allows Google Sheets (script), Apps Script (form POST) and Firebase (connect).
 - `sw.js`: hash-stamped assets are cache-first, others stale-while-revalidate; precache list is generated.
 - Workflows: `package-chrome-extension.yml` now calls `tools/sync_bridge.py` (also fixes a rerun failure in the old inline KPI patch check); new `stamp-assets.yml`.
-- `downloads/` pruned to the newest 3 builds per browser (older ones remain in git history). README versions corrected.
+- `downloads/` retains the newest 4 builds per browser, including each package and its SHA-256 checksum. Older package files are removed from the active directory; Git history remains unchanged.
 
 **Day-to-day**: edit files in `js/` or `css/`, then `node tools/stamp-assets.mjs` (CI also does it).
 

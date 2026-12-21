@@ -1,23 +1,12 @@
 # Badoc Hub — Firebase setup
 
-The app continues to use Firebase Realtime Database for shared dashboard data and EOD history.
+The app uses Firebase Realtime Database for shared dashboard data and EOD history.
 
 Database URL:
 `https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app`
 
-1. **Rules** — Firebase console → Realtime Database → Rules → paste, then Publish:
-
-       {
-         "rules": {
-           ".read": false,
-           ".write": false,
-           "badoc": { ".read": true, ".write": true }
-         }
-       }
-
-2. **Optional** — paste `apiKey` / `appId` into `BADOC_FIREBASE_CONFIG` in `index.html`.
-   Sync works with `databaseURL` alone.
-
+1. **Rules** — Firebase console → Realtime Database → Rules → review the existing project rules before making any change. This cleanup does not modify or republish Firebase rules.
+2. **Optional** — `apiKey` / `appId` may be placed in `BADOC_FIREBASE_CONFIG` in `index.html`. Sync works with `databaseURL` alone.
 3. Open the hub from your GitHub link → Settings → *Test Cloud Connection*.
 
 ## Automated EOD save + daily reset (free scheduler)
@@ -27,12 +16,15 @@ EOD automation uses GitHub Actions' scheduled workflow in
 Cloud Scheduler, a Firebase Blaze upgrade, or a GitHub personal access token for
 the scheduler.
 
-The workflow uses staggered scheduled attempts: a 9:00 PM Manila kickoff that waits until 11:00 PM, then retries at 11:05 PM, 11:25 PM, 11:45 PM, 11:55 PM, 12:07 AM, 12:23 AM, 12:53 AM, and 1:10 AM. GitHub may still start scheduled jobs late, so the existing dashboard safeguards
-remain authoritative: both EOD files must be saved and read-back verified with the
-same capture ID before operational data is cleared; the clear must start by 1:30 AM
-and must stop by 2:00 AM. If readiness is incomplete or the safe window is missed,
-the reset must fail closed rather than clear data.
+The active workflow runs every 10 minutes from 11:00 PM through 12:50 AM Manila,
+then makes final scheduled attempts at 1:00, 1:10, and 1:20 AM. GitHub may delay
+or skip scheduled jobs. The safeguards remain authoritative: both EOD files must
+be saved and read-back verified with the same capture ID before operational data
+is cleared; the clear must start before 1:30 AM and all destructive work must stop
+by 2:00 AM. If readiness is incomplete or the safe window is missed, the reset
+must fail closed rather than clear data.
 
 Firebase Realtime Database remains in use for the dashboard's shared data, EOD
 history, locks, and reset marker. Keep the existing Firebase database rules and
-connection settings unchanged.
+connection settings unchanged. See `FIREBASE-EOD-SCHEDULER.md` for the exact
+cron expressions and manual workflow modes.

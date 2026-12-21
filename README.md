@@ -9,7 +9,7 @@ Repository for the Badoc Hub parcel operations dashboard and its SPX browser ext
 - **Chrome:** 3.1
 - **Firefox:** 69.5.48
 
-The extension source packages are maintained in `extension/` and `extension-firefox/`. Chrome's built-in installer is generated from `extension/` into `js/bridge-files.js` by `tools/sync_bridge.py`. The packaging workflows publish ZIP/XPI files and SHA-256 checksums in `downloads/`.
+The extension source packages are maintained in `extension/` and `extension-firefox/`. Chrome's built-in installer is generated from `extension/` into `js/bridge-files.js` by `tools/sync_bridge.py`. The packaging workflows publish ZIP/XPI files and SHA-256 checksums in `downloads/`. The download directory retains the four newest releases for each browser; older release packages are removed from the active download list, while their Git history remains intact.
 
 ## Extension version policy
 
@@ -47,21 +47,24 @@ The shared reset marker is also stored in Firebase. Do not delete the top-level 
 
 ## Daily EOD save and operational reset
 
-The `Badoc Hub 11 PM EOD save + operational reset (Manila)` workflow starts a runner at 9:00 PM Manila and holds it until the 11:00 PM cutoff. If GitHub queues that run late, it proceeds only when it starts before the 2:00 AM hard cutoff. Retries are scheduled at 11:05 PM, 11:25 PM, 11:45 PM, 11:55 PM, 12:07 AM, 12:23 AM, 12:53 AM, and 1:10 AM Manila. The last retry is deliberately early so the verified EOD snapshot can be reused and the destructive operational clear has a reserved 30-minute completion window. The clear must start before 1:30 AM and finish before 2:00 AM; no scheduled run or confirmed manual recovery may continue clearing at or after the hard cutoff. GitHub scheduling is best-effort; a late run stops safely and preserves operational sources.
+The `Badoc Hub 11 PM EOD save + operational reset (Manila)` workflow is scheduled every 10 minutes from 11:00 PM through 12:50 AM Manila, with final scheduled attempts at 1:00, 1:10, and 1:20 AM. These are independent scheduled runs; there is no 9:00 PM standby runner. GitHub scheduling is best-effort and jobs can be delayed or skipped.
 
-The first successful run refreshes only data already synchronized to shared cloud; it does not fetch or scan new SPX data. Before saving, the GitHub runner opens the actual **EOD Data** menu, waits for its page refresh and source-readiness checks, then clicks **Capture Now** and confirms the preview. The menu capture writes the Daily History snapshot and CFR summary with one shared capture ID; both files must read back with that same ID and complete source-readiness metadata. Scheduled captures are marked final. The routine serializes saves across devices, retries each cloud write with bounded backoff, and stops starting retries at 2:00 AM Manila. A partial or mismatched pair is never treated as a verified EOD record.
+The runner refreshes only data already synchronized to shared cloud; it does not fetch or scan new SPX data. Before saving, it opens the actual **EOD Data** menu, waits for its page refresh and source-readiness checks, then clicks **Capture Now** and confirms the preview. The menu capture writes the Daily History snapshot and CFR summary with one shared capture ID; both files must read back with that same ID and complete source-readiness metadata. A partial or mismatched pair is never treated as a verified EOD record.
 
-Only after both EOD files pass cloud read-back does the runner open **Settings → Maintenance & Reset → Clear All Data**, confirm the action, and wait for the successful result. That Settings action clears local and shared parcel uploads/working data, linehaul, Pickup Orders/Tasks, the Pickup Point ID/name directory, exemptions, and the shared CFR1 ledger. A cross-device daily-reset lock protects the operation; the shared reset-completion marker is written and read back only after the Settings clear and CFR1 reset both succeed. Other devices then clear their own local working copies from that marker. Daily History files, Riders Data, town/station settings, and dashboard preferences remain. The destructive clear must start before 1:30 AM Manila and all destructive work must finish before the 2:00 AM hard cutoff. If page loading, source readiness, either EOD save, paired verification, the lock, the Settings clear, or the deadline check fails, the runner stops without reporting a completed reset. Manual `workflow_dispatch` defaults to preflight only; it does not save a snapshot or reset working data.
+Only after both EOD files pass cloud read-back does the runner open **Settings → Maintenance & Reset → Clear All Data**, confirm the action, and wait for the successful result. That Settings action clears local and shared parcel uploads/working data, linehaul, Pickup Orders/Tasks, the Pickup Point ID/name directory, exemptions, and the shared CFR1 ledger. A cross-device daily-reset lock protects the operation; the shared reset-completion marker is written and read back only after the Settings clear and CFR1 reset both succeed. Other devices then clear their own local working copies from that marker. Daily History files, Riders Data, town/station settings, and dashboard preferences remain.
+
+The destructive clear must start before 1:30 AM Manila and all destructive work must finish before the 2:00 AM hard cutoff. If page loading, source readiness, either EOD save, paired verification, the lock, the Settings clear, or the deadline check fails, the runner stops without reporting a completed reset. Manual `workflow_dispatch` defaults to preflight only; it does not save a snapshot or reset working data. See `FIREBASE-EOD-SCHEDULER.md` for the exact cron schedule and manual modes.
 
 ## Development checks
 
 - After editing files in `js/` or `css/`, run `node tools/stamp-assets.mjs`. It updates content-hash URLs in `index.html` and the service-worker precache list.
 - After editing Chrome extension source files in `extension/`, run `python3 tools/sync_bridge.py` to refresh the generated installer files.
-- Run `node tools/regression-tests.mjs` for the repository's static regression checks before publishing.
+- The regression workflow checks JavaScript syntax, runs targeted tests from `tools/regression-tests.mjs`, and runs `tools/performance-regression-tests.mjs`.
 - The GitHub Actions workflows also run the corresponding stamping, packaging, and deployment steps.
 
 ## Repository notes
 
-- `FIREBASE-SETUP.md` documents the Firebase project setup.
+- `FIREBASE-SETUP.md` documents Firebase project setup and the unchanged database rules/connection settings.
+- `FIREBASE-EOD-SCHEDULER.md` documents the active scheduled EOD workflow and safety window.
 - `REFACTOR-NOTES.md` records the modular script/style layout and later reliability safeguards.
-- `MERGE-NOTES.txt` is a historical change log; it is not loaded by the application.
+- `archive/MERGE-NOTES.txt` preserves the historical change log; it is not loaded by the application.
