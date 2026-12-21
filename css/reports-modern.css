@@ -229,7 +229,7 @@ html[data-theme="dark"] #reports {
   line-height: 1;
 }
 #reports .reports-tab[data-report-tab="nol3"]::before { content: "▦"; }
-#reports .reports-tab[data-report-tab="hourly"]::before { content: "◷"; }
+#reports .reports-tab[data-report-tab="messenger-seatalk"]::before { content: "✉"; }
 #reports .reports-tab[data-report-tab="pickup"]::before { content: "↗"; }
 #reports .reports-tab[data-report-tab="performance"]::before { content: "▥"; }
 #reports .reports-tab[data-report-tab="consolidated"]::before { content: "▱"; }

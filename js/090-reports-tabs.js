@@ -839,15 +839,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
                 });
               }
             }
-          }else if(key==="hourly"){
-            const rows=optionalRows("__badocHourlyRows"),table=document.querySelector("#hourlyReportTable");
-            const payload=rows.length?rowsToTsv(rows):tableToTsv(table);
-            const count=rows.length||Math.max(0,table?table.querySelectorAll("tbody tr").length:0);
-            if(!payload||!count){
-              setStatus(button,"Hourly data source is not connected to this Reports build yet. No matching rows or report table are registered.","warn");
-            }else{
-              await copyText(button,payload,"Copied "+count.toLocaleString()+" hourly row(s).");
-            }
+          }else if(key==="messenger-report"||key==="seatalk-report"){
+            setStatus(button,"Report content is blank for now. Nothing to copy yet.","warn");
           }else if(key==="pickup"){
             const existing=document.getElementById("copyFirstMileForSheet");
             if(existing&&!existing.disabled){

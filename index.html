@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
 <link rel="stylesheet" href="css/app.css?v=ceaa3fdb">
-<link rel="stylesheet" href="css/reports-modern.css?v=34ff6bed">
+<link rel="stylesheet" href="css/reports-modern.css?v=cc619877">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -606,7 +606,7 @@
     <div class="reports-content">
       <div class="reports-tabs" role="tablist" aria-label="Report categories">
         <button type="button" class="reports-tab" id="report-tab-nol3" role="tab" aria-selected="true" aria-controls="report-panel-nol3" tabindex="0" data-report-tab="nol3">NOL3 Dashboard</button>
-        <button type="button" class="reports-tab" id="report-tab-hourly" role="tab" aria-selected="false" aria-controls="report-panel-hourly" tabindex="-1" data-report-tab="hourly">Hourly</button>
+        <button type="button" class="reports-tab" id="report-tab-messenger-seatalk" role="tab" aria-selected="false" aria-controls="report-panel-messenger-seatalk" tabindex="-1" data-report-tab="messenger-seatalk">Messenger / SeaTalk Report</button>
         <button type="button" class="reports-tab" id="report-tab-pickup" role="tab" aria-selected="false" aria-controls="report-panel-pickup" tabindex="-1" data-report-tab="pickup">Pickup</button>
         <button type="button" class="reports-tab" id="report-tab-performance" role="tab" aria-selected="false" aria-controls="report-panel-performance" tabindex="-1" data-report-tab="performance">Performance</button>
         <button type="button" class="reports-tab" id="report-tab-consolidated" role="tab" aria-selected="false" aria-controls="report-panel-consolidated" tabindex="-1" data-report-tab="consolidated">Consolidated</button>
@@ -649,24 +649,25 @@
             </article>
           </div>
         </div>
+        <div class="reports-copy-status" data-report-copy-<div id="report-panel-messenger-seatalk" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-messenger-seatalk" data-report-panel="messenger-seatalk" hidden>
+        <div class="reports-panel-heading">
+          <div><span class="reports-panel-icon" aria-hidden="true">✉</span><div><h3>Messenger / SeaTalk Report</h3><p>Report content area — blank for now.</p></div></div>
+          <span class="reports-category-count">2 copy actions</span>
+        </div>
+        <div class="reports-copy-grid">
+          <article class="reports-action-card">
+            <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">M</span><div><span class="reports-action-type">MESSENGER</span><p>Copy the report formatted for Messenger.</p></div></div>
+            <button type="button" class="reports-copy-btn" data-report-copy="messenger-report">⧉ Copy for Messenger</button>
+          </article>
+          <article class="reports-action-card">
+            <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">S</span><div><span class="reports-action-type">SEATALK</span><p>Copy the report formatted for SeaTalk.</p></div></div>
+            <button type="button" class="reports-copy-btn" data-report-copy="seatalk-report">⧉ Copy for SeaTalk</button>
+          </article>
+        </div>
         <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
       </div>
 
-      <div id="report-panel-hourly" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-hourly" data-report-panel="hourly" hidden>
-        <div class="reports-panel-heading">
-          <div><span class="reports-panel-icon" aria-hidden="true">◷</span><div><h3>Hourly</h3><p>Hourly operational report data.</p></div></div>
-          <span class="reports-category-count">1 action</span>
-        </div>
-        <div class="reports-group">
-          <div class="reports-group-heading"><h4>Hourly Report</h4><span>DATA COPY</span></div>
-          <div class="reports-copy-grid">
-            <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">◷</span><div><span class="reports-action-type">HOURLY DATA</span><p>Copies the connected hourly rows or report table.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="hourly">⧉ Hourly</button>
-            </article>
-          </div>
-        </div>
-        <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
+      status aria-live="polite"></div>
       </div>
 
       <div id="report-panel-pickup" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-pickup" data-report-panel="pickup" hidden>
@@ -748,7 +749,7 @@
     </div>
   </div>
 
-  <script src="js/090-reports-tabs.js?v=3243b124" id="badoc-reports-tabs-runtime" defer></script>
+  <script src="js/090-reports-tabs.js?v=31896ee9" id="badoc-reports-tabs-runtime" defer></script>
 </section>
 <section id="kpi" class="page">
   <div class="kpi-sheet" id="kpiLiveSheet">
