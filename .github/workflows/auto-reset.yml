@@ -2,14 +2,17 @@ name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
   schedule:
-    # GitHub's scheduler can delay individual events by hours. Retry at a
-    # tighter cadence throughout the valid Manila EOD window so a single
-    # missed/late event does not consume the whole reset opportunity.
-    # 15:00–16:50 UTC = 11:00 PM–12:50 AM Manila, every 10 minutes.
-    - cron: '*/10 15-16 * * *'
-    # Final attempts 1:00, 1:10, and 1:20 AM Manila. The script still refuses
-    # to start Clear All Data at or after 1:30 AM and stops all work at 2 AM.
-    - cron: '0,10,20 17 * * *'
+    # Restored staggered schedule from the earlier working configuration.
+    # First runner waits for 11 PM Manila; later runs are retries/recovery.
+    - cron: '0 13 * * *'   # 9:00 PM Manila — early standby
+    - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
+    - cron: '25 15 * * *'  # 11:25 PM Manila — retry
+    - cron: '45 15 * * *'  # 11:45 PM Manila — retry
+    - cron: '55 15 * * *'  # 11:55 PM Manila — final pre-midnight retry
+    - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
+    - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
+    - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
+    - cron: '10 17 * * *'  # 1:10 AM Manila — last scheduled EOD retry
   workflow_dispatch:
     inputs:
       mode:
