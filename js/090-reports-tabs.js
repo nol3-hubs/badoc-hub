@@ -96,8 +96,8 @@
         (Array.isArray(rows)?rows:[]).forEach(row=>{
           const atNumber=String(row?.[atColumn]??"").trim();
           if(!atNumber)return;
-          const riderId=String(riderIdColumn?row?.[riderIdColumn]??"": "").trim();
-          const riderName=String(riderNameColumn?row?.[riderNameColumn]??"": "").trim();
+          const riderId=String(riderIdColumn?(row?.[riderIdColumn]??""):"").trim();
+          const riderName=String(riderNameColumn?(row?.[riderNameColumn]??""):"").trim();
           const keys=[];
           const normalizedId=performanceNormalizeKey(riderId);
           const normalizedName=performanceNormalizeKey(riderName);
@@ -1061,6 +1061,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         }catch(error){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");
         }finally{
+          if(key==="performance")button.textContent="⧉ Performance";
           if((key==="assignment-task"&&assignmentTaskExportPending)||(key==="batch-search-result"&&batchSearchExportPending)||(key.startsWith("finance-spx-")&&financeSpXReportPending)){
             button.disabled=true;
           }else{

@@ -895,6 +895,20 @@ test('daily reset preserves the Assigned Today ledger used by Actual Scanned by 
   assert.match(actual,/const rows=all\.filter\(r=>r\.date===today\)/);
 });
 
+test('Performance report uses same-day Assignment Task AT Numbers and Actual Scanned rider totals',()=>{
+  const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
+  const actualHistory=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+  assert.match(reports,/async function ensurePerformanceAssignmentTask/);
+  assert.match(reports,/window\.__badocRequestAssignmentTaskExport/);
+  assert.match(reports,/badoc:assignment-task-updated/);
+  assert.match(reports,/window\.__badocGetActualScannedByRidersReportRows/);
+  assert.match(reports,/"POUCH":grandTotal/);
+  assert.match(reports,/"BULKIES":0/);
+  assert.match(reports,/"INVALID POOH":""/);
+  assert.match(reports,/"REASON":""/);
+  assert.match(actualHistory,/window\.__badocGetActualScannedByRidersReportRows/);
+});
+
 test('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
