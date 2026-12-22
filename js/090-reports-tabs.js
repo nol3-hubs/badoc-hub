@@ -156,21 +156,19 @@
       function performanceEscapeHtml(value){
         return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
       }
-      function performanceReportHtml(rows,summaryRow){
-        const headers=[...new Set((Array.isArray(rows)?rows:[]).flatMap(row=>Object.keys(row||{})))].filter(key=>key!=="_area");
+      function performanceSummaryHtml(summaryRow){
+        const headers=Object.keys(summaryRow||{}).filter(key=>key!=="_area");
         if(!headers.length)return "";
-        const tdStyle="border:1px solid #d9d9d9;padding:5px 8px;";
-        const body=(Array.isArray(rows)?rows:[]).map(row=>"<tr>"+headers.map(header=>"<td style=\""+tdStyle+"\">"+performanceEscapeHtml(row?.[header])+"</td>").join("")+"</tr>").join("");
-        const label=performanceEscapeHtml(summaryRow?.[headers[0]]);
         const summaryCellStyle="border:1px solid #c00000;padding:4px 8px;background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:22px;font-weight:700;line-height:26px;text-align:center;vertical-align:middle;height:36px;white-space:nowrap;";
+        const label=performanceEscapeHtml(summaryRow?.[headers[0]]);
         const summaryCells="<td colspan=\"3\" style=\""+summaryCellStyle+"\">"+label+"</td>"+
           headers.slice(3).map(header=>"<td style=\""+summaryCellStyle+"\">"+performanceEscapeHtml(summaryRow?.[header])+"</td>").join("");
-        return "<html><head><meta charset=\"utf-8\"></head><body><table style=\"border-collapse:collapse;\"><tbody>"+body+"<tr style=\"height:36px;\">"+summaryCells+"</tr></tbody></table></body></html>";
+        return "<html><head><meta charset=\"utf-8\"></head><body><table style=\"border-collapse:collapse;\"><tbody><tr style=\"height:36px;\">"+summaryCells+"</tr></tbody></table></body></html>";
       }
-      async function copyPerformanceReport(button,rows,summaryRow){
-        const copiedRows=[...rows,summaryRow];
-        const plain=rowsToTsv(copiedRows,false);
-        const html=performanceReportHtml(rows,summaryRow);
+      async function copyPerformanceSummary(button,summaryRow){
+        const flatSummary={...summaryRow,"AT Number":"","RIDER ID":""};
+        const plain=rowsToTsv([flatSummary],false);
+        const html=performanceSummaryHtml(summaryRow);
         let copied=false;
         try{
           if(navigator.clipboard&&typeof navigator.clipboard.write==="function"&&typeof ClipboardItem==="function"&&window.isSecureContext){
@@ -183,10 +181,10 @@
           }
         }catch(_){}
         if(copied){
-          setStatus(button,"Copied "+rows.length.toLocaleString()+" rider row(s) plus the dispatched totals row.","success");
+          setStatus(button,"Copied the dispatched summary row.","success");
           return true;
         }
-        return copyText(button,plain,"Copied "+rows.length.toLocaleString()+" rider row(s) plus the dispatched totals row.");
+        return copyText(button,plain,"Copied the dispatched summary row.");
       }
       async function ensurePerformanceAssignmentTask(date,button){
         const currentRows=optionalRows("__badocAssignmentTaskRows");
@@ -1090,14 +1088,28 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Performance rows were produced from Actual Scanned by Riders.","warn");
               return;
             }
-            const summaryRow=performanceBuildSummaryRow(result.rows,date);
-            const copied=await copyPerformanceReport(button,result.rows,summaryRow);
+            const copied=await copyText(
+              button,
+              rowsToTsv(result.rows,false),
+              "Copied "+result.rows.length.toLocaleString()+" Performance rider row(s), without headers or dispatched summary."
+            );
             if(copied&&(!result.atColumnFound||result.unmatchedAtCount)){
               const note=!result.atColumnFound
-                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s) plus dispatched totals, but SPX Assignment Task CSV has no recognized Task ID column; AT Number is blank."
-                :"Copied "+result.rows.length.toLocaleString()+" rider row(s) plus dispatched totals; "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number.";
+                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s), but SPX Assignment Task CSV has no recognized Task ID column; AT Number is blank."
+                :"Copied "+result.rows.length.toLocaleString()+" rider row(s); "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number.";
               setStatus(button,note,"warn");
             }
+          }else if(key==="performance-summary"){
+            const date=String(assignmentTaskReportDate()).trim();
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            button.textContent="Preparing Summary…";
+            const result=await buildPerformanceReportRows(date,[]);
+            if(!result.rows.length){
+              setStatus(button,"No Performance rows are available to calculate today's dispatched summary.","warn");
+              return;
+            }
+            const summaryRow=performanceBuildSummaryRow(result.rows,date);
+            await copyPerformanceSummary(button,summaryRow);
           }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
             if(financeSpXReportPending){
               setStatus(button,"An SPX Finance export is already running. Wait for it to finish.","warn");
@@ -1155,6 +1167,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");
         }finally{
           if(key==="performance")button.textContent="⧉ Performance";
+          if(key==="performance-summary")button.textContent="⧉ Dispatched Summary";
           if((key==="assignment-task"&&assignmentTaskExportPending)||(key==="batch-search-result"&&batchSearchExportPending)||(key.startsWith("finance-spx-")&&financeSpXReportPending)){
             button.disabled=true;
           }else{

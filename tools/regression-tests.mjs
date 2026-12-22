@@ -898,13 +898,14 @@ test('daily reset preserves the Assigned Today ledger used by Actual Scanned by 
 test('Performance report uses same-day Assignment Task AT Numbers and Actual Scanned rider totals',()=>{
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
   const actualHistory=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+  const index=readFileSync(resolve(root,'index.html'),'utf8');
   assert.match(reports,/async function ensurePerformanceAssignmentTask/);
   assert.match(reports,/window\.__badocRequestAssignmentTaskExport/);
   assert.match(reports,/badoc:assignment-task-updated/);
   assert.match(reports,/"Task ID","Assignment Task ID","AT Number"/);
   assert.match(reports,/"Driver ID","Rider ID"/);
   assert.match(reports,/"Driver name","Driver Name","Rider Name"/);
-  assert.match(reports,/rowsToTsv\(copiedRows,false\)/);
+  assert.match(reports,/rowsToTsv\(result\.rows,false\)/);
   assert.match(reports,/function performanceBuildSummaryRow\(rows,date\)/);
   assert.match(reports,/"RIDER NAME":Array\.isArray\(rows\)\?rows\.length:0/);
   assert.match(reports,/delivered\/grandTotal\*100/);
@@ -912,8 +913,13 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/line-height:26px;text-align:center;vertical-align:middle;height:36px/);
   assert.match(reports,/<tr style=\\"height:36px;\\">/);
   assert.match(reports,/headers\.slice\(3\)/);
-  assert.match(reports,/copyPerformanceReport\(button,result\.rows,summaryRow\)/);
-  assert.match(reports,/plus the dispatched totals row/);
+  assert.match(reports,/copyPerformanceSummary\(button,summaryRow\)/);
+  assert.match(reports,/key==="performance-summary"/);
+  assert.match(reports,/without headers or dispatched summary/);
+  assert.match(index,/data-report-copy="performance-summary"/);
+  assert.match(index,/Dispatched Summary/);
+  assert.match(index,/2 actions/);
+  assert.doesNotMatch(reports,/copyPerformanceReport\(button,result\.rows,summaryRow\)/);
   assert.match(reports,/window\.__badocGetActualScannedByRidersReportRows/);
   assert.match(reports,/"POUCH":grandTotal/);
   assert.match(reports,/"BULKIES":0/);

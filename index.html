@@ -672,14 +672,18 @@
       <div id="report-panel-performance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-performance" data-report-panel="performance" hidden>
         <div class="reports-panel-heading">
           <div><span class="reports-panel-icon" aria-hidden="true">↗</span><div><h3>Performance</h3><p>Daily rider performance reporting.</p></div></div>
-          <span class="reports-category-count">1 action</span>
+          <span class="reports-category-count">2 actions</span>
         </div>
         <div class="reports-group">
           <div class="reports-group-heading"><h4>Rider Performance</h4><span>DATA COPY</span></div>
           <div class="reports-copy-grid">
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▥</span><div><span class="reports-action-type">ACTUAL SCANNED + AT NUMBER</span><p>Copies daily rider totals from Actual Scanned by Riders and matches AT Numbers from the SPX Assignment Task export.</p></div></div>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▥</span><div><span class="reports-action-type">ACTUAL SCANNED + AT NUMBER</span><p>Copies daily rider rows from Actual Scanned by Riders and matches AT Numbers from the SPX Assignment Task export.</p></div></div>
               <button type="button" class="reports-copy-btn" data-report-copy="performance">⧉ Performance</button>
+            </article>
+            <article class="reports-action-card">
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">DISPATCHED TOTALS</span><p>Copies only today's red dispatched summary row, separately from the rider list.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="performance-summary">⧉ Dispatched Summary</button>
             </article>
           </div>
         </div>
