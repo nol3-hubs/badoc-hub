@@ -431,12 +431,38 @@
         const riders=(Array.isArray(rows)?rows:[]).filter(row=>
           String(row?.["RIDER NAME"]??"").trim()&&Math.max(0,Number(row?.["GRAND TOTAL"]||0)||0)>0
         );
-        const topPerformers=[...riders].sort((a,b)=>
+        const byPerformance=(a,b)=>
           messengerPercentValue(b?.["Percentage"])-messengerPercentValue(a?.["Percentage"])||
-          String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"})
-        ).slice(0,2);
+          String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"});
+        const rankedRiders=[...riders].sort(byPerformance);
+        const perfectPerformers=rankedRiders.filter(row=>messengerPercentValue(row?.["Percentage"])===100);
+        let topPerformers=perfectPerformers;
+        let topHeading="✅Top Performer/s: 💯👏👏👏";
+        let noTopMessage="No rider performance rows are available.";
+        if(!perfectPerformers.length){
+          const oneOnHold=rankedRiders.filter(row=>Math.max(0,Number(row?.["ON HOLD"]||0)||0)===1);
+          if(oneOnHold.length){
+            const highestPercentage=Math.max(...oneOnHold.map(row=>messengerPercentValue(row?.["Percentage"])));
+            topPerformers=oneOnHold.filter(row=>messengerPercentValue(row?.["Percentage"])===highestPercentage);
+            topHeading="✅Top Performer/s (highest with 1 on-hold): 👏👏👏";
+          }else{
+            topPerformers=[];
+            noTopMessage=riders.length
+              ?"No rider reached 100%, and no rider has exactly 1 on-hold."
+              :"No rider performance rows are available.";
+          }
+        }
         const topLines=topPerformers.map(row=>
-          String(row["RIDER NAME"]).trim()+"- "+messengerPercentValue(row["Percentage"]).toFixed(2)+"%"
+          String(row["RIDER NAME"]).trim()+" - "+messengerPercentValue(row["Percentage"]).toFixed(2)+"%"
+        );
+        const bottomPerformers=riders
+          .filter(row=>messengerPercentValue(row?.["Percentage"])<=89.99)
+          .sort((a,b)=>
+            messengerPercentValue(a?.["Percentage"])-messengerPercentValue(b?.["Percentage"])||
+            String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"})
+          );
+        const bottomLines=bottomPerformers.map(row=>
+          String(row["RIDER NAME"]).trim()+" - "+messengerPercentValue(row["Percentage"]).toFixed(2)+"%"
         );
         const invalidRows=invalidPoohAvailable
           ?riders.filter(row=>Math.max(0,Number(row?.["INVALID POOH"]||0)||0)>0).sort((a,b)=>
@@ -449,8 +475,11 @@
         return [
           "Good evening @all, these are today's top performers:",
           "",
-          "✅Top Performer/s: 💯👏👏👏",
-          ...(topLines.length?topLines:["No rider performance rows are available."]),
+          topHeading,
+          ...(topLines.length?topLines:[noTopMessage]),
+          "",
+          "⚠️Bottom Performer/s (89.99% and below):",
+          ...(bottomLines.length?bottomLines:["None."]),
           "",
           "🎯Kudos to the rest of the team for having an above 90% success rate. 👏👏👏",
           "",
