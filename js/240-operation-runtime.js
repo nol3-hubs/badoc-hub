@@ -34,8 +34,35 @@ function badocCfr1MayRestoreFrozenMember({frozen,batchTime,frozenAt,fullSyncRebu
 }
 window.__badocCfr1MayRestoreFrozenMember=badocCfr1MayRestoreFrozenMember;
 
+window.__badocSetVolumeForecastSourceRows=function(rows,meta={}) {
+  if(!Array.isArray(rows))throw new Error("Volume Forecast source must be an array of SPX rows.");
+  const sourceRows=rows.filter(row=>row&&typeof row==="object");
+  const classified=classify(sourceRows);
+  window.__badocVolumeForecastSourceRows=classified.valid;
+  window.__badocVolumeForecastSourceMeta={
+    source:String(meta?.source||"SPX inbound export"),
+    fileName:String(meta?.fileName||""),
+    savedAt:Number(meta?.savedAt||Date.now()),
+    exportedRows:sourceRows.length,
+    eligibleRows:classified.valid.length
+  };
+  if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
+  try{window.__badocRenderForecastBoard?.()}catch(error){console.warn("Volume Forecast source render:",error)}
+  return {exportedRows:sourceRows.length,eligibleRows:classified.valid.length};
+};
+window.__badocClearVolumeForecastSourceRows=function(){
+  window.__badocVolumeForecastSourceRows=null;
+  window.__badocVolumeForecastSourceMeta=null;
+  if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
+  try{window.__badocRenderForecastBoard?.()}catch(error){console.warn("Volume Forecast clear render:",error)}
+};
+
 window.updateOperationProgress=function(){
   const allRows=Array.isArray(current?.valid)?current.valid:[];
+  // Keep Volume Forecast isolated to the latest inbound SPX export. The shared
+  // Parcel Count history remains merged for all other dashboard operations.
+  const forecastSourceRows=Array.isArray(window.__badocVolumeForecastSourceRows)
+    ?window.__badocVolumeForecastSourceRows:allRows;
   const norm=v=>String(v??"").trim().replace(/[_-]+/g," ").replace(/\s+/g," ").toUpperCase();
   const statusTo=r=>{
     const keys=["Parcel Status To","Status To","TO Status","To Status","Status To (Current)","Status"];
@@ -319,7 +346,7 @@ window.updateOperationProgress=function(){
   // but is deliberately NOT restricted to the Dashboard's 3 PM–3 AM window.
   const allDayForecastRows=[];
   const allDaySeenTnKeys=new Set();
-  allRows.forEach(r=>{
+  forecastSourceRows.forEach(r=>{
     if(destination(r)!=="BADOC HUB")return;
     if(!stations.includes(station(r)))return;
     if(!tomorrowTownEligible(r))return;
