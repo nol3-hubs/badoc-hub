@@ -1071,8 +1071,9 @@
     // Consolidated report contract: mirror the visible Actual Scanned by Riders
     // workload grouping, including current OnHold attribution and roster details.
     window.__badocGetActualScannedByRidersReportRows = async function () {
-      // Refresh the dashboard's authoritative Redeliver TN set before building
-      // the per-rider export. This keeps the report aligned with the dashboard card.
+      await captureCurrentStateIfChanged();
+      // Refresh the dashboard's authoritative Redeliver TN set after the
+      // latest shared parcel/history state is applied.
       if (typeof window.updateOperationProgress === "function") {
         window.updateOperationProgress();
       }
@@ -1086,7 +1087,6 @@
       const redeliveryTnKeys = new Set(
         redeliveryRows.map(row => key(row?.tn)).filter(Boolean)
       );
-      await captureCurrentStateIfChanged();
       const snapshot = baseGetData();
       if (!snapshot || !Array.isArray(snapshot.records)) return [];
       const data = applyHistory(snapshot);
