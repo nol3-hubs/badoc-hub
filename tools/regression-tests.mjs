@@ -16,7 +16,7 @@ const cloudSync=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8')
 const reportsRuntime=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
 
 const operationRuntime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
-test('Volume Forecast uses the latest inbound SPX snapshot while retaining merged Parcel Count history',()=>{
+test('latest inbound SPX snapshot stays separate from merged Parcel Count history',()=>{
   assert.ok(operationRuntime.includes('const forecastSourceRows=Array.isArray(window.__badocVolumeForecastSourceRows)'));
   assert.ok(operationRuntime.includes('forecastSourceRows.forEach(r=>{'));
   assert.ok(operationRuntime.includes('window.__badocSetVolumeForecastSourceRows=function(rows,meta={})'));
