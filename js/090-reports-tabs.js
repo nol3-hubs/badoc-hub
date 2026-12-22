@@ -444,7 +444,7 @@
           if(oneOnHold.length){
             const highestPercentage=Math.max(...oneOnHold.map(row=>messengerPercentValue(row?.["Percentage"])));
             topPerformers=oneOnHold.filter(row=>messengerPercentValue(row?.["Percentage"])===highestPercentage);
-            topHeading="✅Top Performer/s (highest with 1 on-hold): 👏👏👏";
+            topHeading="✅Top Performer/s: 👏👏👏";
           }else{
             topPerformers=[];
             noTopMessage=riders.length
