@@ -325,6 +325,7 @@
     setEodCloudSource("parcelCount",{checked:true,loaded:true,found:false,pending:false,rowCount:0});
     if(typeof batches!=="undefined")batches=[];
     if(typeof current!=="undefined")current=null;
+    window.__badocClearVolumeForecastSourceRows?.();
     uploadLocalDirty=false;uploadPendingVersion=0;
     try{localStorage.removeItem("badoc_upload_dirty_v1");localStorage.removeItem("badoc_upload_pending_version_v1")}catch{}
     if(typeof saveBatches==="function")await saveBatches();
@@ -354,8 +355,18 @@
     const b=await get(P.upload);
     if(!b)throw Error("Shared Parcel Count state exists, but its cloud file is missing.");
     if(typeof parseCSV!=="function"||typeof classify!=="function"||typeof saveBatches!=="function")throw Error("Parcel Count parser is not ready.");
-    const raw=await b.text();let rows=[],savedAt=0;
-    try{const parsed=JSON.parse(raw);if(parsed?.schemaVersion===1&&Array.isArray(parsed.rows)){rows=parsed.rows;savedAt=Number(parsed.savedAt||0)}else rows=parseCSV(raw)}catch(_){rows=parseCSV(raw)}
+    const raw=await b.text();let rows=[],savedAt=0,volumeForecastRows=null,volumeForecastSavedAt=0,volumeForecastFileName="";
+    try{
+      const parsed=JSON.parse(raw);
+      if(parsed?.schemaVersion===1&&Array.isArray(parsed.rows)){
+        rows=parsed.rows;savedAt=Number(parsed.savedAt||0);
+        if(Array.isArray(parsed.volumeForecastRows)){
+          volumeForecastRows=parsed.volumeForecastRows;
+          volumeForecastSavedAt=Number(parsed.volumeForecastSavedAt||savedAt||0);
+          volumeForecastFileName=String(parsed.volumeForecastFileName||"");
+        }
+      }else rows=parseCSV(raw);
+    }catch(_){rows=parseCSV(raw)}
     if(window.__badocSyncAllInProgress)return;
     const fallbackTime=savedAt||Date.now();
     rows=rows.map(row=>({...row,_badoc_sourceUploadedAt:Number(row?._badoc_sourceUploadedAt||fallbackTime)}));
@@ -363,8 +374,16 @@
     const batch={name:"cloud-processed-parcels",time:fallbackTime,rows,valid:z.valid,mis:z.mis,duplicates:0};
     batches=[batch,...(Array.isArray(batches)?batches:[]).filter(x=>x&&x.name!=="cloud-uploaded.csv"&&x.name!=="cloud-processed-parcels")];
     current=batch;await saveBatches();
+    if(Array.isArray(volumeForecastRows)){
+      window.__badocSetVolumeForecastSourceRows?.(volumeForecastRows,{
+        source:"shared cloud · latest SPX inbound export",
+        fileName:volumeForecastFileName,
+        savedAt:volumeForecastSavedAt
+      });
+    }
     setEodCloudSource("parcelCount",{checked:true,loaded:true,found:true,pending:false,rowCount:rows.length,validCount:z.valid.length,misroutedCount:z.mis.length});
     if(typeof render==="function")render();
+    if(typeof window.updateOperationProgress==="function")window.updateOperationProgress();
     if(!raw.trim().startsWith("{"))await uploadShared("upload",new Blob([JSON.stringify({schemaVersion:1,recordType:"parcel-records",rows,recordCount:rows.length,savedAt:fallbackTime})],{type:"application/json"}));
   }
   async function applyLinehaul(){
@@ -1117,7 +1136,13 @@
     if(!rows.length)throw Error("No processed parcel records were available for cloud sync.");
     const uploadedAt=Date.now(),batchId=`cloud-${uploadedAt.toString(36)}`;
     const stampedRows=rows.map(row=>({...row,_badoc_sourceUploadedAt:Number(row?._badoc_sourceUploadedAt||uploadedAt),_badoc_sourceBatchId:String(row?._badoc_sourceBatchId||batchId)}));
-    const blob=new Blob([JSON.stringify({schemaVersion:1,recordType:"parcel-records",rows:stampedRows,recordCount:stampedRows.length,savedAt:uploadedAt})],{type:"application/json"});
+    const parcelPayload={schemaVersion:1,recordType:"parcel-records",rows:stampedRows,recordCount:stampedRows.length,savedAt:uploadedAt};
+    if(String(source||"")==="spx-inbound"){
+      parcelPayload.volumeForecastRows=stampedRows;
+      parcelPayload.volumeForecastSavedAt=uploadedAt;
+      parcelPayload.volumeForecastFileName=String(fileName||"");
+    }
+    const blob=new Blob([JSON.stringify(parcelPayload)],{type:"application/json"});
     const task=()=>uploadShared("upload",blob);
     const next=parcelCloudWriteQueue.catch(()=>{}).then(task);
     parcelCloudWriteQueue=next.catch(()=>{});
@@ -1270,10 +1295,19 @@
     if(kind==="upload"){
       try{
         const readRows=async blob=>{
-          if(!blob)return {rows:[],savedAt:0};
+          if(!blob)return {rows:[],savedAt:0,volumeForecastRows:null,volumeForecastSavedAt:0,volumeForecastFileName:""};
           const raw=await blob.text();
-          try{const parsed=JSON.parse(raw);if(parsed?.schemaVersion===1&&Array.isArray(parsed.rows))return {rows:parsed.rows,savedAt:Number(parsed.savedAt||0)};}catch(_){}
-          return {rows:typeof parseCSV==="function"?parseCSV(raw):[],savedAt:0};
+          try{
+            const parsed=JSON.parse(raw);
+            if(parsed?.schemaVersion===1&&Array.isArray(parsed.rows))return {
+              rows:parsed.rows,
+              savedAt:Number(parsed.savedAt||0),
+              volumeForecastRows:Array.isArray(parsed.volumeForecastRows)?parsed.volumeForecastRows:null,
+              volumeForecastSavedAt:Number(parsed.volumeForecastSavedAt||0),
+              volumeForecastFileName:String(parsed.volumeForecastFileName||"")
+            };
+          }catch(_){}
+          return {rows:typeof parseCSV==="function"?parseCSV(raw):[],savedAt:0,volumeForecastRows:null,volumeForecastSavedAt:0,volumeForecastFileName:""};
         };
         const old=await get(path),oldPayload=await readRows(old),newPayload=await readRows(file);
         const oldRows=oldPayload.rows,newRows=newPayload.rows;
@@ -1284,7 +1318,19 @@
         const combined=[...stampedOld,...stampedNew];
         const merged=typeof window.__badocMergeUniqueParcelRows==="function"
           ?window.__badocMergeUniqueParcelRows(combined):combined;
-        payload=new Blob([JSON.stringify({schemaVersion:1,recordType:"parcel-records",rows:merged,recordCount:merged.length,savedAt:Math.max(oldPayload.savedAt,importedAt)})],{type:"application/json"});
+        // Only a fresh inbound export replaces the dedicated Volume Forecast
+        // source. Delivery and manual uploads preserve the last inbound snapshot.
+        const forecastSource=Array.isArray(newPayload.volumeForecastRows)?newPayload:oldPayload;
+        const sharedPayload={
+          schemaVersion:1,recordType:"parcel-records",rows:merged,
+          recordCount:merged.length,savedAt:Math.max(oldPayload.savedAt,importedAt)
+        };
+        if(Array.isArray(forecastSource.volumeForecastRows)){
+          sharedPayload.volumeForecastRows=forecastSource.volumeForecastRows;
+          sharedPayload.volumeForecastSavedAt=Number(forecastSource.volumeForecastSavedAt||forecastSource.savedAt||importedAt);
+          sharedPayload.volumeForecastFileName=String(forecastSource.volumeForecastFileName||"");
+        }
+        payload=new Blob([JSON.stringify(sharedPayload)],{type:"application/json"});
         status(`Merging processed parcel records • ${merged.length.toLocaleString()} unique SPX TN`);
       }catch(err){console.warn("Processed parcel merge failed:",err);throw err;}
     }
