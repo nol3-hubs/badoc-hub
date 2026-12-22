@@ -758,9 +758,13 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         financeSpXReportWatchdog=null;
       }
       function financeSpXSetCopyButtonsEnabled(enabled){
-        ["eod","spp","spm"].forEach(key=>{
+        const labels={spm:"EOD",spp:"SPP",eod:"SPM"};
+        Object.keys(labels).forEach(key=>{
           const button=root.querySelector('[data-report-copy="finance-spx-'+key+'"]');
-          if(button)button.disabled=!enabled;
+          if(button){
+            button.disabled=!enabled;
+            button.textContent="⧉ Copy "+labels[key];
+          }
         });
       }
       function financeSpXFinishSyncAll(){
@@ -1185,7 +1189,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               const copyButton=root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
               if(copyButton){
                 copyButton.disabled=true;
-                copyButton.textContent="⧉ "+cached.label+(cached.rowCount?" ("+cached.rowCount.toLocaleString()+")":"");
+                copyButton.textContent="⧉ Copy "+cached.label+(cached.rowCount?" ("+cached.rowCount.toLocaleString()+")":"");
               }
               const message=cached.rowCount
                 ?cached.label+" synced · "+cached.rowCount.toLocaleString()+" row(s) ready to copy."
