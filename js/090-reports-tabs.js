@@ -894,9 +894,17 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               postBadocSpxMessage("BADOC_START_FINANCE_SPX_EXPORT",{reportKey,selectedDate});
             }
           }else if(key==="consolidated"){
-            const result=typeof mergeAllBatches==="function"?mergeAllBatches():null;
-            const rows=Array.isArray(result&&result.rows)?result.rows:[];
-            await copyText(button,rowsToTsv(rows),rows.length?"Copied "+rows.length.toLocaleString()+" consolidated parcel row(s).":"");
+            const getRows=window.__badocGetActualScannedByRidersReportRows;
+            if(typeof getRows!=="function"){
+              setStatus(button,"Actual Scanned by Riders data source is not ready. Refresh Badoc Hub and retry.","error");
+              return;
+            }
+            const rows=await getRows();
+            if(!Array.isArray(rows)||!rows.length){
+              setStatus(button,"No Actual Scanned by Riders records are loaded. Sync Assigned Today in Planning Board, then retry.","warn");
+              return;
+            }
+            await copyText(button,rowsToTsv(rows),"Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s). Success Rate = Delivered ÷ Dispatched.");
           }
         }catch(error){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");

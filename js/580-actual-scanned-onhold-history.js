@@ -1046,6 +1046,88 @@
   baseRender = window.__badocRenderActualScannedByRiders || null;
   baseGetData = window.__badocGetActualScannedByRidersData || null;
   if (baseGetData) {
+    // Consolidated report contract: mirror the visible Actual Scanned by Riders
+    // workload grouping, including current OnHold attribution and roster details.
+    window.__badocGetActualScannedByRidersReportRows = async function () {
+      await captureCurrentStateIfChanged();
+      const snapshot = baseGetData();
+      if (!snapshot || !Array.isArray(snapshot.records)) return [];
+      const data = applyHistory(snapshot);
+      const filters = selectedFilters();
+      const currentRows = data.records.filter(record =>
+        !record.historicalOnly && currentRowMatches(record, filters)
+      );
+      const historyRows = [...historyByKey.values()].filter(record =>
+        historyRowMatches(record, filters)
+      );
+      const riderStats = new Map();
+      const ensureRider = (riderKey, id, name, vehicle) => {
+        if (!riderKey) return null;
+        if (!riderStats.has(riderKey)) riderStats.set(riderKey, {
+          key: riderKey, id: id || "",
+          name: name || (id ? "Driver " + id : "Unidentified"),
+          vehicle: normalizedVehicle(vehicle), count: 0, delivered: 0,
+          currentTns: new Set()
+        });
+        const group = riderStats.get(riderKey);
+        if (!group.id && id) group.id = id;
+        if ((!group.name || group.name === "Unidentified") && name) group.name = name;
+        if (group.vehicle === "UNKNOWN" && vehicle) group.vehicle = normalizedVehicle(vehicle);
+        return group;
+      };
+
+      currentRows.filter(record => record.hasScanner).forEach(record => {
+        const group = ensureRider(record.riderKey, record.actualId, record.actualName, record.vehicle);
+        if (!group) return;
+        group.count++;
+        if (record.delivered) group.delivered++;
+      });
+      historyRows.forEach(record => {
+        const resolved = resolveOnholdAttribution({ tn: record.tn, event: record, date: record.onholdDate });
+        const riderKey = resolved.riderKey || UNATTRIBUTED_RIDER_KEY;
+        ensureRider(riderKey, resolved.riderId, resolved.riderName || "Unattributed OnHold", resolved.vehicle || record.vehicle);
+      });
+      currentRows.filter(record => record.currentOnhold).forEach(record => {
+        const historical = findHistory(record.tn, record.row, record.date);
+        const resolved = resolveOnholdAttribution({
+          tn: record.tn, row: record.row, event: historical, date: record.date,
+          actualId: record.actualId, actualName: record.actualName,
+          hasScanner: record.hasScanner && !record.assignmentRecovered
+        });
+        const riderKey = resolved.riderKey || UNATTRIBUTED_RIDER_KEY;
+        const group = ensureRider(riderKey, resolved.riderId, resolved.riderName || "Unattributed OnHold", resolved.vehicle || historical?.vehicle || record.vehicle);
+        if (group) {
+          const tnKey = key(record.tn);
+          if (tnKey) group.currentTns.add(tnKey);
+        }
+      });
+
+      ensureRiderRosterIndex();
+      const reportDate = filters.date && filters.date !== ALL_DATES_VALUE
+        ? filters.date : todayManilaKey();
+      return [...riderStats.values()]
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.key.localeCompare(b.key))
+        .map(rider => {
+          const roster = (rider.id && riderRosterById.get(key(rider.id))) ||
+            (rider.name && riderRosterByName.get(key(rider.name))) || null;
+          const rosterVehicle = riderVehicle(rider.id, rider.name, rider.vehicle);
+          const dispatched = Number(rider.count || 0);
+          const delivered = Number(rider.delivered || 0);
+          const successRate = dispatched ? ((delivered / dispatched) * 100).toFixed(2) + "%" : "0.00%";
+          return {
+            "Date": reportDate,
+            "Agency": String(roster?.["Agency"] || "").trim(),
+            "Wheel Type": normalizedVehicle(rosterVehicle),
+            "Rider ID": rider.id,
+            "Rider Name": rider.name,
+            "Dispatched": dispatched,
+            "Delivered": delivered,
+            "On-Hold": rider.currentTns.size,
+            "Success Rate": successRate
+          };
+        });
+    };
+
     window.__badocGetActualScannedByRidersData = function () {
       captureCurrentState();
       return applyHistory(baseGetData());
