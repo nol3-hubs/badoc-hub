@@ -101,6 +101,43 @@ test('Bridge installer requires the current packaged Chrome and Firefox patch ve
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="3\.1"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.48"/);
 });
+test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metrics',()=>{
+  const start=reportsRuntime.indexOf("function reportLongManilaDate(date){");
+  const end=reportsRuntime.indexOf("async function buildMessengerReport(date){",start);
+  assert.ok(start>=0&&end>start,"Messenger and SeaTalk pure message formatters exist");
+  const context={};vm.createContext(context);
+  vm.runInContext(reportsRuntime.slice(start,end)+
+    "\\nthis.buildMessengerCopyText=buildMessengerCopyText;this.buildSeatalkCopyText=buildSeatalkCopyText;",context);
+  const messengerRows=[
+    {"RIDER NAME":"Rider Bravo","GRAND TOTAL":100,"Percentage":"99.07%","INVALID POOH":0},
+    {"RIDER NAME":"Rider Alpha","GRAND TOTAL":100,"Percentage":"99.12%","INVALID POOH":3},
+    {"RIDER NAME":"Rider Charlie","GRAND TOTAL":50,"Percentage":"91.00%","INVALID POOH":2},
+    {"RIDER NAME":"No Dispatch","GRAND TOTAL":0,"Percentage":"100.00%","INVALID POOH":9}
+  ];
+  const messenger=context.buildMessengerCopyText(messengerRows,true);
+  assert.match(messenger,/Good evening @all, these are today's top performers:/);
+  assert.ok(messenger.indexOf("Rider Alpha- 99.12%")<messenger.indexOf("Rider Bravo- 99.07%"),"top two riders are sorted by success rate");
+  assert.match(messenger,/Rider Alpha - 3/);
+  assert.match(messenger,/Rider Charlie - 2/);
+  assert.doesNotMatch(messenger,/No Dispatch/);
+  assert.match(context.buildMessengerCopyText(messengerRows,false),/Invalid POOH data unavailable/);
+  assert.match(context.buildMessengerCopyText(messengerRows.map(row=>({...row,"INVALID POOH":0})),true),/None recorded today\./);
+
+  const seatalk=context.buildSeatalkCopyText("2026-12-18",{
+    totalAssigned:2041,totalDelivered:1967,onHold:74,rts:37,redelivery:37,volumeForecast:2876
+  });
+  assert.equal(seatalk,[
+    "BADOC HUB EOD: December 18, 2026","Greetings!","",
+    "Success Rate: 96.37%","Total Assigned: 2041","Total Delivered: 1967",
+    "On Hold: 74","RTS: 37","Redeliver: 37","Volume Forecast: 2876"
+  ].join("\\n"));
+  assert.match(reportsRuntime,/window\\.updateOperationProgress\\(\\)/);
+  assert.match(reportsRuntime,/window\\.__badocBuildDashboardParcelDetails/);
+  assert.match(reportsRuntime,/applyPerformanceInvalidPoohSheet\\(result\\.rows,date\\)/);
+  assert.match(reportsRuntime,/key==="messenger-report"/);
+  assert.match(reportsRuntime,/key==="seatalk-report"/);
+});
+
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);

@@ -409,6 +409,106 @@
       }
 
 
+      function reportLongManilaDate(date){
+        const match=String(date||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        if(!match)throw new Error("Report date is invalid. Expected YYYY-MM-DD.");
+        const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
+        return monthNames[Number(match[2])-1]+" "+Number(match[3])+", "+match[1];
+      }
+      function messengerPercentValue(value){
+        const parsed=Number.parseFloat(String(value??"").replace(/%/g,"").trim());
+        return Number.isFinite(parsed)?parsed:0;
+      }
+      function buildMessengerCopyText(rows,invalidPoohAvailable=true){
+        const riders=(Array.isArray(rows)?rows:[]).filter(row=>
+          String(row?.["RIDER NAME"]??"").trim()&&Math.max(0,Number(row?.["GRAND TOTAL"]||0)||0)>0
+        );
+        const topPerformers=[...riders].sort((a,b)=>
+          messengerPercentValue(b?.["Percentage"])-messengerPercentValue(a?.["Percentage"])||
+          String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"})
+        ).slice(0,2);
+        const topLines=topPerformers.map(row=>
+          String(row["RIDER NAME"]).trim()+"- "+messengerPercentValue(row["Percentage"]).toFixed(2)+"%"
+        );
+        const invalidRows=invalidPoohAvailable
+          ?riders.filter(row=>Math.max(0,Number(row?.["INVALID POOH"]||0)||0)>0).sort((a,b)=>
+              String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"})
+            )
+          :[];
+        const invalidLines=invalidPoohAvailable
+          ?(invalidRows.length?invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0))).join("\\n"):"None recorded today.")
+          :"Invalid POOH data unavailable. Check the Google Sheet connection.";
+        return [
+          "Good evening @all, these are today's top performers:",
+          "",
+          "✅Top Performer/s: 💯👏👏👏",
+          ...(topLines.length?topLines:["No rider performance rows are available."]),
+          "",
+          "🎯Kudos to the rest of the team for having an above 90% success rate. 👏👏👏",
+          "",
+          "Thank you for your effort and ride safe always.",
+          "",
+          "Rider's with Invalid POOH",
+          invalidLines
+        ].join("\\n");
+      }
+      function buildSeatalkCopyText(date,metrics){
+        const totalAssigned=Math.max(0,Math.round(Number(metrics?.totalAssigned)||0));
+        const totalDelivered=Math.max(0,Math.round(Number(metrics?.totalDelivered)||0));
+        const onHold=Math.max(0,Math.round(Number(metrics?.onHold)||0));
+        const rts=Math.max(0,Math.round(Number(metrics?.rts)||0));
+        const redelivery=Math.max(0,Math.round(Number(metrics?.redelivery)||0));
+        const volumeForecast=Math.max(0,Math.round(Number(metrics?.volumeForecast)||0));
+        const successRate=totalAssigned?(totalDelivered/totalAssigned*100).toFixed(2):"0.00";
+        return [
+          "BADOC HUB EOD: "+reportLongManilaDate(date),
+          "Greetings!",
+          "",
+          "Success Rate: "+successRate+"%",
+          "Total Assigned: "+totalAssigned,
+          "Total Delivered: "+totalDelivered,
+          "On Hold: "+onHold,
+          "RTS: "+rts,
+          "Redeliver: "+redelivery,
+          "Volume Forecast: "+volumeForecast
+        ].join("\\n");
+      }
+      async function buildMessengerReport(date){
+        const result=await buildPerformanceReportRows(date,[]);
+        if(!result.rows.length)throw new Error("No Actual Scanned by Riders data is available for today's Messenger report. Sync Assigned Today and retry.");
+        try{
+          const invalidPooh=await applyPerformanceInvalidPoohSheet(result.rows,date);
+          return {text:buildMessengerCopyText(invalidPooh.rows,true),invalidPoohLoaded:true,warning:""};
+        }catch(error){
+          const warning="Invalid POOH Google Sheet could not be loaded; the copied message marks Invalid POOH as unavailable. "+String(error?.message||error);
+          return {text:buildMessengerCopyText(result.rows,false),invalidPoohLoaded:false,warning};
+        }
+      }
+      function buildSeatalkReport(date){
+        if(typeof window.updateOperationProgress!=="function")throw new Error("Dashboard operational metrics are not ready. Refresh Badoc Hub and retry.");
+        window.updateOperationProgress();
+        const getDetails=window.__badocBuildDashboardParcelDetails;
+        if(typeof getDetails!=="function")throw new Error("Dashboard operational totals are not available yet. Sync SPX data and retry.");
+        const details=getDetails();
+        if(!details||!details.dispatched||!details.delivered||!details.onhold||!details.rts||!details.redelivery||!details.forecast){
+          throw new Error("Dashboard EOD metrics are incomplete. Sync SPX data and retry.");
+        }
+        const count=key=>{
+          const value=Number(details[key]?.count);
+          if(!Number.isFinite(value))throw new Error("EOD metric "+key+" is not ready.");
+          return Math.max(0,Math.round(value));
+        };
+        return buildSeatalkCopyText(date,{
+          totalAssigned:count("dispatched"),
+          totalDelivered:count("delivered"),
+          onHold:count("onhold"),
+          rts:count("rts"),
+          redelivery:count("redelivery"),
+          volumeForecast:count("forecast")
+        });
+      }
+
+
       function financeLocalNorm(value){return String(value??"").normalize("NFKC").trim().toLowerCase().replace(/[^a-z0-9]/g,"");}
       function financeDateKey(value){
         const raw=String(value??"").trim();if(!raw)return "";
@@ -1210,8 +1310,21 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
                 });
               }
             }
-          }else if(key==="messenger-report"||key==="seatalk-report"){
-            setStatus(button,"Report content is blank for now. Nothing to copy yet.","warn");
+          }else if(key==="messenger-report"){
+            const date=String(assignmentTaskReportDate()).trim();
+            if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            button.textContent="Preparing Messenger…";
+            setStatus(button,"Building today's top performers and checking Invalid POOH records…","info");
+            const result=await buildMessengerReport(date);
+            const copied=await copyText(button,result.text,"Copied Messenger report for "+reportLongManilaDate(date)+".");
+            if(copied&&result.warning)setStatus(button,result.warning,"warn");
+          }else if(key==="seatalk-report"){
+            const date=String(assignmentTaskReportDate()).trim();
+            if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            button.textContent="Preparing SeaTalk…";
+            setStatus(button,"Refreshing today's EOD totals from the dashboard…","info");
+            const payload=buildSeatalkReport(date);
+            await copyText(button,payload,"Copied SeaTalk EOD report for "+reportLongManilaDate(date)+".");
           }else if(key==="pickup"){
             const existing=document.getElementById("copyFirstMileForSheet");
             if(existing&&!existing.disabled){
