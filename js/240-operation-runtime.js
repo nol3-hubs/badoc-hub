@@ -1219,6 +1219,7 @@ window.updateOperationProgress=function(){
       const fallback=dashboardDetailRow(row);
       const latest=detailLookup.get(key)||fallback;
       out.push({
+        tn:latest.tn||fallback.tn||"",
         orderId:latest.orderId||fallback.orderId||"",
         status:latest.status||fallback.status||"",
         town:latest.town||fallback.town||"",
