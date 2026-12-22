@@ -992,7 +992,32 @@ test('Invalid POOH header-only Google Sheet remains a valid empty data source',(
   const indexEnd=reports.indexOf('function performanceApplyInvalidPoohIndex(reportRows,index){',indexStart);
   assert.ok(parserStart>=0&&parserEnd>parserStart,'CSV parser is present');
   assert.ok(indexStart>=0&&indexEnd>indexStart,'Invalid POOH index builder is present');
-  const helpers=String.rawtest('daily reset script recognizes a valid empty parcel dataset',()=>{
+  const helpers=[
+    'function performanceResolveHeader(rows,aliases){',
+    '  const headers=Object.keys((Array.isArray(rows)?rows:[]).find(row=>row&&typeof row==="object")||{});',
+    '  const normalized=value=>String(value??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");',
+    '  const lookup=new Map(headers.map(header=>[normalized(header),header]));',
+    '  for(const alias of aliases){const found=lookup.get(normalized(alias));if(found)return found;}',
+    '  return "";',
+    '}',
+    'function performanceNormalizeKey(value){return String(value??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");}',
+    'function performanceNormalizeRiderId(value){return performanceNormalizeKey(value).replace(/\\.0+$/,"");}',
+    'function performanceDateKey(){return "";}'
+  ].join('\n');
+  const context={};vm.createContext(context);
+  vm.runInContext(helpers+reports.slice(parserStart,parserEnd)+reports.slice(indexStart,indexEnd)+
+    '\nthis.parse=performanceParseCsvRows;this.buildIndex=performanceBuildInvalidPoohIndex;',context);
+  const rows=context.parse("Date,ID,TRACKING NUMBER,OHP REMARKS,FINDINGS,REMARKS\r\n");
+  assert.equal(rows.length,1,'header-only CSV retains one empty schema row');
+  assert.deepEqual(Object.keys(rows[0]),["Date","ID","TRACKING NUMBER","OHP REMARKS","FINDINGS","REMARKS"]);
+  const index=context.buildIndex(rows,"2026-12-22");
+  assert.equal(index.idColumnFound,true);
+  assert.equal(index.trackingColumnFound,true);
+  assert.equal(index.matchingInvalidRows,0);
+  assert.equal(index.byRider.size,0);
+});
+
+test('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
 });
