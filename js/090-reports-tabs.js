@@ -2,6 +2,20 @@
       const root=document.getElementById("reports");
       if(!root||root.dataset.reportsTabsBound==="1")return;
       root.dataset.reportsTabsBound="1";
+      // Keep the Consolidated card's Redeliver display tied to the same
+      // dashboard metric shown in the Dashboard menu.
+      const consolidatedRedeliverValue=root.querySelector("#consolidatedRedeliverValue");
+      const dashboardRedeliverValue=document.getElementById("opRedelivery");
+      const syncConsolidatedRedeliverValue=()=>{
+        if(!consolidatedRedeliverValue)return;
+        const value=String(dashboardRedeliverValue?.textContent??"").trim();
+        consolidatedRedeliverValue.textContent=value||"—";
+      };
+      syncConsolidatedRedeliverValue();
+      if(dashboardRedeliverValue&&typeof MutationObserver==="function"){
+        const redeliverObserver=new MutationObserver(syncConsolidatedRedeliverValue);
+        redeliverObserver.observe(dashboardRedeliverValue,{childList:true,characterData:true,subtree:true});
+      }
       const tabs=Array.from(root.querySelectorAll("[data-report-tab]"));
       const panels=Array.from(root.querySelectorAll("[data-report-panel]"));
       function activate(key,moveFocus){
