@@ -902,6 +902,8 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/window\.__badocRequestAssignmentTaskExport/);
   assert.match(reports,/badoc:assignment-task-updated/);
   assert.match(reports,/"Task ID","Assignment Task ID","AT Number"/);
+  assert.match(reports,/"Driver ID","Rider ID"/);
+  assert.match(reports,/"Driver name","Driver Name","Rider Name"/);
   assert.match(reports,/rowsToTsv\(result\.rows,false\)/);
   assert.match(reports,/window\.__badocGetActualScannedByRidersReportRows/);
   assert.match(reports,/"POUCH":grandTotal/);

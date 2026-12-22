@@ -83,17 +83,17 @@
           "Assignment Task No.","Assignment Number"
         ]);
         const riderIdColumn=performanceResolveHeader(rows,[
-          "Rider ID","Driver ID","Assigned Rider ID","Assigned Driver ID",
+          "Driver ID","Rider ID","Assigned Rider ID","Assigned Driver ID",
           "Delivery Rider ID","Delivery Driver ID","Last Mile Driver ID","LM Driver ID",
           "Courier ID","Driver Code"
         ]);
         const riderNameColumn=performanceResolveHeader(rows,[
-          "Rider Name","Driver Name","Assigned Rider","Assigned Driver",
+          "Driver name","Driver Name","Rider Name","Assigned Rider","Assigned Driver",
           "Delivery Rider Name","Delivery Driver Name","Last Mile Driver Name","LM Driver Name","Courier Name"
         ]);
         const byRider=new Map();
         if(!atColumn)return {byRider,atColumnFound:false,riderIdColumnFound:!!riderIdColumn,riderNameColumnFound:!!riderNameColumn};
-        (Array.isArray(rows)?rows:[]).forEach(row=>{
+        (Array.isArray(rows)?rows:[]).forEach((row,rowIndex)=>{
           const atNumber=String(row?.[atColumn]??"").trim();
           if(!atNumber)return;
           const riderId=String(riderIdColumn?(row?.[riderIdColumn]??""):"").trim();
@@ -104,8 +104,11 @@
           if(normalizedId)keys.push("ID:"+normalizedId);
           if(normalizedName)keys.push("NAME:"+normalizedName);
           keys.forEach(key=>{
-            if(!byRider.has(key))byRider.set(key,new Set());
-            byRider.get(key).add(atNumber);
+            if(!byRider.has(key))byRider.set(key,new Map());
+            const taskCounts=byRider.get(key);
+            const current=taskCounts.get(atNumber)||{count:0,firstRowIndex:rowIndex};
+            current.count++;
+            taskCounts.set(atNumber,current);
           });
         });
         return {byRider,atColumnFound:true,riderIdColumnFound:!!riderIdColumn,riderNameColumnFound:!!riderNameColumn};
@@ -113,9 +116,18 @@
       function performanceAtNumbersForRider(index,rider){
         const id=performanceNormalizeKey(rider?.["Rider ID"]);
         const name=performanceNormalizeKey(rider?.["Rider Name"]);
-        const values=(id&&index.byRider.get("ID:"+id))||
-          (name&&index.byRider.get("NAME:"+name))||new Set();
-        return [...values].join(", ");
+        const byId=id?index.byRider.get("ID:"+id):null;
+        const byName=name?index.byRider.get("NAME:"+name):null;
+        const taskCounts=byId?.size?byId:(byName||new Map());
+        let selected="",selectedCount=-1,selectedFirst=Number.MAX_SAFE_INTEGER;
+        taskCounts.forEach((entry,atNumber)=>{
+          const count=Number(entry?.count||0);
+          const firstRow=Number(entry?.firstRowIndex??Number.MAX_SAFE_INTEGER);
+          if(count>selectedCount||(count===selectedCount&&firstRow<selectedFirst)){
+            selected=atNumber;selectedCount=count;selectedFirst=firstRow;
+          }
+        });
+        return selected;
       }
       async function ensurePerformanceAssignmentTask(date,button){
         const currentRows=optionalRows("__badocAssignmentTaskRows");
@@ -392,6 +404,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
       let assignmentTaskReportButton=null;
       let assignmentTaskExportPending=false;
       let assignmentTaskReportWatchdog=null;
+      let assignmentTaskSilentRequest=false;
+      let assignmentTaskSilentActive=false;
       function clearAssignmentTaskReportWatchdog(){
         if(assignmentTaskReportWatchdog)clearTimeout(assignmentTaskReportWatchdog);
         assignmentTaskReportWatchdog=null;
@@ -412,6 +426,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
       function finishAssignmentTaskReportError(message){
         clearAssignmentTaskReportWatchdog();
         assignmentTaskExportPending=false;
+        const silentExport=assignmentTaskSilentActive;
+        assignmentTaskSilentActive=false;
         const failureMessage=String(message||"SPX Assignment Task export failed.");
         const button=assignmentTaskReportButton;
         assignmentTaskReportButton=null;
@@ -420,7 +436,9 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           button.textContent="⧉ Assignment Task";
           setStatus(button,failureMessage,"error");
         }
-        window.__badocOperationModalFinish?.("Assignment Task Failed",failureMessage,[],"error");
+        if(!silentExport){
+          window.__badocOperationModalFinish?.("Assignment Task Failed",failureMessage,[],"error");
+        }
         window.dispatchEvent(new CustomEvent("badoc:assignment-task-error",{detail:{message:failureMessage}}));
       }
 
@@ -704,24 +722,32 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             assignmentTaskExportPending=false;
             const button=assignmentTaskReportButton;
             assignmentTaskReportButton=null;
-            const assignmentSummary="Loaded "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · "+window.__badocAssignmentTaskMeta.selectedDate+". Use Copy Results in the dialog or click the report button again.";
-            const copyTarget=button||root.querySelector('[data-report-copy="assignment-task"]');
-            window.__badocOperationModalSetCopy?.("Copy Results",()=>copyText(
-              copyTarget,
-              rowsToTsv(rows),
-              "Copied "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · Created Date: "+window.__badocAssignmentTaskMeta.selectedDate+"."
-            ));
+            const silentExport=assignmentTaskSilentActive;
+            assignmentTaskSilentActive=false;
+            const assignmentSummary=silentExport
+              ?"Loaded "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX for the Performance report · "+window.__badocAssignmentTaskMeta.selectedDate+"."
+              :"Loaded "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · "+window.__badocAssignmentTaskMeta.selectedDate+". Use Copy Results in the dialog or click the report button again.";
+            if(!silentExport){
+              const copyTarget=button||root.querySelector('[data-report-copy="assignment-task"]');
+              window.__badocOperationModalSetCopy?.("Copy Results",()=>copyText(
+                copyTarget,
+                rowsToTsv(rows),
+                "Copied "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · Created Date: "+window.__badocAssignmentTaskMeta.selectedDate+"."
+              ));
+            }
             if(button){
               button.disabled=false;
               button.textContent="⧉ Assignment Task ("+rows.length.toLocaleString()+")";
               setStatus(button,assignmentSummary,"success");
             }
-            window.__badocOperationModalFinish?.(
-              "Assignment Task Loaded",
-              assignmentSummary,
-              [["Rows loaded",rows.length.toLocaleString()],["Created Date",window.__badocAssignmentTaskMeta.selectedDate],["Source","SPX"]],
-              "success"
-            );
+            if(!silentExport){
+              window.__badocOperationModalFinish?.(
+                "Assignment Task Loaded",
+                assignmentSummary,
+                [["Rows loaded",rows.length.toLocaleString()],["Created Date",window.__badocAssignmentTaskMeta.selectedDate],["Source","SPX"]],
+                "success"
+              );
+            }
           }catch(error){finishAssignmentTaskReportError(error?.message||String(error));}
           return;
         }
@@ -894,6 +920,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               await copyStoredPickupExport(kind,button,label);
             }
           }else if(key==="assignment-task"){
+            const silentExport=assignmentTaskSilentRequest;
+            assignmentTaskSilentRequest=false;
             const rows=optionalRows("__badocAssignmentTaskRows");
             const meta=window.__badocAssignmentTaskMeta||{};
             const today=assignmentTaskReportDate();
@@ -904,21 +932,28 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             }else{
               const ensureBridge=window.__badocEnsureSpxBridge;
               if(typeof ensureBridge!=="function"){
-                setStatus(button,"The Badoc Hub extension check is unavailable on this page. Refresh Badoc Hub and retry.","error");
+                const message="The Badoc Hub extension check is unavailable on this page. Refresh Badoc Hub and retry.";
+                setStatus(button,message,"error");
+                if(silentExport)window.dispatchEvent(new CustomEvent("badoc:assignment-task-error",{detail:{message}}));
                 return;
               }
               setStatus(button,"Checking Badoc Hub Extension v1.7.1 and preparing the direct SPX export…","info");
               const bridgeReady=await ensureBridge();
               if(!bridgeReady){
-                setStatus(button,"Badoc Hub Extension v1.7.1 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.","error");
+                const message="Badoc Hub Extension v1.7.1 or later is required. Install or reload the extension, then refresh Badoc Hub and retry.";
+                setStatus(button,message,"error");
+                if(silentExport)window.dispatchEvent(new CustomEvent("badoc:assignment-task-error",{detail:{message}}));
                 return;
               }
               assignmentTaskExportPending=true;
+              assignmentTaskSilentActive=silentExport;
               assignmentTaskReportButton=button;
-              window.__badocOperationModalStart?.(
-                "Loading Assignment Task",
-                "The extension is ready. Requesting today's Assignment Task directly from SPX…"
-              );
+              if(!silentExport){
+                window.__badocOperationModalStart?.(
+                  "Loading Assignment Task",
+                  "The extension is ready. Requesting today's Assignment Task directly from SPX…"
+                );
+              }
               button.textContent="Fetching Assignment Task…";
               setStatus(button,"Submitting Created Date "+today+" directly to SPX (no SPX tab required)…","info");
               if(typeof postBadocSpxMessage!=="function"){
@@ -1080,8 +1115,13 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         if (assignmentTaskExportPending) return {ok:true,pending:true,date};
         const button = root.querySelector('[data-report-copy="assignment-task"]');
         if (!button) return {ok:false,message:"The existing SPX Assignment Task export control is missing from Reports."};
-        // Invoke the same authenticated SPX export flow already used by Reports.
+        // Use the same authenticated SPX export flow, but suppress its manual
+        // completion dialog because Performance is waiting for the CSV itself.
+        assignmentTaskSilentRequest=true;
         button.click();
+        // The click listener consumes this synchronously. Clear it defensively
+        // if the control could not enter its Assignment Task branch.
+        assignmentTaskSilentRequest=false;
         return {ok:true,requested:true,date};
       };
       root.addEventListener("keydown",event=>{
