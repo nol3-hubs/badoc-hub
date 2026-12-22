@@ -898,6 +898,8 @@ test('daily reset preserves the Assigned Today ledger used by Actual Scanned by 
 test('Performance report uses same-day Assignment Task AT Numbers and Actual Scanned rider totals',()=>{
   const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
   const actualHistory=readFileSync(resolve(root,'js/580-actual-scanned-onhold-history.js'),'utf8');
+  const extensionContent=readFileSync(resolve(root,'extension/content.js'),'utf8');
+  const extensionManifest=JSON.parse(readFileSync(resolve(root,'extension/manifest.json'),'utf8'));
   const index=readFileSync(resolve(root,'index.html'),'utf8');
   assert.match(reports,/async function ensurePerformanceAssignmentTask/);
   assert.match(reports,/window\.__badocRequestAssignmentTaskExport/);
@@ -907,6 +909,14 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/"Driver name","Driver Name","Rider Name"/);
   assert.match(reports,/rowsToTsv\(result\.rows,false\)/);
   assert.match(reports,/function performanceBuildSummaryRow\(rows,date\)/);
+  assert.match(reports,/function performanceParseCsvRows\(csvText\)/);
+  assert.match(reports,/function performanceBuildInvalidPoohIndex\(sheetRows,date\)/);
+  assert.match(reports,/function performanceApplyInvalidPoohIndex\(reportRows,index\)/);
+  assert.match(reports,/async function fetchPerformanceInvalidPoohSheetCsv\(\)/);
+  assert.match(extensionContent,/BADOC_FETCH_PERFORMANCE_INVALID_POOH_SHEET/);
+  assert.match(extensionContent,/11heDz_BMJPM9UDXEZ5nF4cyi6t53pbcLk--1cI62-70/);
+  assert.match(extensionContent,/gid=2073463893/);
+  assert.equal(extensionManifest.version,"3.2");
   assert.match(reports,/"RIDER NAME":Array\.isArray\(rows\)\?rows\.length:0/);
   assert.match(reports,/delivered\/grandTotal\*100/);
   assert.match(reports,/background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:22px;font-weight:700/);
@@ -914,6 +924,9 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/<tr style=\\"height:36px;\\">/);
   assert.match(reports,/headers\.slice\(3\)/);
   assert.match(reports,/copyPerformanceSummary\(button,summaryRow\)/);
+  assert.match(reports,/"INVALID POOH":trackingNumbers\.size\?trackingNumbers\.size:""/);
+  assert.match(reports,/"REASON":reasons\.size\?\[\.\.\.reasons\]\.join/);
+  assert.match(reports,/Invalid POOH Google Sheet was not loaded/);
   assert.match(reports,/key==="performance-summary"/);
   assert.match(reports,/without headers or dispatched summary/);
   assert.match(index,/data-report-copy="performance-summary"/);

@@ -118,6 +118,34 @@
     const data = event.data || {};
     if (data.source !== BADOC_SOURCE) return;
 
+    if (data.type === "BADOC_FETCH_PERFORMANCE_INVALID_POOH_SHEET") {
+      const requestId = String(data.requestId || "").slice(0,120);
+      const reply = (ok, csvText, error) => emit("BADOC_PERFORMANCE_INVALID_POOH_SHEET_RESULT", {
+        requestId, ok, csvText: csvText || "", error: error || ""
+      });
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(requestId)) {
+        reply(false, "", "Invalid Google Sheet request ID.");
+        return;
+      }
+      // Read only the selected workbook and worksheet for Performance.
+      const url = "https://docs.google.com/spreadsheets/d/11heDz_BMJPM9UDXEZ5nF4cyi6t53pbcLk--1cI62-70/export?format=csv&gid=2073463893";
+      try {
+        chrome.runtime.sendMessage({
+          target: "POD_CHECKER_BACKGROUND",
+          action: "FETCH_GOOGLE_TEXT",
+          url
+        }, response => {
+          const lastError = chrome.runtime.lastError;
+          if (lastError) reply(false, "", lastError.message || "Google Sheets request failed.");
+          else if (!response?.ok) reply(false, "", response?.error || "Google Sheets request failed.");
+          else reply(true, String(response.text || ""), "");
+        });
+      } catch (error) {
+        reply(false, "", error?.message || String(error));
+      }
+      return;
+    }
+
     if (data.type === "BADOC_BRIDGE_HELLO") {
       if (portReady) emit("BADOC_BRIDGE_READY", { version: VERSION, packageVersion: PACKAGE_VERSION, connected: true });
       else {

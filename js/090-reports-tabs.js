@@ -149,7 +149,7 @@
           "DELIVERED":delivered,
           "ON HOLD":total("ON HOLD"),
           "Percentage":grandTotal?(delivered/grandTotal*100).toFixed(2)+"%":"0.00%",
-          "INVALID POOH":"",
+          "INVALID POOH":total("INVALID POOH"),
           "REASON":""
         };
       }
@@ -233,6 +233,150 @@
             }
           }catch(error){finish(error instanceof Error?error:new Error(String(error)));}
         });
+      }
+      function performanceParseCsvRows(csvText){
+        const source=String(csvText??"").replace(/^\uFEFF/,"");
+        if(/^\s*<!doctype html/i.test(source)||/ServiceLogin|Sign in to continue/i.test(source.slice(0,5000))){
+          throw new Error("Google Sheets returned a sign-in page. Sign in to the Google account with Viewer access, then reload Badoc Hub.");
+        }
+        const matrix=[];
+        let row=[],cell="",quoted=false;
+        for(let i=0;i<source.length;i++){
+          const ch=source[i];
+          if(quoted){
+            if(ch==='"'&&source[i+1]==='"'){cell+='"';i++;}
+            else if(ch==='"')quoted=false;
+            else cell+=ch;
+          }else if(ch==='"')quoted=true;
+          else if(ch===","){row.push(cell);cell="";}
+          else if(ch==="\n"||ch==="\r"){
+            if(ch==="\r"&&source[i+1]==="\n")i++;
+            row.push(cell);cell="";
+            if(row.some(value=>String(value??"").trim()))matrix.push(row);
+            row=[];
+          }else cell+=ch;
+        }
+        if(cell.length||row.length){row.push(cell);if(row.some(value=>String(value??"").trim()))matrix.push(row);}
+        if(!matrix.length)return [];
+        const headers=matrix.shift().map((value,index)=>index===0?String(value??"").replace(/^\uFEFF/,"").trim():String(value??"").trim());
+        return matrix.map(values=>{
+          const record={};
+          headers.forEach((header,index)=>{if(header)record[header]=String(values[index]??"").trim();});
+          return record;
+        }).filter(record=>Object.keys(record).length);
+      }
+      function performanceDateKey(value){
+        const raw=String(value??"").trim();
+        if(!raw)return "";
+        let match=raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if(match)return match[1]+"-"+String(Number(match[2])).padStart(2,"0")+"-"+String(Number(match[3])).padStart(2,"0");
+        match=raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+        if(match){
+          const first=Number(match[1]),second=Number(match[2]);
+          let year=Number(match[3]);if(year<100)year+=2000;
+          const month=first>12?second:first;
+          const day=first>12?first:second;
+          if(month>=1&&month<=12&&day>=1&&day<=31)return String(year)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+        }
+        if(/^\d+(?:\.\d+)?$/.test(raw)){
+          const serial=Number(raw);
+          if(serial>20000&&serial<80000)return new Date(Date.UTC(1899,11,30)+serial*86400000).toISOString().slice(0,10);
+        }
+        const parsed=new Date(raw);
+        if(!Number.isNaN(parsed.getTime()))return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(parsed);
+        return "";
+      }
+      function performanceNormalizeRiderId(value){
+        return performanceNormalizeKey(value).replace(/\.0+$/,"");
+      }
+      function performanceBuildInvalidPoohIndex(sheetRows,date){
+        const byRider=new Map();
+        const idColumn=performanceResolveHeader(sheetRows,["ID","Rider ID","Driver ID"]);
+        const trackingColumn=performanceResolveHeader(sheetRows,["TRACKING NUMBER","Tracking No","SPX TN","AWB"]);
+        const dateColumn=performanceResolveHeader(sheetRows,["Date","OHP Date","Invalid POOH Date"]);
+        const reasonColumns=[
+          performanceResolveHeader(sheetRows,["FINDINGS","Finding"]),
+          performanceResolveHeader(sheetRows,["REMARKS","Remark"]),
+          performanceResolveHeader(sheetRows,["OHP REMARKS","OnHold POOH Remarks"]),
+          performanceResolveHeader(sheetRows,["ONHOLD REMARKS","On Hold Remarks"])
+        ].filter((column,index,all)=>column&&all.indexOf(column)===index);
+        let matchingDateRows=0,matchingInvalidRows=0;
+        if(!idColumn||!trackingColumn)return {byRider,idColumnFound:!!idColumn,trackingColumnFound:!!trackingColumn,dateColumnFound:!!dateColumn,matchingDateRows,matchingInvalidRows};
+        (Array.isArray(sheetRows)?sheetRows:[]).forEach(row=>{
+          const rowDate=performanceDateKey(dateColumn?row?.[dateColumn]:"");
+          if(dateColumn&&rowDate!==date)return;
+          matchingDateRows++;
+          const riderId=performanceNormalizeRiderId(row?.[idColumn]);
+          const trackingNumber=String(row?.[trackingColumn]??"").trim().replace(/\s+/g,"");
+          if(!riderId||!trackingNumber)return;
+          if(!byRider.has(riderId))byRider.set(riderId,{trackingNumbers:new Set(),reasons:new Set()});
+          const entry=byRider.get(riderId);
+          entry.trackingNumbers.add(trackingNumber.toUpperCase());
+          reasonColumns.forEach(column=>{
+            const reason=String(row?.[column]??"").trim();
+            if(reason)entry.reasons.add(reason);
+          });
+          matchingInvalidRows++;
+        });
+        return {byRider,idColumnFound:true,trackingColumnFound:true,dateColumnFound:!!dateColumn,matchingDateRows,matchingInvalidRows};
+      }
+      function performanceApplyInvalidPoohIndex(reportRows,index){
+        const byRider=index?.byRider instanceof Map?index.byRider:new Map();
+        return (Array.isArray(reportRows)?reportRows:[]).map(row=>{
+          const riderId=performanceNormalizeRiderId(row?.["RIDER ID"]);
+          const entry=riderId?byRider.get(riderId):null;
+          const trackingNumbers=entry?.trackingNumbers instanceof Set?entry.trackingNumbers:new Set();
+          const reasons=entry?.reasons instanceof Set?entry.reasons:new Set();
+          return {
+            ...row,
+            "INVALID POOH":trackingNumbers.size?trackingNumbers.size:"",
+            "REASON":reasons.size?[...reasons].join("; "):""
+          };
+        });
+      }
+      let performanceInvalidPoohRequestSequence=0;
+      async function fetchPerformanceInvalidPoohSheetCsv(){
+        const ensureBridge=window.__badocEnsureSpxBridge;
+        if(typeof ensureBridge!=="function")throw new Error("Badoc Hub Extension bridge is unavailable. Reload the extension and refresh Badoc Hub.");
+        const ready=await ensureBridge();
+        if(!ready)throw new Error("Badoc Hub Extension is not connected. Reload the extension, then refresh Badoc Hub.");
+        const requestId="performance-invalid-pooh-"+Date.now()+"-"+(++performanceInvalidPoohRequestSequence);
+        return new Promise((resolve,reject)=>{
+          let finished=false;
+          const finish=(error,value)=>{
+            if(finished)return;
+            finished=true;
+            clearTimeout(timeout);
+            window.removeEventListener("message",onMessage);
+            if(error)reject(error);else resolve(value);
+          };
+          const onMessage=event=>{
+            if(event.source!==window)return;
+            const data=event.data||{};
+            if(data.source!=="BADOC_SPX_BRIDGE"||data.type!=="BADOC_PERFORMANCE_INVALID_POOH_SHEET_RESULT"||String(data.requestId||"")!==requestId)return;
+            if(!data.ok){finish(new Error(data.error||"Google Sheet read failed."));return;}
+            finish(null,String(data.csvText||""));
+          };
+          const timeout=setTimeout(()=>finish(new Error("Timed out while reading the Invalid POOH Google Sheet.")),45000);
+          window.addEventListener("message",onMessage);
+          try{
+            if(typeof postBadocSpxMessage!=="function")throw new Error("Badoc Hub page-to-extension bridge is unavailable. Refresh Badoc Hub.");
+            postBadocSpxMessage("BADOC_FETCH_PERFORMANCE_INVALID_POOH_SHEET",{requestId});
+          }catch(error){finish(error instanceof Error?error:new Error(String(error)));}
+        });
+      }
+      async function applyPerformanceInvalidPoohSheet(reportRows,date){
+        const csv=await fetchPerformanceInvalidPoohSheetCsv();
+        const sheetRows=performanceParseCsvRows(csv);
+        const index=performanceBuildInvalidPoohIndex(sheetRows,date);
+        if(!index.idColumnFound||!index.trackingColumnFound){
+          throw new Error("The Invalid POOH Google Sheet is missing its ID or TRACKING NUMBER column.");
+        }
+        return {
+          rows:performanceApplyInvalidPoohIndex(reportRows,index),
+          index,
+          sheetRowCount:sheetRows.length
+        };
       }
       async function buildPerformanceReportRows(date,assignmentRows){
         const getActualRows=window.__badocGetActualScannedByRidersReportRows;
@@ -1088,10 +1232,22 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Performance rows were produced from Actual Scanned by Riders.","warn");
               return;
             }
+            let sheetWarning="";
+            try{
+              const invalidPooh=await applyPerformanceInvalidPoohSheet(result.rows,date);
+              result.rows=invalidPooh.rows;
+              const invalidCount=result.rows.reduce((sum,row)=>sum+(Number(row["INVALID POOH"]||0)||0),0);
+              sheetWarning=invalidPooh.index.matchingInvalidRows
+                ?"Google Sheet loaded: "+invalidPooh.index.matchingInvalidRows.toLocaleString()+" Invalid POOH record row(s) matched "+invalidPooh.index.byRider.size.toLocaleString()+" rider(s)."
+                :"Google Sheet loaded; no Invalid POOH records for "+date+". Fields are blank until matching ID and TRACKING NUMBER data is entered.";
+              if(invalidCount)sheetWarning+=" Total Invalid POOH: "+invalidCount.toLocaleString()+".";
+            }catch(error){
+              sheetWarning="Invalid POOH Google Sheet was not loaded; INVALID POOH and REASON were left blank. "+String(error?.message||error);
+            }
             const copied=await copyText(
               button,
               rowsToTsv(result.rows,false),
-              "Copied "+result.rows.length.toLocaleString()+" Performance rider row(s), without headers or dispatched summary."
+              "Copied "+result.rows.length.toLocaleString()+" Performance rider row(s), including available Invalid POOH data, without headers or dispatched summary."
             );
             if(copied&&(!result.atColumnFound||result.unmatchedAtCount)){
               const note=!result.atColumnFound
@@ -1099,6 +1255,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
                 :"Copied "+result.rows.length.toLocaleString()+" rider row(s); "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number.";
               setStatus(button,note,"warn");
             }
+            if(copied&&sheetWarning)setStatus(button,sheetWarning,sheetWarning.startsWith("Invalid POOH Google Sheet was not loaded")?"warn":"success");
           }else if(key==="performance-summary"){
             const date=String(assignmentTaskReportDate()).trim();
             if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
@@ -1108,8 +1265,19 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Performance rows are available to calculate today's dispatched summary.","warn");
               return;
             }
+            let sheetWarning="";
+            try{
+              const invalidPooh=await applyPerformanceInvalidPoohSheet(result.rows,date);
+              result.rows=invalidPooh.rows;
+              sheetWarning=invalidPooh.index.matchingInvalidRows
+                ?"Google Sheet loaded: "+invalidPooh.index.matchingInvalidRows.toLocaleString()+" Invalid POOH record row(s) matched "+invalidPooh.index.byRider.size.toLocaleString()+" rider(s)."
+                :"Google Sheet loaded; no Invalid POOH records for "+date+".";
+            }catch(error){
+              sheetWarning="Invalid POOH Google Sheet was not loaded; summary Invalid POOH total may be incomplete. "+String(error?.message||error);
+            }
             const summaryRow=performanceBuildSummaryRow(result.rows,date);
-            await copyPerformanceSummary(button,summaryRow);
+            const copied=await copyPerformanceSummary(button,summaryRow);
+            if(copied&&sheetWarning)setStatus(button,sheetWarning,sheetWarning.startsWith("Invalid POOH Google Sheet was not loaded")?"warn":"success");
           }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
             if(financeSpXReportPending){
               setStatus(button,"An SPX Finance export is already running. Wait for it to finish.","warn");
