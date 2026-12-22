@@ -259,11 +259,19 @@
         if(cell.length||row.length){row.push(cell);if(row.some(value=>String(value??"").trim()))matrix.push(row);}
         if(!matrix.length)return [];
         const headers=matrix.shift().map((value,index)=>index===0?String(value??"").replace(/^\uFEFF/,"").trim():String(value??"").trim());
-        return matrix.map(values=>{
+        const records=matrix.map(values=>{
           const record={};
           headers.forEach((header,index)=>{if(header)record[header]=String(values[index]??"").trim();});
           return record;
         }).filter(record=>Object.keys(record).length);
+        // Keep the header schema available when the Google Sheet has headers
+        // but no data rows, so an empty sheet is treated as zero records.
+        if(!records.length&&headers.some(Boolean)){
+          const emptyRecord={};
+          headers.forEach(header=>{if(header)emptyRecord[header]="";});
+          return [emptyRecord];
+        }
+        return records;
       }
       function performanceDateKey(value){
         const raw=String(value??"").trim();

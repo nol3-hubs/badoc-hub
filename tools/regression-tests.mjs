@@ -984,7 +984,15 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(actualHistory,/window\.__badocGetActualScannedByRidersReportRows/);
 });
 
-test('daily reset script recognizes a valid empty parcel dataset',()=>{
+test('Invalid POOH header-only Google Sheet remains a valid empty data source',()=>{
+  const reports=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
+  const parserStart=reports.indexOf('function performanceParseCsvRows(csvText){');
+  const parserEnd=reports.indexOf('function performanceDateKey(value){',parserStart);
+  const indexStart=reports.indexOf('function performanceBuildInvalidPoohIndex(sheetRows,date){');
+  const indexEnd=reports.indexOf('function performanceApplyInvalidPoohIndex(reportRows,index){',indexStart);
+  assert.ok(parserStart>=0&&parserEnd>parserStart,'CSV parser is present');
+  assert.ok(indexStart>=0&&indexEnd>indexStart,'Invalid POOH index builder is present');
+  const helpers=String.rawtest('daily reset script recognizes a valid empty parcel dataset',()=>{
   const reset=readFileSync(resolve(root,'tools/auto-reset.mjs'),'utf8');
   assert.match(reset,/Array\.isArray\(current\.valid\).*Array\.isArray\(current\.mis\).*Array\.isArray\(current\.rows\)/s);
 });
