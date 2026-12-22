@@ -6314,6 +6314,14 @@ window.addEventListener("message",async event=>{
         setParcelInboundSpxSyncStatus("Saving Parcel Count data to shared cloud…","working");
         await window.__badocCloudUploadParcelText(data.csvText,data.fileName||"export_forward_order.csv","spx-inbound");
       }
+      const latestInboundRows=window.__badocParseCSV?.(data.csvText);
+      if(Array.isArray(latestInboundRows)&&latestInboundRows.length){
+        window.__badocSetVolumeForecastSourceRows?.(latestInboundRows,{
+          source:"latest successful SPX inbound export",
+          fileName:data.fileName||"export_forward_order.csv",
+          savedAt:Date.now()
+        });
+      }
       setParcelInboundSpxSyncStatus(`Synced ${result.total.toLocaleString()} Parcel Count rows`,`success`);
       window.__badocOperationModalFinish?.(badocInboundSyncContext==="forecast"?"Sync Volume Forecast Complete":"Sync Received Complete","Parcel Count inbound data loaded successfully.",[
         ["Rows",result.total.toLocaleString()],["New tracking numbers",result.added.toLocaleString()],["Updated tracking numbers",result.updated.toLocaleString()]
