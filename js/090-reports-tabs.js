@@ -79,7 +79,7 @@
       }
       function performanceBuildAtNumberIndex(rows){
         const atColumn=performanceResolveHeader(rows,[
-          "AT Number","AT No","AT No.","Assignment Task Number","Assignment Task No",
+          "Task ID","Assignment Task ID","AT Number","AT No","AT No.","Assignment Task Number","Assignment Task No",
           "Assignment Task No.","Assignment Number"
         ]);
         const riderIdColumn=performanceResolveHeader(rows,[
@@ -996,10 +996,10 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Performance rows were produced from Actual Scanned by Riders.","warn");
               return;
             }
-            const copied=await copyText(button,rowsToTsv(result.rows),"");
+            const copied=await copyText(button,rowsToTsv(result.rows,false),"");
             if(copied){
               const note=!result.atColumnFound
-                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s), but SPX CSV has no recognized AT Number column; AT Number is blank."
+                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s), but SPX Assignment Task CSV has no recognized Task ID column; AT Number is blank."
                 :result.unmatchedAtCount
                   ?"Copied "+result.rows.length.toLocaleString()+" rider row(s); "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number."
                   :"Copied "+result.rows.length.toLocaleString()+" Performance row(s) with "+result.matchedAtCount.toLocaleString()+" matched AT Number(s).";
