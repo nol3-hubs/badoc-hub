@@ -1501,8 +1501,10 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             const dashboardDetails=typeof window.__badocBuildDashboardParcelDetails==="function"
               ?window.__badocBuildDashboardParcelDetails()
               :(window.__badocDashboardParcelDetails||{});
-            const redeliveryRaw=dashboardDetails?.redelivery?.count
-              ??document.getElementById("opRedelivery")?.textContent;
+            const dashboardRedeliverText=document.getElementById("opRedelivery")?.textContent;
+            const redeliveryRaw=dashboardRedeliverText!==undefined&&String(dashboardRedeliverText).trim()!==""
+              ?dashboardRedeliverText
+              :dashboardDetails?.redelivery?.count;
             if(redeliveryRaw===undefined||redeliveryRaw===null||String(redeliveryRaw).trim()===""){
               throw new Error("Dashboard Redeliver total is not available yet. Refresh the Dashboard and retry.");
             }
