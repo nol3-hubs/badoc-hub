@@ -107,7 +107,7 @@ test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metri
   assert.ok(start>=0&&end>start,"Messenger and SeaTalk pure message formatters exist");
   const context={};vm.createContext(context);
   vm.runInContext(reportsRuntime.slice(start,end)+
-    "\\nthis.buildMessengerCopyText=buildMessengerCopyText;this.buildSeatalkCopyText=buildSeatalkCopyText;",context);
+    "\nthis.buildMessengerCopyText=buildMessengerCopyText;this.buildSeatalkCopyText=buildSeatalkCopyText;",context);
   const messengerRows=[
     {"RIDER NAME":"Rider Bravo","GRAND TOTAL":100,"Percentage":"99.07%","INVALID POOH":0},
     {"RIDER NAME":"Rider Alpha","GRAND TOTAL":100,"Percentage":"99.12%","INVALID POOH":3},
@@ -130,10 +130,10 @@ test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metri
     "BADOC HUB EOD: December 18, 2026","Greetings!","",
     "Success Rate: 96.37%","Total Assigned: 2041","Total Delivered: 1967",
     "On Hold: 74","RTS: 37","Redeliver: 37","Volume Forecast: 2876"
-  ].join("\\n"));
-  assert.match(reportsRuntime,/window\\.updateOperationProgress\\(\\)/);
-  assert.match(reportsRuntime,/window\\.__badocBuildDashboardParcelDetails/);
-  assert.match(reportsRuntime,/applyPerformanceInvalidPoohSheet\\(result\\.rows,date\\)/);
+  ].join("\n"));
+  assert.ok(reportsRuntime.includes("window.updateOperationProgress()")););
+  assert.ok(reportsRuntime.includes("window.__badocBuildDashboardParcelDetails")););
+  assert.ok(reportsRuntime.includes("applyPerformanceInvalidPoohSheet(result.rows,date)")););
   assert.match(reportsRuntime,/key==="messenger-report"/);
   assert.match(reportsRuntime,/key==="seatalk-report"/);
 });

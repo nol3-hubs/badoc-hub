@@ -410,7 +410,7 @@
 
 
       function reportLongManilaDate(date){
-        const match=String(date||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        const match=String(date||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if(!match)throw new Error("Report date is invalid. Expected YYYY-MM-DD.");
         const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
         return monthNames[Number(match[2])-1]+" "+Number(match[3])+", "+match[1];
@@ -436,7 +436,7 @@
             )
           :[];
         const invalidLines=invalidPoohAvailable
-          ?(invalidRows.length?invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0))).join("\\n"):"None recorded today.")
+          ?(invalidRows.length?invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0))).join("\n"):"None recorded today.")
           :"Invalid POOH data unavailable. Check the Google Sheet connection.";
         return [
           "Good evening @all, these are today's top performers:",
@@ -450,7 +450,7 @@
           "",
           "Rider's with Invalid POOH",
           invalidLines
-        ].join("\\n");
+        ].join("\n");
       }
       function buildSeatalkCopyText(date,metrics){
         const totalAssigned=Math.max(0,Math.round(Number(metrics?.totalAssigned)||0));
@@ -471,7 +471,7 @@
           "RTS: "+rts,
           "Redeliver: "+redelivery,
           "Volume Forecast: "+volumeForecast
-        ].join("\\n");
+        ].join("\n");
       }
       async function buildMessengerReport(date){
         const result=await buildPerformanceReportRows(date,[]);
@@ -1312,7 +1312,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             }
           }else if(key==="messenger-report"){
             const date=String(assignmentTaskReportDate()).trim();
-            if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
             button.textContent="Preparing Messenger…";
             setStatus(button,"Building today's top performers and checking Invalid POOH records…","info");
             const result=await buildMessengerReport(date);
@@ -1320,7 +1320,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             if(copied&&result.warning)setStatus(button,result.warning,"warn");
           }else if(key==="seatalk-report"){
             const date=String(assignmentTaskReportDate()).trim();
-            if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
             button.textContent="Preparing SeaTalk…";
             setStatus(button,"Refreshing today's EOD totals from the dashboard…","info");
             const payload=buildSeatalkReport(date);
