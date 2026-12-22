@@ -1498,7 +1498,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Actual Scanned by Riders records are loaded. Sync Assigned Today in Planning Board, then retry.","warn");
               return;
             }
-            await copyText(button,rowsToTsv(rows,false),"Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s), without headers. Success Rate = Delivered ÷ Dispatched.");
+            await copyText(button,rowsToTsv(rows,false),"Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s), without headers. Redeliver is included after On-Hold. Success Rate = Delivered ÷ Dispatched.");
           }
         }catch(error){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");
