@@ -131,9 +131,9 @@ test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metri
     "Success Rate: 96.37%","Total Assigned: 2041","Total Delivered: 1967",
     "On Hold: 74","RTS: 37","Redeliver: 37","Volume Forecast: 2876"
   ].join("\n"));
-  assert.ok(reportsRuntime.includes("window.updateOperationProgress()")););
-  assert.ok(reportsRuntime.includes("window.__badocBuildDashboardParcelDetails")););
-  assert.ok(reportsRuntime.includes("applyPerformanceInvalidPoohSheet(result.rows,date)")););
+  assert.ok(reportsRuntime.includes("window.updateOperationProgress()"));
+  assert.ok(reportsRuntime.includes("window.__badocBuildDashboardParcelDetails"));
+  assert.ok(reportsRuntime.includes("applyPerformanceInvalidPoohSheet(result.rows,date)"));
   assert.match(reportsRuntime,/key==="messenger-report"/);
   assert.match(reportsRuntime,/key==="seatalk-report"/);
 });
