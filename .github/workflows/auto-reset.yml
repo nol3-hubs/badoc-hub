@@ -32,6 +32,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: badoc-hub-github-cloud-reset
+  cancel-in-progress: false
+
 jobs:
   cloud-save-reset:
     runs-on: ubuntu-latest
