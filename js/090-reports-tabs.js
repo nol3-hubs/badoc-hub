@@ -25,12 +25,14 @@
         const result=typeof value==="object"?JSON.stringify(value):String(value);
         return result.replaceAll(String.fromCharCode(9)," ").replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ");
       }
-      function rowsToTsv(rows){
+      function rowsToTsv(rows,includeHeaders=true){
         if(!Array.isArray(rows)||!rows.length)return "";
         const headers=[...new Set(rows.flatMap(row=>Object.keys(row||{})))].filter(key=>key!=="_area");
         if(!headers.length)return "";
         const tab=String.fromCharCode(9),lineBreak=String.fromCharCode(13,10);
-        return [headers.map(cleanCell).join(tab),...rows.map(row=>headers.map(header=>cleanCell(row&&row[header])).join(tab))].join(lineBreak);
+        const output=rows.map(row=>headers.map(header=>cleanCell(row&&row[header])).join(tab));
+        if(includeHeaders)output.unshift(headers.map(cleanCell).join(tab));
+        return output.join(lineBreak);
       }
       function tableToTsv(table){
         if(!table)return "";
@@ -904,7 +906,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Actual Scanned by Riders records are loaded. Sync Assigned Today in Planning Board, then retry.","warn");
               return;
             }
-            await copyText(button,rowsToTsv(rows),"Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s). Success Rate = Delivered ÷ Dispatched.");
+            await copyText(button,rowsToTsv(rows,false),"Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s), without headers. Success Rate = Delivered ÷ Dispatched.");
           }
         }catch(error){
           setStatus(button,"Copy failed: "+String(error&&error.message||error),"error");

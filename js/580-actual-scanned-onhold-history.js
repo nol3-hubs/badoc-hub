@@ -1116,7 +1116,7 @@
           const successRate = dispatched ? ((delivered / dispatched) * 100).toFixed(2) + "%" : "0.00%";
           return {
             "Date": reportDate,
-            "Agency": String(roster?.["Agency"] || "").trim(),
+            "Agency": String(roster?.["Agency"] || "").trim().toUpperCase(),
             "Wheel Type": normalizedVehicle(rosterVehicle),
             "Rider ID": rider.id,
             "Rider Name": rider.name,
