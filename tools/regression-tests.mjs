@@ -28,7 +28,8 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ SPM'));
 
   assert.ok(reportsRuntime.includes('{eod:"SPM",spp:"SPP",spm:"EOD"}'));
-  assert.ok(reportsRuntime.includes('window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");'));
+  assert.ok(reportsRuntime.includes("window.__badocOperationModalDismiss?.();"));
+  assert.ok(!reportsRuntime.includes('window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");'));
   assert.doesNotMatch(reportsRuntime,/financeSpxReportDate|key==="finance-cod"/);
   assert.match(reportsRuntime,/assignmentTaskReportDate\(\)/);
 });
@@ -123,8 +124,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   const financeSuccessFlow=reportsRuntime.slice(financeCopyIndex,financeDismissIndex);
   assert.doesNotMatch(financeSuccessFlow,/__badocOperationModalSetCopy/,"SPX Finance must not offer a second manual Copy Rows action after auto-copy");
   assert.match(financeSuccessFlow,/const copied=await copyText\(button,payload,copySuccessMessage\);/,"SPX Finance auto-copy remains enabled");
-  assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
-  assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
+  assert.doesNotMatch(financeSuccessFlow,/Copy "\+rows\.length/,"Finance completion must not expose a second Copy Rows prompt");
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
     const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
     assert.match(job,/financeExportRoot=await waitFor/);
