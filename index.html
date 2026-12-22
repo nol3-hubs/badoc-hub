@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
 <link rel="stylesheet" href="css/app.css?v=ceaa3fdb">
-<link rel="stylesheet" href="css/reports-modern.css?v=cc619877">
+<link rel="stylesheet" href="css/reports-modern.css?v=20261222-redeliver-display">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -699,7 +699,7 @@
           <div class="reports-group-heading"><h4>Consolidated Parcel Data</h4><span>DATA COPY</span></div>
           <div class="reports-copy-grid">
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▱</span><div><span class="reports-action-type">RIDER SUMMARY</span><p>Copies Date, Agency, Wheel Type, Rider ID, Rider Name, Dispatched, Delivered, On-Hold and Success Rate from Actual Scanned by Riders.</p></div></div>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▱</span><div><div class="reports-action-type-row"><span class="reports-action-type">RIDER SUMMARY</span><span class="reports-redeliver-total">REDELIVER <strong id="consolidatedRedeliverValue">—</strong></span></div><p>Copies Date, Agency, Wheel Type, Rider ID, Rider Name, Dispatched, Delivered, On-Hold and Success Rate from Actual Scanned by Riders. Redeliver is displayed separately here.</p></div></div>
               <button type="button" class="reports-copy-btn" data-report-copy="consolidated">⧉ Consolidated</button>
             </article>
           </div>
@@ -753,7 +753,7 @@
       </div>
     </div>
 
-  <script src="js/090-reports-tabs.js?v=caefc7d6" id="badoc-reports-tabs-runtime" defer></script>
+  <script src="js/090-reports-tabs.js?v=20261222-redeliver-display" id="badoc-reports-tabs-runtime" defer></script>
 </section>
 <section id="kpi" class="page">
   <div class="kpi-sheet" id="kpiLiveSheet">
