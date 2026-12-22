@@ -316,31 +316,39 @@
         const idColumn=performanceResolveHeader(sheetRows,["ID","Rider ID","Driver ID"]);
         const trackingColumn=performanceResolveHeader(sheetRows,["TRACKING NUMBER","Tracking No","SPX TN","AWB"]);
         const dateColumn=performanceResolveHeader(sheetRows,["Date","OHP Date","Invalid POOH Date"]);
-        const reasonColumns=[
-          performanceResolveHeader(sheetRows,["FINDINGS","Finding"]),
-          performanceResolveHeader(sheetRows,["REMARKS","Remark"]),
-          performanceResolveHeader(sheetRows,["OHP REMARKS","OnHold POOH Remarks"]),
-          performanceResolveHeader(sheetRows,["ONHOLD REMARKS","On Hold Remarks"])
-        ].filter((column,index,all)=>column&&all.indexOf(column)===index);
+        const findingColumn=performanceResolveHeader(sheetRows,["FINDINGS","Finding"]);
+        const remarksColumn=performanceResolveHeader(sheetRows,["REMARKS","Remark"]);
         let matchingDateRows=0,matchingInvalidRows=0;
-        if(!idColumn||!trackingColumn)return {byRider,idColumnFound:!!idColumn,trackingColumnFound:!!trackingColumn,dateColumnFound:!!dateColumn,matchingDateRows,matchingInvalidRows};
+        if(!idColumn||!trackingColumn||!dateColumn||!findingColumn||!remarksColumn){
+          return {
+            byRider,idColumnFound:!!idColumn,trackingColumnFound:!!trackingColumn,
+            dateColumnFound:!!dateColumn,findingColumnFound:!!findingColumn,
+            remarksColumnFound:!!remarksColumn,matchingDateRows,matchingInvalidRows
+          };
+        }
         (Array.isArray(sheetRows)?sheetRows:[]).forEach(row=>{
-          const rowDate=performanceDateKey(dateColumn?row?.[dateColumn]:"");
-          if(dateColumn&&rowDate!==date)return;
+          const rowDate=performanceDateKey(row?.[dateColumn]);
+          if(rowDate!==date)return;
           matchingDateRows++;
+          const finding=String(row?.[findingColumn]??"").trim();
+          // Only rows explicitly marked INVALID POOH count. RTS / RE-DELIVER
+          // outcomes live in ONHOLD REMARKS and OHP REMARKS and are not findings.
+          if(!performanceNormalizeKey(finding).includes("INVALIDPOOH"))return;
           const riderId=performanceNormalizeRiderId(row?.[idColumn]);
           const trackingNumber=String(row?.[trackingColumn]??"").trim().replace(/\s+/g,"");
           if(!riderId||!trackingNumber)return;
           if(!byRider.has(riderId))byRider.set(riderId,{trackingNumbers:new Set(),reasons:new Set()});
           const entry=byRider.get(riderId);
           entry.trackingNumbers.add(trackingNumber.toUpperCase());
-          reasonColumns.forEach(column=>{
-            const reason=String(row?.[column]??"").trim();
-            if(reason)entry.reasons.add(reason);
-          });
+          const remarks=String(row?.[remarksColumn]??"").trim();
+          const reason=[finding,remarks].filter(Boolean).join(" - ");
+          if(reason)entry.reasons.add(reason);
           matchingInvalidRows++;
         });
-        return {byRider,idColumnFound:true,trackingColumnFound:true,dateColumnFound:!!dateColumn,matchingDateRows,matchingInvalidRows};
+        return {
+          byRider,idColumnFound:true,trackingColumnFound:true,dateColumnFound:true,
+          findingColumnFound:true,remarksColumnFound:true,matchingDateRows,matchingInvalidRows
+        };
       }
       function performanceApplyInvalidPoohIndex(reportRows,index){
         const byRider=index?.byRider instanceof Map?index.byRider:new Map();
@@ -391,8 +399,14 @@
         const csv=await fetchPerformanceInvalidPoohSheetCsv();
         const sheetRows=performanceParseCsvRows(csv);
         const index=performanceBuildInvalidPoohIndex(sheetRows,date);
-        if(!index.idColumnFound||!index.trackingColumnFound){
-          throw new Error("The Invalid POOH Google Sheet is missing its ID or TRACKING NUMBER column.");
+        if(!index.idColumnFound||!index.trackingColumnFound||!index.dateColumnFound||!index.findingColumnFound||!index.remarksColumnFound){
+          const missing=[];
+          if(!index.idColumnFound)missing.push("ID");
+          if(!index.trackingColumnFound)missing.push("TRACKING NUMBER");
+          if(!index.dateColumnFound)missing.push("DATE");
+          if(!index.findingColumnFound)missing.push("FINDINGS");
+          if(!index.remarksColumnFound)missing.push("REMARKS");
+          throw new Error("The Invalid POOH Google Sheet is missing required column(s): "+missing.join(", ")+".");
         }
         return {
           rows:performanceApplyInvalidPoohIndex(reportRows,index),
