@@ -3939,6 +3939,12 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
   });
   $("firstMileTaskStatusFilter")?.addEventListener("change",renderFirstMileCombined);
   $("copyFirstMileForSheet")?.addEventListener("click",async()=>{
+    const reportPickupCopyResult=(copied,rowCount,message,state)=>{
+      window.dispatchEvent(new CustomEvent("badoc:pickup-sheet-copy-result",{detail:{
+        copied:!!copied,rowCount:Math.max(0,Number(rowCount)||0),
+        message:String(message||""),state:state|| (copied?"success":"error")
+      }}));
+    };
     const sourceGroups=firstMileVisibleRows||[];
     // Re-associate a visible standalone task with its cancelled Pickup Order
     // when the earlier exact-task or unique point+timestamp match found it.
@@ -3986,6 +3992,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         copyBtn.textContent="Yesterday's baseline unavailable";
         setTimeout(()=>{if(copyBtn.isConnected)copyBtn.textContent=original;},3000);
       }
+      reportPickupCopyResult(false,0,"Pickup data was not copied. Yesterday's Pickup Orders baseline is unavailable; sync Pickup data and retry.","warn");
       return;
     }
     let skippedPreviousDayCanceled=0;
@@ -4079,7 +4086,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         lines.push(cells.map(clean).join("\t"));
       }
     }
-    if(!lines.length)return;
+    if(!lines.length){
+      reportPickupCopyResult(false,0,"No eligible Pickup rows to copy. Check the Pickup filters and sync today's Pickup Orders + Tasks.","warn");
+      return;
+    }
     const payload=lines.join("\r\n");
     const button=$("copyFirstMileForSheet");
     let copied=false;
@@ -4100,6 +4110,17 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       button.dataset.copyState=copied?"success":"error";
       setTimeout(()=>{if(button.isConnected){button.textContent=original;button.dataset.copyState="";}},2200);
     }
+    const skippedNote=skippedPreviousDayCanceled
+      ?" Skipped "+skippedPreviousDayCanceled.toLocaleString()+" cancellation(s) already recorded yesterday."
+      :"";
+    reportPickupCopyResult(
+      copied,
+      copied?lines.length:0,
+      copied
+        ?"✓ Copied "+lines.length.toLocaleString()+" Pickup row(s) to your clipboard. Paste into your Pickup spreadsheet."+skippedNote
+        :"Pickup copy failed. Your clipboard was not updated; check browser clipboard permissions and retry.",
+      copied?"success":"error"
+    );
   });
   $("downloadFirstMileCombined")?.addEventListener("click",()=>{
     // Export all currently visible Pickup Order and standalone Pickup Task rows.
