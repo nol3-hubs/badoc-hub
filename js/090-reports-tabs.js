@@ -1498,42 +1498,10 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Actual Scanned by Riders records are loaded. Sync Assigned Today in Planning Board, then retry.","warn");
               return;
             }
-            const dashboardDetails=typeof window.__badocBuildDashboardParcelDetails==="function"
-              ?window.__badocBuildDashboardParcelDetails()
-              :(window.__badocDashboardParcelDetails||{});
-            const dashboardRedeliverText=document.getElementById("opRedelivery")?.textContent;
-            const redeliveryRaw=dashboardRedeliverText!==undefined&&String(dashboardRedeliverText).trim()!==""
-              ?dashboardRedeliverText
-              :dashboardDetails?.redelivery?.count;
-            if(redeliveryRaw===undefined||redeliveryRaw===null||String(redeliveryRaw).trim()===""){
-              throw new Error("Dashboard Redeliver total is not available yet. Refresh the Dashboard and retry.");
-            }
-            const redeliveryCount=Number(String(redeliveryRaw).replace(/,/g,"").trim());
-            if(!Number.isFinite(redeliveryCount)){
-              throw new Error("Dashboard Redeliver total is not a valid number. Refresh the Dashboard and retry.");
-            }
-            // Keep the rider rows unchanged. Add the dashboard's single Redeliver
-            // total once in a clearly labeled final row, not calculated per rider.
-            const copyRows=rows.map(row=>{
-              const output={};
-              Object.keys(row||{}).forEach(header=>{
-                output[header]=row[header]??"";
-                if(header==="On-Hold")output["Redeliver"]="";
-              });
-              return output;
-            });
-            const summaryRow={};
-            Object.keys(copyRows[0]||{}).forEach(header=>{summaryRow[header]="";});
-            if(!Object.prototype.hasOwnProperty.call(summaryRow,"Redeliver")){
-              summaryRow["Redeliver"]="";
-            }
-            summaryRow["Rider Name"]="DASHBOARD TOTAL";
-            summaryRow["Redeliver"]=redeliveryCount;
-            copyRows.push(summaryRow);
             await copyText(
               button,
-              rowsToTsv(copyRows,false),
-              "Copied "+rows.length.toLocaleString()+" rider row(s) plus Dashboard Redeliver total: "+redeliveryCount.toLocaleString()+". Redeliver is shown once after On-Hold."
+              rowsToTsv(rows,false),
+              "Copied "+rows.length.toLocaleString()+" Actual Scanned by Riders summary row(s), without headers. Redeliver is displayed separately on the Consolidated card."
             );
           }
         }catch(error){
