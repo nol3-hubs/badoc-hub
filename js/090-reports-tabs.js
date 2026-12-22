@@ -162,10 +162,10 @@
         const tdStyle="border:1px solid #d9d9d9;padding:5px 8px;";
         const body=(Array.isArray(rows)?rows:[]).map(row=>"<tr>"+headers.map(header=>"<td style=\""+tdStyle+"\">"+performanceEscapeHtml(row?.[header])+"</td>").join("")+"</tr>").join("");
         const label=performanceEscapeHtml(summaryRow?.[headers[0]]);
-        const summaryCellStyle="border:1px solid #c00000;padding:4px 8px;background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:18px;font-weight:700;line-height:1.2;text-align:center;vertical-align:middle;height:34px;white-space:nowrap;";
+        const summaryCellStyle="border:1px solid #c00000;padding:4px 8px;background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:22px;font-weight:700;line-height:26px;text-align:center;vertical-align:middle;height:36px;white-space:nowrap;";
         const summaryCells="<td colspan=\"3\" style=\""+summaryCellStyle+"\">"+label+"</td>"+
           headers.slice(3).map(header=>"<td style=\""+summaryCellStyle+"\">"+performanceEscapeHtml(summaryRow?.[header])+"</td>").join("");
-        return "<html><head><meta charset=\"utf-8\"></head><body><table style=\"border-collapse:collapse;\"><tbody>"+body+"<tr>"+summaryCells+"</tr></tbody></table></body></html>";
+        return "<html><head><meta charset=\"utf-8\"></head><body><table style=\"border-collapse:collapse;\"><tbody>"+body+"<tr style=\"height:36px;\">"+summaryCells+"</tr></tbody></table></body></html>";
       }
       async function copyPerformanceReport(button,rows,summaryRow){
         const copiedRows=[...rows,summaryRow];

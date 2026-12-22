@@ -908,8 +908,9 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/function performanceBuildSummaryRow\(rows,date\)/);
   assert.match(reports,/"RIDER NAME":Array\.isArray\(rows\)\?rows\.length:0/);
   assert.match(reports,/delivered\/grandTotal\*100/);
-  assert.match(reports,/background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:18px;font-weight:700/);
-  assert.match(reports,/text-align:center;vertical-align:middle;height:34px/);
+  assert.match(reports,/background:#c00000;color:#ffffff;font-family:Arial,sans-serif;font-size:22px;font-weight:700/);
+  assert.match(reports,/line-height:26px;text-align:center;vertical-align:middle;height:36px/);
+  assert.match(reports,/<tr style=\\"height:36px;\\">/);
   assert.match(reports,/headers\.slice\(3\)/);
   assert.match(reports,/copyPerformanceReport\(button,result\.rows,summaryRow\)/);
   assert.match(reports,/plus the dispatched totals row/);
