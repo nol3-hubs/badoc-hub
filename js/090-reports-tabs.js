@@ -469,9 +469,11 @@
               String(a?.["RIDER NAME"]||"").localeCompare(String(b?.["RIDER NAME"]||""),undefined,{sensitivity:"base"})
             )
           :[];
-        const invalidLines=invalidPoohAvailable
-          ?(invalidRows.length?invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0))).join("\n"):"None recorded today.")
-          :"Invalid POOH data unavailable. Check the Google Sheet connection.";
+        const invalidPoohSection=invalidPoohAvailable
+          ?(invalidRows.length
+              ?["","Rider's with Invalid POOH",...invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0)))]
+              :[])
+          :["","Rider's with Invalid POOH","Invalid POOH data unavailable. Check the Google Sheet connection."];
         return [
           "Good evening @all, these are today's top performers:",
           "",
@@ -484,9 +486,7 @@
           "🎯Kudos to the rest of the team for having an above 90% success rate. 👏👏👏",
           "",
           "Thank you for your effort and ride safe always.",
-          "",
-          "Rider's with Invalid POOH",
-          invalidLines
+          ...invalidPoohSection
         ].join("\n");
       }
       function buildSeatalkCopyText(date,metrics){
