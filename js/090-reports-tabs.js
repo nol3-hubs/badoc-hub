@@ -340,8 +340,9 @@
           if(!byRider.has(riderId))byRider.set(riderId,{trackingNumbers:new Set(),reasons:new Set()});
           const entry=byRider.get(riderId);
           entry.trackingNumbers.add(trackingNumber.toUpperCase());
-          const remarks=String(row?.[remarksColumn]??"").trim();
-          const reason=[finding,remarks].filter(Boolean).join(" - ");
+          // FINDINGS determines whether this is an Invalid POOH record.
+          // The Performance REASON cell must show REMARKS only.
+          const reason=String(row?.[remarksColumn]??"").trim();
           if(reason)entry.reasons.add(reason);
           matchingInvalidRows++;
         });
