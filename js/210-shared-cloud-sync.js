@@ -1131,7 +1131,7 @@
   // status wins when a tracking number appears in both files).
   let parcelCloudWriteQueue=Promise.resolve();
   let syncAllParcelCloudBuffer=null;
-  function queueParcelCloudWrite(text,fileName){
+  function queueParcelCloudWrite(text,fileName,source=""){
     const rows=typeof parseCSV==="function"?parseCSV(String(text||"")):[];
     if(!rows.length)throw Error("No processed parcel records were available for cloud sync.");
     const uploadedAt=Date.now(),batchId=`cloud-${uploadedAt.toString(36)}`;
@@ -1157,7 +1157,7 @@
     syncAllParcelCloudBuffer=null;
     const rank=source=>source==="spx-inbound"?0:source==="spx-delivery"?1:2;
     pending.sort((a,b)=>rank(a.source)-rank(b.source));
-    for(const item of pending) await queueParcelCloudWrite(item.text,item.fileName);
+    for(const item of pending) await queueParcelCloudWrite(item.text,item.fileName,item.source);
     return {uploaded:pending.length,sources:pending.map(x=>x.source)};
   };
   window.__badocCloudUploadParcelText = async function(text,fileName="export_forward_order.csv",source=""){
@@ -1170,7 +1170,7 @@
       syncAllParcelCloudBuffer.push({text:String(text||""),fileName,source:String(source||"")});
       return {queued:true};
     }
-    return queueParcelCloudWrite(text,fileName);
+    return queueParcelCloudWrite(text,fileName,source);
   };
   // One immutable parcel population per 3 PM Manila operating cycle.
   window.__badocCloudSaveDailyVolumeSnapshot = async function(snapshot){
