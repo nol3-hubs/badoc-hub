@@ -1369,8 +1369,26 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           }else if(key==="pickup"){
             const existing=document.getElementById("copyFirstMileForSheet");
             if(existing&&!existing.disabled){
-              existing.click();
-              setStatus(button,"Pickup Copy for Sheet action started. Check the Pickup page for its final copy result.","info");
+              setStatus(button,"Preparing Pickup rows for your spreadsheet…","info");
+              const result=await new Promise(resolve=>{
+                let settled=false;
+                let timeoutId=null;
+                const finish=detail=>{
+                  if(settled)return;
+                  settled=true;
+                  if(timeoutId!==null)clearTimeout(timeoutId);
+                  window.removeEventListener("badoc:pickup-sheet-copy-result",onResult);
+                  resolve(detail||{copied:false,state:"error",message:"Pickup copy did not return a result. Open Pickup and retry Copy for Sheet."});
+                };
+                const onResult=event=>finish(event.detail);
+                window.addEventListener("badoc:pickup-sheet-copy-result",onResult);
+                timeoutId=setTimeout(()=>finish({
+                  copied:false,state:"error",
+                  message:"Pickup copy did not finish. Open Pickup and retry Copy for Sheet."
+                }),60000);
+                existing.click();
+              });
+              setStatus(button,result.message||"Pickup copy finished.",result.state||(result.copied?"success":"error"));
             }else setStatus(button,"No Pickup rows are loaded. Sync Pickup Orders + Tasks first.","warn");
           }else if(key==="performance"){
             const date=String(assignmentTaskReportDate()).trim();
