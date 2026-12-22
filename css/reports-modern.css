@@ -382,6 +382,39 @@ html[data-theme="dark"] #reports {
   font-weight: 850;
   letter-spacing: .09em;
 }
+#reports .reports-action-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+#reports .reports-action-type-row .reports-action-type {
+  display: inline-block;
+  margin: 0;
+}
+#reports .reports-redeliver-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--rpt-border);
+  border-radius: 999px;
+  color: var(--rpt-accent-strong);
+  background: var(--rpt-accent-soft);
+  font-size: 8px;
+  font-weight: 850;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+#reports .reports-redeliver-total strong {
+  color: var(--rpt-accent);
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
 #reports .reports-action-head p {
   margin: 0;
   color: var(--rpt-muted);
