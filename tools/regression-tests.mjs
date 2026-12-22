@@ -904,7 +904,14 @@ test('Performance report uses same-day Assignment Task AT Numbers and Actual Sca
   assert.match(reports,/"Task ID","Assignment Task ID","AT Number"/);
   assert.match(reports,/"Driver ID","Rider ID"/);
   assert.match(reports,/"Driver name","Driver Name","Rider Name"/);
-  assert.match(reports,/rowsToTsv\(result\.rows,false\)/);
+  assert.match(reports,/rowsToTsv\(copiedRows,false\)/);
+  assert.match(reports,/function performanceBuildSummaryRow\(rows,date\)/);
+  assert.match(reports,/"RIDER NAME":Array\.isArray\(rows\)\?rows\.length:0/);
+  assert.match(reports,/delivered\/grandTotal\*100/);
+  assert.match(reports,/background:#c00000;color:#ffffff;font-weight:700/);
+  assert.match(reports,/headers\.slice\(3\)/);
+  assert.match(reports,/copyPerformanceReport\(button,result\.rows,summaryRow\)/);
+  assert.match(reports,/plus the dispatched totals row/);
   assert.match(reports,/window\.__badocGetActualScannedByRidersReportRows/);
   assert.match(reports,/"POUCH":grandTotal/);
   assert.match(reports,/"BULKIES":0/);

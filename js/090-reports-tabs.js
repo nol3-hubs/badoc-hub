@@ -129,6 +129,64 @@
         });
         return selected;
       }
+      function performanceBuildSummaryRow(rows,date){
+        const total=key=>(Array.isArray(rows)?rows:[]).reduce((sum,row)=>sum+Math.max(0,Number(row?.[key]??0)||0),0);
+        const grandTotal=total("GRAND TOTAL");
+        const delivered=total("DELIVERED");
+        const monthMatch=String(date||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        const monthNames=["Jan.","Feb.","Mar.","Apr.","May","Jun.","Jul.","Aug.","Sep.","Oct.","Nov.","Dec."];
+        const label=monthMatch
+          ?monthNames[Number(monthMatch[2])-1]+" "+Number(monthMatch[3])+", "+monthMatch[1]+" DISPATCHED"
+          :String(date||"")+" DISPATCHED";
+        return {
+          "DATE":label,
+          "AT Number":"",
+          "RIDER ID":"",
+          "RIDER NAME":Array.isArray(rows)?rows.length:0,
+          "GRAND TOTAL":grandTotal,
+          "POUCH":total("POUCH"),
+          "BULKIES":total("BULKIES"),
+          "DELIVERED":delivered,
+          "ON HOLD":total("ON HOLD"),
+          "Percentage":grandTotal?(delivered/grandTotal*100).toFixed(2)+"%":"0.00%",
+          "INVALID POOH":"",
+          "REASON":""
+        };
+      }
+      function performanceEscapeHtml(value){
+        return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+      }
+      function performanceReportHtml(rows,summaryRow){
+        const headers=[...new Set((Array.isArray(rows)?rows:[]).flatMap(row=>Object.keys(row||{})))].filter(key=>key!=="_area");
+        if(!headers.length)return "";
+        const tdStyle="border:1px solid #d9d9d9;padding:5px 8px;";
+        const body=(Array.isArray(rows)?rows:[]).map(row=>"<tr>"+headers.map(header=>"<td style=\""+tdStyle+"\">"+performanceEscapeHtml(row?.[header])+"</td>").join("")+"</tr>").join("");
+        const label=performanceEscapeHtml(summaryRow?.[headers[0]]);
+        const summaryCells="<td colspan=\"3\" style=\"border:1px solid #c00000;padding:7px 8px;background:#c00000;color:#ffffff;font-weight:700;text-align:center;white-space:nowrap;\">"+label+"</td>"+
+          headers.slice(3).map(header=>"<td style=\"border:1px solid #c00000;padding:7px 8px;background:#c00000;color:#ffffff;font-weight:700;text-align:center;\">"+performanceEscapeHtml(summaryRow?.[header])+"</td>").join("");
+        return "<html><head><meta charset=\"utf-8\"></head><body><table style=\"border-collapse:collapse;\"><tbody>"+body+"<tr>"+summaryCells+"</tr></tbody></table></body></html>";
+      }
+      async function copyPerformanceReport(button,rows,summaryRow){
+        const copiedRows=[...rows,summaryRow];
+        const plain=rowsToTsv(copiedRows,false);
+        const html=performanceReportHtml(rows,summaryRow);
+        let copied=false;
+        try{
+          if(navigator.clipboard&&typeof navigator.clipboard.write==="function"&&typeof ClipboardItem==="function"&&window.isSecureContext){
+            const item=new ClipboardItem({
+              "text/html":new Blob([html],{type:"text/html"}),
+              "text/plain":new Blob([plain],{type:"text/plain"})
+            });
+            await navigator.clipboard.write([item]);
+            copied=true;
+          }
+        }catch(_){}
+        if(copied){
+          setStatus(button,"Copied "+rows.length.toLocaleString()+" rider row(s) plus the dispatched totals row.","success");
+          return true;
+        }
+        return copyText(button,plain,"Copied "+rows.length.toLocaleString()+" rider row(s) plus the dispatched totals row.");
+      }
       async function ensurePerformanceAssignmentTask(date,button){
         const currentRows=optionalRows("__badocAssignmentTaskRows");
         const currentMeta=window.__badocAssignmentTaskMeta||{};
@@ -1031,14 +1089,13 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"No Performance rows were produced from Actual Scanned by Riders.","warn");
               return;
             }
-            const copied=await copyText(button,rowsToTsv(result.rows,false),"");
-            if(copied){
+            const summaryRow=performanceBuildSummaryRow(result.rows,date);
+            const copied=await copyPerformanceReport(button,result.rows,summaryRow);
+            if(copied&&(!result.atColumnFound||result.unmatchedAtCount)){
               const note=!result.atColumnFound
-                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s), but SPX Assignment Task CSV has no recognized Task ID column; AT Number is blank."
-                :result.unmatchedAtCount
-                  ?"Copied "+result.rows.length.toLocaleString()+" rider row(s); "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number."
-                  :"Copied "+result.rows.length.toLocaleString()+" Performance row(s) with "+result.matchedAtCount.toLocaleString()+" matched AT Number(s).";
-              setStatus(button,note,!result.atColumnFound||result.unmatchedAtCount?"warn":"success");
+                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s) plus dispatched totals, but SPX Assignment Task CSV has no recognized Task ID column; AT Number is blank."
+                :"Copied "+result.rows.length.toLocaleString()+" rider row(s) plus dispatched totals; "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number.";
+              setStatus(button,note,"warn");
             }
           }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
             if(financeSpXReportPending){
