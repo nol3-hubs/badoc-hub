@@ -826,9 +826,17 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         if(!state||!state.active)return;
         if(reportKey&&String(reportKey)!==state.active.reportKey)return;
         clearFinanceSpXReportWatchdog();
-        state.failed.push({label:state.active.label,message:String(message||"SPX Finance export failed.")});
+        const failure=String(message||"SPX Finance export failed.");
+        state.failed.push({label:state.active.label,message:failure});
         state.active=null;
-        financeSpXRunNextSync();
+        // A timeout may leave the SPX job running in the extension. Stop the
+        // queue in that case; ordinary per-report errors can continue safely.
+        if(/timed out|stopped reporting progress/i.test(failure)){
+          state.nextIndex=state.queue.length;
+          financeSpXRunNextSync();
+        }else{
+          setTimeout(financeSpXRunNextSync,500);
+        }
       }
       function financeSpXPrepareCachedResult(data){
         const reportKey=String(data.reportKey||"");
@@ -867,7 +875,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         }
         return (async()=>{
           const date=String(assignmentTaskReportDate()).trim();
-          if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+          if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
           const ensureBridge=window.__badocEnsureSpxBridge;
           if(typeof ensureBridge!=="function")throw new Error("The SPX extension check is unavailable. Refresh Badoc Hub and retry.");
           setStatus(button,"Checking SPX extension before Sync All…","info");
@@ -1187,7 +1195,9 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               state.failed.push({label:state.active.label,message:String(error?.message||error)});
             }
             state.active=null;
-            financeSpXRunNextSync();
+            // Let the extension finish releasing the completed SPX export job
+            // before starting the next report in the sequence.
+            setTimeout(financeSpXRunNextSync,500);
           })();
           return;
         }
