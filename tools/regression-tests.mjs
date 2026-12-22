@@ -24,6 +24,9 @@ test('latest inbound SPX snapshot stays separate from merged Parcel Count histor
   assert.ok(cloudSync.includes('parcelPayload.volumeForecastRows=stampedRows;'));
   assert.ok(cloudSync.includes('window.__badocSetVolumeForecastSourceRows?.(volumeForecastRows'));
   assert.ok(cloudSync.includes('window.__badocClearVolumeForecastSourceRows?.();'));
+  assert.ok(cloudSync.includes('function queueParcelCloudWrite(text,fileName,source="")'));
+  assert.ok(cloudSync.includes('queueParcelCloudWrite(item.text,item.fileName,item.source)'));
+  assert.ok(cloudSync.includes('return queueParcelCloudWrite(text,fileName,source)'));
   assert.ok(core.includes('window.__badocSetVolumeForecastSourceRows?.(latestInboundRows'));
 });
 
