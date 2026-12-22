@@ -15,6 +15,18 @@ const cloudAdapter=readFileSync(resolve(root,'js/050-cloud-adapter.js'),'utf8');
 const cloudSync=readFileSync(resolve(root,'js/210-shared-cloud-sync.js'),'utf8');
 const reportsRuntime=readFileSync(resolve(root,'js/090-reports-tabs.js'),'utf8');
 
+const operationRuntime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+test('Volume Forecast uses the latest inbound SPX snapshot while retaining merged Parcel Count history',()=>{
+  assert.ok(operationRuntime.includes('const forecastSourceRows=Array.isArray(window.__badocVolumeForecastSourceRows)'));
+  assert.ok(operationRuntime.includes('forecastSourceRows.forEach(r=>{'));
+  assert.ok(operationRuntime.includes('window.__badocSetVolumeForecastSourceRows=function(rows,meta={})'));
+  assert.ok(cloudSync.includes('const forecastSource=Array.isArray(newPayload.volumeForecastRows)?newPayload:oldPayload;'));
+  assert.ok(cloudSync.includes('parcelPayload.volumeForecastRows=stampedRows;'));
+  assert.ok(cloudSync.includes('window.__badocSetVolumeForecastSourceRows?.(volumeForecastRows'));
+  assert.ok(cloudSync.includes('window.__badocClearVolumeForecastSourceRows?.();'));
+  assert.ok(core.includes('window.__badocSetVolumeForecastSourceRows?.(latestInboundRows'));
+});
+
 test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila date',()=>{
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
