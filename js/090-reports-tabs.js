@@ -750,20 +750,161 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             let financeSpXReportButton=null;
       let financeSpXReportPending=false;
       let financeSpXReportWatchdog=null;
+      let financeSpXSyncAllState=null;
+      const financeSpXCachedResults=Object.create(null);
+      const financeSpXVisibleLabels={eod:"SPM",spp:"SPP",spm:"EOD"};
       function clearFinanceSpXReportWatchdog(){
         if(financeSpXReportWatchdog)clearTimeout(financeSpXReportWatchdog);
         financeSpXReportWatchdog=null;
       }
+      function financeSpXSetCopyButtonsEnabled(enabled){
+        ["eod","spp","spm"].forEach(key=>{
+          const button=root.querySelector('[data-report-copy="finance-spx-'+key+'"]');
+          if(button)button.disabled=!enabled;
+        });
+      }
+      function financeSpXFinishSyncAll(){
+        const state=financeSpXSyncAllState;
+        if(!state)return;
+        clearFinanceSpXReportWatchdog();
+        financeSpXReportPending=false;
+        financeSpXReportButton=null;
+        financeSpXSyncAllState=null;
+        const button=state.button;
+        const failed=state.failed||[];
+        const completed=state.completed||[];
+        financeSpXSetCopyButtonsEnabled(true);
+        if(button){
+          button.disabled=false;
+          button.textContent="↻ Sync All";
+          const readyText=completed.map(item=>item.label+" "+item.rowCount.toLocaleString()).join(" · ");
+          const failedText=failed.map(item=>item.label+": "+item.message).join(" · ");
+          const message=failed.length
+            ?"Sync finished with "+completed.length+"/3 report(s) ready. "+(readyText?readyText+". ":"")+
+              "Failed: "+failedText+". Run Sync All again to retry."
+            :"All 3 Finance reports synced for "+state.date+". "+readyText+". Click EOD, SPP, or SPM to copy.";
+          setStatus(button,message,failed.length?"warn":"success");
+          window.__badocOperationModalFinish?.(
+            failed.length?"Finance Sync Completed with Warnings":"Finance Sync All Complete",
+            message,
+            completed.map(item=>[item.label,item.rowCount.toLocaleString()+" row(s) ready"]).concat(
+              failed.map(item=>[item.label,"Failed: "+item.message])
+            ),
+            failed.length?"info":"success"
+          );
+        }
+      }
+      function financeSpXRunNextSync(){
+        const state=financeSpXSyncAllState;
+        if(!state)return;
+        if(state.nextIndex>=state.queue.length){
+          financeSpXFinishSyncAll();
+          return;
+        }
+        const task=state.queue[state.nextIndex++];
+        state.active=task;
+        financeSpXReportButton=state.button;
+        if(state.button){
+          state.button.dataset.financeReportKey=task.reportKey;
+          state.button.textContent="Syncing "+task.label+" ("+state.nextIndex+"/3)…";
+          setStatus(state.button,"Syncing "+task.label+" from SPX using the existing signed-in session…","info");
+        }
+        window.__badocOperationModalUpdate?.("Syncing "+task.label+" ("+state.nextIndex+"/3) from SPX…");
+        clearFinanceSpXReportWatchdog();
+        financeSpXReportWatchdog=setTimeout(()=>{
+          financeSpXFailCurrentSync("Timed out waiting for the "+task.label+" Finance export. Check SPX and retry Sync All.");
+        },12*60*1000);
+        try{
+          if(typeof postBadocSpxMessage!=="function")throw new Error("SPX bridge is not available on this dashboard page.");
+          postBadocSpxMessage("BADOC_START_FINANCE_SPX_EXPORT",{reportKey:task.reportKey,selectedDate:state.date});
+        }catch(error){
+          financeSpXFailCurrentSync(error?.message||String(error));
+        }
+      }
+      function financeSpXFailCurrentSync(message,reportKey){
+        const state=financeSpXSyncAllState;
+        if(!state||!state.active)return;
+        if(reportKey&&String(reportKey)!==state.active.reportKey)return;
+        clearFinanceSpXReportWatchdog();
+        state.failed.push({label:state.active.label,message:String(message||"SPX Finance export failed.")});
+        state.active=null;
+        financeSpXRunNextSync();
+      }
+      function financeSpXPrepareCachedResult(data){
+        const reportKey=String(data.reportKey||"");
+        const selectedDate=String(data.selectedDate||financeSpXSyncAllState?.date||"");
+        const label=financeSpXVisibleLabels[reportKey]||"Finance";
+        const rawRows=typeof parseCsvText==="function"?parseCsvText(String(data.csvText||"")):[];
+        const local=financeRowsForCopy(rawRows,reportKey,selectedDate);
+        const rows=Array.isArray(local.rows)?local.rows:[];
+        let payload="";
+        if(rows.length){
+          const copyRows=reportKey==="eod"?financeEodCopyRows(rows,selectedDate):rows;
+          const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,selectedDate):null;
+          payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);
+        }
+        if(rows.length&&!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
+        const summary=reportKey==="spp"
+          ?"All downloaded rows and original columns · no local date or QRPH filtering"
+          :reportKey==="spm"
+            ?"9 columns · no headers · Rider Name A–Z"
+            :"13 columns · Updated time = selected date · Approved only · Driver A–Z";
+        const copySuccessMessage=rows.length
+          ?"Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · "+summary:" for "+selectedDate+" · "+summary)+" · "+String(data.fileName||"SPX export")+"."
+          :"No matching "+label+" rows were found in the synced SPX export.";
+        return {
+          reportKey,label,date:selectedDate,payload,rowCount:rows.length,
+          rawCount:Number(local.rawCount)||rawRows.length,
+          fileName:String(data.fileName||"SPX export"),
+          filterSummary:String(local.summary||summary),
+          copySuccessMessage
+        };
+      }
+      function financeSpXStartSyncAll(button){
+        if(financeSpXReportPending){
+          setStatus(button,"A Finance Sync All is already running. Wait for it to finish.","warn");
+          return Promise.resolve(false);
+        }
+        return (async()=>{
+          const date=String(assignmentTaskReportDate()).trim();
+          if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+          const ensureBridge=window.__badocEnsureSpxBridge;
+          if(typeof ensureBridge!=="function")throw new Error("The SPX extension check is unavailable. Refresh Badoc Hub and retry.");
+          setStatus(button,"Checking SPX extension before Sync All…","info");
+          const ready=await ensureBridge();
+          if(!ready)throw new Error("Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.");
+          ["eod","spp","spm"].forEach(key=>{delete financeSpXCachedResults[key];});
+          financeSpXReportPending=true;
+          financeSpXSyncAllState={
+            button,date,nextIndex:0,active:null,completed:[],failed:[],
+            queue:[
+              {reportKey:"spm",label:"EOD"},
+              {reportKey:"spp",label:"SPP"},
+              {reportKey:"eod",label:"SPM"}
+            ]
+          };
+          financeSpXSetCopyButtonsEnabled(false);
+          window.__badocOperationModalStart?.(
+            "Syncing SPX Finance Reports",
+            "Syncing EOD, SPP, and SPM sequentially from the existing signed-in SPX session. No new tab will open…"
+          );
+          financeSpXRunNextSync();
+          return true;
+        })();
+      }
       function finishFinanceSpXReportError(message){
+        if(financeSpXSyncAllState?.active){
+          financeSpXFailCurrentSync(message);
+          return;
+        }
         clearFinanceSpXReportWatchdog();
         financeSpXReportPending=false;
         const failure=String(message||"SPX Finance export failed.");
         const button=financeSpXReportButton;
         financeSpXReportButton=null;
         if(button){
-          const label=({eod:"SPM",spp:"SPP",spm:"EOD"})[button.dataset.financeReportKey]||"SPX Export";
           button.disabled=false;
-          button.textContent="⧉ "+label;
+          button.textContent="↻ Sync All";
           setStatus(button,failure,"error");
         }
         window.__badocOperationModalFinish?.("SPX Finance Export Failed",failure,[],"error");
@@ -1011,58 +1152,55 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           return;
         }
         if(data.type==="BADOC_SPX_FINANCE_PROGRESS"){
-          if(financeSpXReportButton){
+          const state=financeSpXSyncAllState;
+          if(state&&state.active&&String(data.reportKey||state.active.reportKey)===state.active.reportKey){
             clearFinanceSpXReportWatchdog();
-            financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export stopped reporting progress. Check the SPX tab and extension service worker, then retry."),12*60*1000);
-            const reportKey=String(data.reportKey||financeSpXReportButton?.dataset.financeReportKey||"");
-            const message=String(data.message||"Exporting Finance report from SPX…")
-              .replace(/\bEOD\b/g,reportKey==="eod"?"SPM":"EOD")
-              .replace(/\bSPM\b/g,reportKey==="spm"?"EOD":"SPM");
-            setStatus(financeSpXReportButton,message,"info");
+            financeSpXReportWatchdog=setTimeout(()=>financeSpXFailCurrentSync(
+              "SPX Finance export stopped reporting progress. Check the SPX tab and extension service worker, then retry Sync All."
+            ),12*60*1000);
+            const message=String(data.message||("Exporting "+state.active.label+" from SPX…"));
+            if(state.button)setStatus(state.button,message,"info");
             window.__badocOperationModalUpdate?.(message);
           }
           return;
         }
         if(data.type==="BADOC_SPX_FINANCE_CSV"){
-          clearFinanceSpXReportWatchdog();
           (async()=>{
+            const state=financeSpXSyncAllState;
+            const reportKey=String(data.reportKey||"");
+            if(!state||!state.active||state.active.reportKey!==reportKey)return;
+            clearFinanceSpXReportWatchdog();
             try{
-              const csvText=String(data.csvText||""),rawRows=typeof parseCsvText==="function"?parseCsvText(csvText):[];
-              const reportKey=String(data.reportKey||""),label=({eod:"SPM",spp:"SPP",spm:"EOD"})[reportKey]||"Finance";
-              const button=financeSpXReportButton||root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
-              if(!rawRows.length){
-                financeSpXReportPending=false;financeSpXReportButton=null;
-                if(button){button.disabled=false;button.textContent="⧉ "+label;setStatus(button,"SPX raw export returned no rows.","warn");}
-                window.__badocOperationModalFinish?.("SPX "+label+" · Empty Export","SPX returned no raw rows.",[["SPX file",String(data.fileName||"SPX export")]],"info");return;
+              const cached=financeSpXPrepareCachedResult(data);
+              financeSpXCachedResults[reportKey]=cached;
+              state.completed.push({label:cached.label,rowCount:cached.rowCount,fileName:cached.fileName});
+              const copyButton=root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
+              if(copyButton){
+                copyButton.disabled=true;
+                copyButton.textContent="⧉ "+cached.label+(cached.rowCount?" ("+cached.rowCount.toLocaleString()+")":"");
               }
-              const local=financeRowsForCopy(rawRows,reportKey,String(data.selectedDate||"")),rows=local.rows;
-              if(!rows.length){
-                financeSpXReportPending=false;financeSpXReportButton=null;
-                const summary="SPX raw export contained "+local.rawCount.toLocaleString()+" row(s), but 0 matched the Badoc Hub filters: "+local.summary+".";
-                if(button){button.disabled=false;button.textContent="⧉ "+label+" (0)";setStatus(button,summary,"warn");}
-                window.__badocOperationModalFinish?.("SPX "+label+" · No Matching Rows",summary,[["Raw rows",local.rawCount.toLocaleString()],["Matched rows","0"],["Local filters",local.summary],["SPX file",String(data.fileName||"SPX export")]],"info");return;
-              }
-              const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;
-              const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,String(data.selectedDate||"")):null;
-              const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);
-              if(!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
-              const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · all downloaded rows and original columns · no local date or QRPH filtering":" for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"9 columns, no headers, Rider Name A–Z":"all report columns"))+" · "+String(data.fileName||"SPX export")+".";
-              const copied=await copyText(button,payload,copySuccessMessage);
-              if(!copied)throw new Error("The SPX raw export was downloaded and prepared, but clipboard copying failed. Check browser clipboard permissions and retry.");
-
-              financeSpXReportPending=false;financeSpXReportButton=null;
-              const summary=reportKey==="spm"?"SPX EOD export formatted for Badoc Hub · "+rows.length.toLocaleString()+" row(s), 9 columns, no headers, Rider Name A–Z · "+String(data.fileName||"SPX export")+".":reportKey==="spp"?"SPX SPP export copied · "+rows.length.toLocaleString()+" downloaded row(s), all original columns preserved, no local date or QRPH filtering · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
-              if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
-              window.__badocOperationModalDismiss?.();
-            }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
+              const message=cached.rowCount
+                ?cached.label+" synced · "+cached.rowCount.toLocaleString()+" row(s) ready to copy."
+                :cached.label+" synced · no matching rows for the selected filters.";
+              if(state.button)setStatus(state.button,message,"success");
+            }catch(error){
+              state.failed.push({label:state.active.label,message:String(error?.message||error)});
+            }
+            state.active=null;
+            financeSpXRunNextSync();
           })();
           return;
         }
         if(data.type==="BADOC_SPX_FINANCE_ERROR"){
-          finishFinanceSpXReportError(data.message||"SPX Finance export failed.");
+          const state=financeSpXSyncAllState;
+          if(state?.active){
+            financeSpXFailCurrentSync(data.message||"SPX Finance export failed.",String(data.reportKey||""));
+          }else{
+            finishFinanceSpXReportError(data.message||"SPX Finance export failed.");
+          }
           return;
         }
-        if(data.type==="BADOC_SPX_ASSIGNMENT_TASK_PROGRESS"){
+                if(data.type==="BADOC_SPX_ASSIGNMENT_TASK_PROGRESS"){
           if(assignmentTaskReportButton){
             armAssignmentTaskReportWatchdog(6*60*1000,"Assignment Task export stopped reporting progress for 6 minutes. Check the Badoc Hub Extension service worker in chrome://extensions, reload the extension, refresh Badoc Hub, and retry.");
             const progressMessage=data.message||"Exporting Assignment Task directly from SPX…";
@@ -1477,46 +1615,26 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             const summaryRow=performanceBuildSummaryRow(result.rows,date);
             const copied=await copyPerformanceSummary(button,summaryRow);
             if(copied&&sheetWarning)setStatus(button,sheetWarning,sheetWarning.startsWith("Invalid POOH Google Sheet was not loaded")?"warn":"success");
+          }else if(key==="finance-spx-sync-all"){
+            await financeSpXStartSyncAll(button);
           }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
             if(financeSpXReportPending){
-              setStatus(button,"An SPX Finance export is already running. Wait for it to finish.","warn");
+              setStatus(button,"Finance Sync All is still running. Wait until all three reports are synced.","warn");
               return;
             }
             const reportKey=key==="finance-spx-eod"?"eod":key==="finance-spx-spp"?"spp":"spm";
-            const label=({eod:"SPM",spp:"SPP",spm:"EOD"})[reportKey];
+            const label=financeSpXVisibleLabels[reportKey]||"Finance";
+            const cached=financeSpXCachedResults[reportKey];
             const selectedDate=String(assignmentTaskReportDate()).trim();
-            if(!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)){
-              setStatus(button,"Choose a valid report date first.","warn");
+            if(!cached||cached.date!==selectedDate){
+              setStatus(button,"No current "+label+" data is synced. Click Sync All first.","warn");
               return;
             }
-            const ensureBridge=window.__badocEnsureSpxBridge;
-            if(typeof ensureBridge!=="function"){
-              setStatus(button,"The SPX extension check is unavailable. Refresh Badoc Hub and retry.","error");
+            if(!cached.payload){
+              setStatus(button,"The synced "+label+" export has no rows to copy for "+selectedDate+". Run Sync All again after checking SPX filters.","warn");
               return;
             }
-            setStatus(button,"Checking SPX extension and preparing "+label+" export…","info");
-            const ready=await ensureBridge();
-            if(!ready){
-              setStatus(button,"Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.","error");
-              return;
-            }
-            financeSpXReportPending=true;
-            financeSpXReportButton=button;
-            button.dataset.financeReportKey=reportKey;
-            button.textContent="Exporting "+label+"…";
-            const operationDescription=reportKey==="spp"
-              ?"Using your existing signed-in SPX tab, downloading the raw SPP export, and copying every downloaded row and original column without local date or QRPH filtering. No new tab will open…"
-              :reportKey==="spm"
-                ?"Using your existing signed-in SPX tab, downloading the driver-account export, and formatting the nine-column EOD rows. No new tab will open…"
-                :"Using your existing signed-in SPX tab, applying the "+selectedDate+" date and Approved-only Fee Ticket filters, and copying the SPX export. No new tab will open…";
-            window.__badocOperationModalStart?.("Exporting SPX "+label,operationDescription);
-            clearFinanceSpXReportWatchdog();
-            financeSpXReportWatchdog=setTimeout(()=>finishFinanceSpXReportError("SPX Finance export did not finish within 12 minutes. Check that SPX is signed in and retry."),12*60*1000);
-            if(typeof postBadocSpxMessage!=="function"){
-              finishFinanceSpXReportError("SPX bridge is not available on this dashboard page.");
-            }else{
-              postBadocSpxMessage("BADOC_START_FINANCE_SPX_EXPORT",{reportKey,selectedDate});
-            }
+            await copyText(button,cached.payload,cached.copySuccessMessage);
           }else if(key==="consolidated"){
             const getRows=window.__badocGetActualScannedByRidersReportRows;
             if(typeof getRows!=="function"){
