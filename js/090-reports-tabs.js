@@ -59,6 +59,142 @@
         return Array.isArray(value)?value:[];
       }
 
+      function performanceNormalizeKey(value){
+        return String(value??"").normalize("NFKC").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+      }
+      function performanceResolveHeader(rows,aliases){
+        const first=Array.isArray(rows)?rows.find(row=>row&&typeof row==="object")||{}:{};
+        const headers=Object.keys(first);
+        const normalized=new Map(headers.map(header=>[performanceNormalizeKey(header),header]));
+        for(const alias of aliases){
+          const found=normalized.get(performanceNormalizeKey(alias));
+          if(found)return found;
+        }
+        return "";
+      }
+      function performanceDateLabel(value){
+        const raw=String(value??"").trim();
+        const match=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        return match?Number(match[2])+"/"+Number(match[3])+"/"+match[1]:raw;
+      }
+      function performanceBuildAtNumberIndex(rows){
+        const atColumn=performanceResolveHeader(rows,[
+          "AT Number","AT No","AT No.","Assignment Task Number","Assignment Task No",
+          "Assignment Task No.","Assignment Number"
+        ]);
+        const riderIdColumn=performanceResolveHeader(rows,[
+          "Rider ID","Driver ID","Assigned Rider ID","Assigned Driver ID",
+          "Delivery Rider ID","Delivery Driver ID","Last Mile Driver ID","LM Driver ID",
+          "Courier ID","Driver Code"
+        ]);
+        const riderNameColumn=performanceResolveHeader(rows,[
+          "Rider Name","Driver Name","Assigned Rider","Assigned Driver",
+          "Delivery Rider Name","Delivery Driver Name","Last Mile Driver Name","LM Driver Name","Courier Name"
+        ]);
+        const byRider=new Map();
+        if(!atColumn)return {byRider,atColumnFound:false,riderIdColumnFound:!!riderIdColumn,riderNameColumnFound:!!riderNameColumn};
+        (Array.isArray(rows)?rows:[]).forEach(row=>{
+          const atNumber=String(row?.[atColumn]??"").trim();
+          if(!atNumber)return;
+          const riderId=String(riderIdColumn?row?.[riderIdColumn]??"": "").trim();
+          const riderName=String(riderNameColumn?row?.[riderNameColumn]??"": "").trim();
+          const keys=[];
+          const normalizedId=performanceNormalizeKey(riderId);
+          const normalizedName=performanceNormalizeKey(riderName);
+          if(normalizedId)keys.push("ID:"+normalizedId);
+          if(normalizedName)keys.push("NAME:"+normalizedName);
+          keys.forEach(key=>{
+            if(!byRider.has(key))byRider.set(key,new Set());
+            byRider.get(key).add(atNumber);
+          });
+        });
+        return {byRider,atColumnFound:true,riderIdColumnFound:!!riderIdColumn,riderNameColumnFound:!!riderNameColumn};
+      }
+      function performanceAtNumbersForRider(index,rider){
+        const id=performanceNormalizeKey(rider?.["Rider ID"]);
+        const name=performanceNormalizeKey(rider?.["Rider Name"]);
+        const values=(id&&index.byRider.get("ID:"+id))||
+          (name&&index.byRider.get("NAME:"+name))||new Set();
+        return [...values].join(", ");
+      }
+      async function ensurePerformanceAssignmentTask(date,button){
+        const currentRows=optionalRows("__badocAssignmentTaskRows");
+        const currentMeta=window.__badocAssignmentTaskMeta||{};
+        if(currentRows.length&&currentMeta.selectedDate===date){
+          return {rows:currentRows,reused:true,meta:currentMeta};
+        }
+        const ensureBridge=window.__badocEnsureSpxBridge;
+        if(typeof ensureBridge!=="function")throw new Error("The Badoc Hub SPX extension check is unavailable. Refresh Badoc Hub and retry.");
+        setStatus(button,"Checking the SPX extension before retrieving the "+date+" Assignment Task…","info");
+        const bridgeReady=await ensureBridge();
+        if(!bridgeReady)throw new Error("Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.");
+        const requestExport=window.__badocRequestAssignmentTaskExport;
+        if(typeof requestExport!=="function")throw new Error("The Assignment Task export control is not ready. Refresh Badoc Hub and retry.");
+        setStatus(button,"No current "+date+" Assignment Task CSV is loaded. Exporting it from SPX automatically…","info");
+        return await new Promise((resolve,reject)=>{
+          let finished=false;
+          const cleanup=()=>{
+            window.removeEventListener("badoc:assignment-task-updated",onUpdated);
+            window.removeEventListener("badoc:assignment-task-error",onError);
+            clearTimeout(timeout);
+          };
+          const finish=(error,result)=>{
+            if(finished)return;
+            finished=true;cleanup();
+            if(error)reject(error);else resolve(result);
+          };
+          const onUpdated=event=>{
+            const meta=window.__badocAssignmentTaskMeta||{};
+            const rows=optionalRows("__badocAssignmentTaskRows");
+            const eventDate=String(event?.detail?.date||meta.selectedDate||"");
+            if(eventDate!==date||meta.selectedDate!==date||!rows.length)return;
+            finish(null,{rows,reused:!!event?.detail?.reused,meta});
+          };
+          const onError=event=>finish(new Error(String(event?.detail?.message||"SPX Assignment Task export failed.")));
+          const timeout=setTimeout(()=>finish(new Error("Timed out waiting for the SPX Assignment Task CSV. Check SPX and the extension, then retry Performance.")),8*60*1000);
+          window.addEventListener("badoc:assignment-task-updated",onUpdated);
+          window.addEventListener("badoc:assignment-task-error",onError);
+          try{
+            const requested=requestExport({date});
+            if(!requested?.ok)finish(new Error(requested?.message||"Could not start the SPX Assignment Task export."));
+            else{
+              const meta=window.__badocAssignmentTaskMeta||{};
+              const rows=optionalRows("__badocAssignmentTaskRows");
+              if(rows.length&&meta.selectedDate===date)finish(null,{rows,reused:true,meta});
+            }
+          }catch(error){finish(error instanceof Error?error:new Error(String(error)));}
+        });
+      }
+      async function buildPerformanceReportRows(date,assignmentRows){
+        const getActualRows=window.__badocGetActualScannedByRidersReportRows;
+        if(typeof getActualRows!=="function")throw new Error("Actual Scanned by Riders data is not ready. Refresh Badoc Hub and try again.");
+        const actualRows=await getActualRows();
+        if(!Array.isArray(actualRows)||!actualRows.length)throw new Error("No rider totals are available from Actual Scanned by Riders. Sync Assigned Today in Planning Board and retry.");
+        const atIndex=performanceBuildAtNumberIndex(assignmentRows);
+        const reportRows=actualRows.map(rider=>{
+          const grandTotal=Math.max(0,Number(rider?.["Dispatched"]||0)||0);
+          const delivered=Math.max(0,Number(rider?.["Delivered"]||0)||0);
+          const onHold=Math.max(0,Number(rider?.["On-Hold"]||0)||0);
+          const percentage=grandTotal?(delivered/grandTotal*100).toFixed(2)+"%":"0.00%";
+          return {
+            "DATE":performanceDateLabel(rider?.["Date"]||date),
+            "AT Number":performanceAtNumbersForRider(atIndex,rider),
+            "RIDER ID":String(rider?.["Rider ID"]??""),
+            "RIDER NAME":String(rider?.["Rider Name"]??""),
+            "GRAND TOTAL":grandTotal,
+            "POUCH":grandTotal,
+            "BULKIES":0,
+            "DELIVERED":delivered,
+            "ON HOLD":onHold,
+            "Percentage":percentage,
+            "INVALID POOH":"",
+            "REASON":""
+          };
+        });
+        const matchedAtCount=reportRows.filter(row=>String(row["AT Number"]).trim()).length;
+        return {rows:reportRows,atColumnFound:atIndex.atColumnFound,matchedAtCount,unmatchedAtCount:reportRows.length-matchedAtCount};
+      }
+
 
       function financeLocalNorm(value){return String(value??"").normalize("NFKC").trim().toLowerCase().replace(/[^a-z0-9]/g,"");}
       function financeDateKey(value){
@@ -850,11 +986,25 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               setStatus(button,"Pickup Copy for Sheet action started. Check the Pickup page for its final copy result.","info");
             }else setStatus(button,"No Pickup rows are loaded. Sync Pickup Orders + Tasks first.","warn");
           }else if(key==="performance"){
-            if(typeof renderRiderPerformance==="function")renderRiderPerformance();
-            const table=document.querySelector("#dailyRiderPerformance .performance-table");
-            const payload=tableToTsv(table);
-            const count=table?table.querySelectorAll("tbody tr").length:0;
-            await copyText(button,payload,count?"Copied "+count.toLocaleString()+" rider performance row(s).":"");
+            const date=String(assignmentTaskReportDate()).trim();
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Could not determine today's Manila report date.");
+            button.textContent="Preparing Performance…";
+            const assignment=await ensurePerformanceAssignmentTask(date,button);
+            setStatus(button,"Assignment Task ready. Reading Actual Scanned by Riders totals…","info");
+            const result=await buildPerformanceReportRows(date,assignment.rows);
+            if(!result.rows.length){
+              setStatus(button,"No Performance rows were produced from Actual Scanned by Riders.","warn");
+              return;
+            }
+            const copied=await copyText(button,rowsToTsv(result.rows),"");
+            if(copied){
+              const note=!result.atColumnFound
+                ?"Copied "+result.rows.length.toLocaleString()+" rider row(s), but SPX CSV has no recognized AT Number column; AT Number is blank."
+                :result.unmatchedAtCount
+                  ?"Copied "+result.rows.length.toLocaleString()+" rider row(s); "+result.matchedAtCount.toLocaleString()+" AT Number(s) matched and "+result.unmatchedAtCount.toLocaleString()+" rider(s) have no matching AT Number."
+                  :"Copied "+result.rows.length.toLocaleString()+" Performance row(s) with "+result.matchedAtCount.toLocaleString()+" matched AT Number(s).";
+              setStatus(button,note,!result.atColumnFound||result.unmatchedAtCount?"warn":"success");
+            }
           }else if(key==="finance-spx-eod"||key==="finance-spx-spp"||key==="finance-spx-spm"){
             if(financeSpXReportPending){
               setStatus(button,"An SPX Finance export is already running. Wait for it to finish.","warn");
