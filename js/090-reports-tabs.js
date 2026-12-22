@@ -882,20 +882,11 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               const copySuccessMessage="Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · all downloaded rows and original columns · no local date or QRPH filtering":" for "+String(data.selectedDate||"")+" · "+(reportKey==="eod"?"13 columns, Updated time = selected date, Approved only, Driver A–Z":reportKey==="spm"?"9 columns, no headers, Rider Name A–Z":"all report columns"))+" · "+String(data.fileName||"SPX export")+".";
               const copied=await copyText(button,payload,copySuccessMessage);
               if(!copied)throw new Error("The SPX raw export was downloaded and prepared, but clipboard copying failed. Check browser clipboard permissions and retry.");
-              if(reportKey!=="spm"){
-                window.__badocOperationModalSetCopy?.(
-                  "Copy "+rows.length.toLocaleString()+" Rows",
-                  ()=>copyText(button,payload,copySuccessMessage)
-                );
-              }
+
               financeSpXReportPending=false;financeSpXReportButton=null;
               const summary=reportKey==="spm"?"SPX EOD export formatted for Badoc Hub · "+rows.length.toLocaleString()+" row(s), 9 columns, no headers, Rider Name A–Z · "+String(data.fileName||"SPX export")+".":reportKey==="spp"?"SPX SPP export copied · "+rows.length.toLocaleString()+" downloaded row(s), all original columns preserved, no local date or QRPH filtering · "+String(data.fileName||"SPX export")+".":"SPX "+label+" raw export completed · "+rows.length.toLocaleString()+" of "+local.rawCount.toLocaleString()+" row(s) matched Badoc Hub filters for "+String(data.selectedDate||"")+" · "+local.summary+".";
               if(button){button.disabled=false;button.textContent="⧉ "+label+" ("+rows.length.toLocaleString()+")";setStatus(button,summary,"success");}
-              if(reportKey==="spm"){
-                window.__badocOperationModalDismiss?.();
-              }else{
-                window.__badocOperationModalFinish?.("SPX "+label+" Copied","",[],"success");
-              }
+              window.__badocOperationModalDismiss?.();
             }catch(error){finishFinanceSpXReportError(error?.message||String(error));}
           })();
           return;
