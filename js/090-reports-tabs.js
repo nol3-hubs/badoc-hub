@@ -1064,11 +1064,15 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
               :"Loaded "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · "+window.__badocAssignmentTaskMeta.selectedDate+". Use Copy Results in the dialog or click the report button again.";
             if(!silentExport){
               const copyTarget=button||root.querySelector('[data-report-copy="assignment-task"]');
-              window.__badocOperationModalSetCopy?.("Copy Results",()=>copyText(
-                copyTarget,
-                rowsToTsv(rows),
-                "Copied "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · Created Date: "+window.__badocAssignmentTaskMeta.selectedDate+"."
-              ));
+              window.__badocOperationModalSetCopy?.("Copy Results",async()=>{
+                const copied=await copyText(
+                  copyTarget,
+                  rowsToTsv(rows),
+                  "Copied "+rows.length.toLocaleString()+" Assignment Task row(s) from SPX · Created Date: "+window.__badocAssignmentTaskMeta.selectedDate+"."
+                );
+                if(copied)window.__badocOperationModalDismiss?.();
+                return copied;
+              });
             }
             if(button){
               button.disabled=false;
@@ -1483,6 +1487,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         }finally{
           if(key==="performance")button.textContent="⧉ Performance";
           if(key==="performance-summary")button.textContent="⧉ Dispatched Summary";
+          if(key==="messenger-report")button.textContent="⧉ Copy for Messenger";
+          if(key==="seatalk-report")button.textContent="⧉ Copy for SeaTalk";
           if((key==="assignment-task"&&assignmentTaskExportPending)||(key==="batch-search-result"&&batchSearchExportPending)||(key.startsWith("finance-spx-")&&financeSpXReportPending)){
             button.disabled=true;
           }else{
