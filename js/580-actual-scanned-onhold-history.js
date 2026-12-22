@@ -790,6 +790,27 @@
     const element = document.getElementById(id);
     if (element) element.textContent = Number(value || 0).toLocaleString();
   }
+  const CONSOLIDATED_AGENCY_CODES = Object.freeze({
+    FASTRUST: "FST",
+    INTERDICTION: "INT",
+    MARTINDEVELOPMENTCORPORATION: "MDC",
+    MARTINDEVELOPMENTCORP: "MDC",
+    RGSERVE: "RGS"
+  });
+  const CONSOLIDATED_VALID_AGENCY_CODES = new Set([
+    "FST", "INT", "MDC", "MEX", "SHM", "CEMS", "DVMSC", "RGS"
+  ]);
+  function consolidatedAgencyCode(value) {
+    const normalized = String(value ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!normalized) return "";
+    if (CONSOLIDATED_VALID_AGENCY_CODES.has(normalized)) return normalized;
+    for (const [fullName, code] of Object.entries(CONSOLIDATED_AGENCY_CODES)) {
+      if (normalized === fullName || normalized.startsWith(fullName)) return code;
+    }
+    // Keep unfamiliar source values visible rather than assigning an unverified code.
+    return String(value).trim().toUpperCase();
+  }
+
   function normalizedVehicle(value) {
     const valueKey = key(value);
     if (["2WH","2W","2WHEEL","2WHEELER","2WHEELERS","TWOWHEEL","TWOWHEELER","MOTORCYCLE"].includes(valueKey)) return "2WH";
@@ -1116,7 +1137,7 @@
           const successRate = dispatched ? ((delivered / dispatched) * 100).toFixed(2) + "%" : "0.00%";
           return {
             "Date": reportDate,
-            "Agency": String(roster?.["Agency"] || "").trim().toUpperCase(),
+            "Agency": consolidatedAgencyCode(roster?.["Agency"]),
             "Wheel Type": normalizedVehicle(rosterVehicle),
             "Rider ID": rider.id,
             "Rider Name": rider.name,
