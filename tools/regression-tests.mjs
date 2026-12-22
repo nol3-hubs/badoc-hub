@@ -117,6 +117,12 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes('const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(reportsRuntime,/__badocOperationModalSetCopy/);
+  assert.match(operationModal,/window\.__badocOperationModalDismiss=function/);
+  assert.match(reportsRuntime,/if\(reportKey!=="spm"\)\{\s*window\.__badocOperationModalSetCopy/);
+  assert.match(reportsRuntime,/if\(reportKey==="spm"\)\{\s*window\.__badocOperationModalDismiss\?\.\(\);\s*\}else\{\s*window\.__badocOperationModalFinish/);
+  const eodAutoCopyIndex=reportsRuntime.indexOf("const copied=await copyText(button,payload,copySuccessMessage);");
+  const eodDismissIndex=reportsRuntime.indexOf("window.__badocOperationModalDismiss?.();");
+  assert.ok(eodAutoCopyIndex>=0&&eodDismissIndex>eodAutoCopyIndex,"EOD must finish clipboard copy before dismissing its completion modal");
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
   assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){

@@ -77,6 +77,10 @@
     closeBtn.textContent=finishCloseAction?"Reload Dashboard":"Close";closeBtn.disabled=false;cancelBtn.hidden=true;
     addDetails(details);setVisible(true);
   };
+  window.__badocOperationModalDismiss=function(){
+    if(confirmResolver)resolveConfirm(false);
+    active=false;completed=true;finishCloseAction=null;clearCopyAction();setVisible(false);
+  };
   function close(){if(!completed)return;setVisible(false);const action=finishCloseAction;finishCloseAction=null;if(action){try{action()}catch(error){console.error("BADOC operation modal close action failed:",error);}}}
   closeBtn.addEventListener("click",()=>{if(confirmResolver){resolveConfirm(true);return;}close();});
   copyBtn?.addEventListener("click",async()=>{
