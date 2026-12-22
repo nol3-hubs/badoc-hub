@@ -1071,6 +1071,21 @@
     // Consolidated report contract: mirror the visible Actual Scanned by Riders
     // workload grouping, including current OnHold attribution and roster details.
     window.__badocGetActualScannedByRidersReportRows = async function () {
+      // Refresh the dashboard's authoritative Redeliver TN set before building
+      // the per-rider export. This keeps the report aligned with the dashboard card.
+      if (typeof window.updateOperationProgress === "function") {
+        window.updateOperationProgress();
+      }
+      const dashboardDetails = typeof window.__badocBuildDashboardParcelDetails === "function"
+        ? window.__badocBuildDashboardParcelDetails()
+        : window.__badocDashboardParcelDetails;
+      const redeliveryRows = dashboardDetails?.redelivery?.rows;
+      if (!Array.isArray(redeliveryRows)) {
+        throw new Error("Dashboard Redeliver data is not ready. Sync SPX data and retry.");
+      }
+      const redeliveryTnKeys = new Set(
+        redeliveryRows.map(row => key(row?.tn)).filter(Boolean)
+      );
       await captureCurrentStateIfChanged();
       const snapshot = baseGetData();
       if (!snapshot || !Array.isArray(snapshot.records)) return [];
@@ -1089,7 +1104,7 @@
           key: riderKey, id: id || "",
           name: name || (id ? "Driver " + id : "Unidentified"),
           vehicle: normalizedVehicle(vehicle), count: 0, delivered: 0,
-          currentTns: new Set()
+          currentTns: new Set(), redeliveryTns: new Set()
         });
         const group = riderStats.get(riderKey);
         if (!group.id && id) group.id = id;
@@ -1103,6 +1118,14 @@
         if (!group) return;
         group.count++;
         if (record.delivered) group.delivered++;
+      });
+      // Attribute each unique Redeliver TN to the rider on the same
+      // Assigned Today record used by this consolidated rider report.
+      currentRows.forEach(record => {
+        const tnKey = key(record.tn);
+        if (!tnKey || !redeliveryTnKeys.has(tnKey) || !record.riderKey) return;
+        const group = ensureRider(record.riderKey, record.actualId, record.actualName, record.vehicle);
+        if (group) group.redeliveryTns.add(tnKey);
       });
       historyRows.forEach(record => {
         const resolved = resolveOnholdAttribution({ tn: record.tn, event: record, date: record.onholdDate });
@@ -1145,6 +1168,7 @@
             "Dispatched": dispatched,
             "Delivered": delivered,
             "On-Hold": rider.currentTns.size,
+            "Redeliver": rider.redeliveryTns.size,
             "Success Rate": successRate
           };
         });
