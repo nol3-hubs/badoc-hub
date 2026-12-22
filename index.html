@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
 <link rel="stylesheet" href="css/app.css?v=ceaa3fdb">
-<link rel="stylesheet" href="css/reports-modern.css?v=e86ccd7b">
+<link rel="stylesheet" href="css/reports-modern.css?v=20261222-finance-sync-all">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -709,26 +709,32 @@
 
       <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
         <div class="reports-panel-heading">
-          <div><span class="reports-panel-icon" aria-hidden="true">₱</span><div><h3>Finance</h3><p>Export raw SPX Finance reports. Badoc Hub applies the Manila date and report-specific filters locally before copying.</p></div></div>
-          <span class="reports-category-count">3 exports</span>
+          <div><span class="reports-panel-icon" aria-hidden="true">₱</span><div><h3>Finance</h3><p>Sync EOD, SPP, and SPM from SPX once, then copy each prepared result below.</p></div></div>
+          <span class="reports-category-count">1 sync + 3 copies</span>
         </div>
         <div class="reports-group">
-          <div class="reports-group-heading"><h4>SPX Finance Exports</h4><span>SPX BRIDGE</span></div>
+          <div class="reports-group-heading">
+            <h4>SPX Finance Exports</h4>
+            <div class="reports-finance-tools">
+              <span>SPX BRIDGE</span>
+              <button type="button" class="reports-finance-sync-btn" data-report-copy="finance-spx-sync-all">↻ Sync All</button>
+            </div>
+          </div>
           <div class="reports-copy-grid">
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">DRIVER ACCOUNT</span><p>Driver-account export formatted for the EOD output.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ EOD</button>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">DRIVER ACCOUNT</span><p>Copy synced driver-account rows, formatted for the EOD output.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ Copy EOD</button>
             </article>
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▧</span><div><span class="reports-action-type">RAW EXPORT</span><p>Copies downloaded SPP rows and original columns.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ SPP</button>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▧</span><div><span class="reports-action-type">RAW EXPORT</span><p>Copy synced SPP rows with all original columns.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ Copy SPP</button>
             </article>
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">₱</span><div><span class="reports-action-type">FEE TICKET</span><p>Applies the selected Manila date and Approved status filter.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ SPM</button>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">₱</span><div><span class="reports-action-type">FEE TICKET</span><p>Copy synced rows for the selected Manila date and Approved status.</p></div></div>
+              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ Copy SPM</button>
             </article>
           </div>
-          <div class="reports-source-note">Finance exports continue to use your existing signed-in SPX tab. No new tab is opened by these report actions.</div>
+          <div class="reports-source-note">Sync All reuses your existing signed-in SPX session. EOD, SPP, and SPM buttons only copy previously synced results.</div>
         </div>
         <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
       </div>
@@ -753,7 +759,7 @@
       </div>
     </div>
 
-  <script src="js/090-reports-tabs.js?v=a8b01d95" id="badoc-reports-tabs-runtime" defer></script>
+  <script src="js/090-reports-tabs.js?v=20261222-finance-sync-all" id="badoc-reports-tabs-runtime" defer></script>
 </section>
 <section id="kpi" class="page">
   <div class="kpi-sheet" id="kpiLiveSheet">
