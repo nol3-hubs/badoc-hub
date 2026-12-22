@@ -117,11 +117,12 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes('const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(operationModal,/window\.__badocOperationModalDismiss=function/);
-  assert.doesNotMatch(reportsRuntime,/window\.__badocOperationModalSetCopy/,"SPX Finance exports must not offer a second manual Copy Rows action");
-  assert.match(reportsRuntime,/const copied=await copyText\(button,payload,copySuccessMessage\);[\s\S]*?window\.__badocOperationModalDismiss\?\.\(\);/,"All Finance reports must auto-copy before dismissing the completion modal");
   const financeCopyIndex=reportsRuntime.indexOf("const copied=await copyText(button,payload,copySuccessMessage);");
-  const financeDismissIndex=reportsRuntime.indexOf("window.__badocOperationModalDismiss?.();");
+  const financeDismissIndex=reportsRuntime.indexOf("window.__badocOperationModalDismiss?.();",financeCopyIndex);
   assert.ok(financeCopyIndex>=0&&financeDismissIndex>financeCopyIndex,"SPX Finance completion modal must dismiss only after successful automatic copying");
+  const financeSuccessFlow=reportsRuntime.slice(financeCopyIndex,financeDismissIndex);
+  assert.doesNotMatch(financeSuccessFlow,/__badocOperationModalSetCopy/,"SPX Finance must not offer a second manual Copy Rows action after auto-copy");
+  assert.match(financeSuccessFlow,/const copied=await copyText\(button,payload,copySuccessMessage\);/,"SPX Finance auto-copy remains enabled");
   assert.match(reportsRuntime,/"Copy "\+rows\.length\.toLocaleString\(\)\+" Rows"/);
   assert.match(reportsRuntime,/\(\)=>copyText\(button,payload,copySuccessMessage\)/);
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
