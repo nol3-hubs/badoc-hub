@@ -502,14 +502,15 @@
               ?["","Rider's with Invalid POOH",...invalidRows.map(row=>String(row["RIDER NAME"]).trim()+" - "+Math.round(Number(row["INVALID POOH"]||0)))]
               :[])
           :["","Rider's with Invalid POOH","Invalid POOH data unavailable. Check the Google Sheet connection."];
+        const bottomSection=bottomLines.length
+          ?["","⚠️Bottom Performer/s:",...bottomLines]
+          :[];
         return [
           "Good evening @all, these are today's top performers:",
           "",
           topHeading,
           ...(topLines.length?topLines:[noTopMessage]),
-          "",
-          "⚠️Bottom Performer/s (89.99% and below):",
-          ...(bottomLines.length?bottomLines:["None."]),
+          ...bottomSection,
           "",
           "🎯Kudos to the rest of the team for having an above 90% success rate. 👏👏👏",
           "",
