@@ -2,9 +2,9 @@ name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
   schedule:
-    # Restored staggered schedule from the earlier working configuration.
-    # First runner waits for 11 PM Manila; later runs are retries/recovery.
-    - cron: '0 13 * * *'   # 9:00 PM Manila — early standby
+    # Start the long-running standby earlier to give GitHub more time to allocate a runner.
+    # It waits safely until 11 PM Manila; later entries remain retries/recovery.
+    - cron: '0 10 * * *'   # 6:00 PM Manila — early standby; waits for 11 PM reset window
     - cron: '5 15 * * *'   # 11:05 PM Manila — primary EOD save + operational reset
     - cron: '25 15 * * *'  # 11:25 PM Manila — retry
     - cron: '45 15 * * *'  # 11:45 PM Manila — retry
