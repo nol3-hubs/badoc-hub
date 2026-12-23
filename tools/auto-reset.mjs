@@ -90,7 +90,7 @@ async function waitForScheduledResetWindow() {
   // The 9 PM Manila cron is intentionally started early and holds this runner
   // until the 11 PM cutoff. If GitHub queues it late, it proceeds immediately
   // when it starts within the 11 PM–1:59 AM recovery window.
-  if(EVENT==="schedule"&&startedAt.date===operationalDate&&startedAt.hour>=20&&startedAt.hour<23){
+  if(EVENT==="schedule"&&startedAt.date===operationalDate&&startedAt.hour>=18&&startedAt.hour<23){
     const cutoff=Date.parse(operationalDate+"T23:00:00+08:00");
     const waitMs=cutoff-Date.now();
     if(waitMs>0){
