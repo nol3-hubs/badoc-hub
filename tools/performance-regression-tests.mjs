@@ -111,14 +111,19 @@ test('Forward Order POST exports use the authenticated SPX page fetch layer',()=
   const helper=background.match(/async function fetchSpxRequestFromAuthenticatedPage\([\s\S]*?\n\}/)?.[0]||'';
   const assigned=background.match(/async function runAssignedTodayExportSource\([\s\S]*?\n\}/)?.[0]||'';
   const delivery=background.match(/async function submitParcelDeliveryExport\([\s\S]*?\n\}/)?.[0]||'';
+  const received=background.match(/async function submitParcelForwardExport\(job\)[\s\S]*?\n\}/)?.[0]||'';
 
-  assert.equal(manifest.version,'3.2');
+  assert.equal(manifest.version,'3.3');
   assert.match(helper,/chrome\.scripting\.executeScript/);
   assert.match(helper,/world: "MAIN"/);
   assert.match(helper,/window\.fetch\(path/);
   assert.match(helper,/credentials: "include"/);
   assert.match(assigned,/fetchSpxRequestFromAuthenticatedPage\(SPX_ORIGIN \+ endpoint/);
   assert.match(delivery,/fetchSpxRequestFromAuthenticatedPage\(/);
+  assert.match(received,/fetchSpxRequestFromAuthenticatedPage\(/);
+  assert.doesNotMatch(received,/extensionFetchText\(/);
+  assert.match(received,/tracking_id/);
+  assert.match(received,/redirect_to_error_page/);
   assert.doesNotMatch(assigned,/extensionFetchText\(SPX_ORIGIN \+ endpoint/);
 });
 
@@ -129,7 +134,7 @@ test('First Mile export and direct file mode use the signed-in SPX page session'
   const helper=background.match(/async function fetchSpxBufferFromAuthenticatedPage\([\s\S]*?\n\}/)?.[0]||'';
   const firstMile=background.match(/async function runFirstMileExportJob\(job\)\s*\{[\s\S]*?\n\}/)?.[0]||'';
 
-  assert.equal(manifest.version,'3.2');
+  assert.equal(manifest.version,'3.3');
   assert.match(helper,/chrome\.scripting\.executeScript/);
   assert.match(helper,/world: "MAIN"/);
   assert.match(helper,/window\.fetch\(path/);

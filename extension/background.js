@@ -1461,7 +1461,10 @@ async function submitParcelForwardExport(job) {
     { phase: "parcel-api-export", dateStart: range.startDate, dateEnd: range.endDate }
   );
 
-  const response = await extensionFetchText(
+  // Execute the export in the signed-in SPX page context so SPX's own
+  // page-level request handling can supply the current session security
+  // metadata. Do not copy captured CSRF/signature headers into the extension.
+  const response = await fetchSpxRequestFromAuthenticatedPage(
     `${SPX_ORIGIN}${PARCEL_FORWARD_EXPORT_PATH}`,
     {
       method: "POST",
@@ -1470,14 +1473,27 @@ async function submitParcelForwardExport(job) {
         "Accept": "application/json, text/plain, */*"
       },
       body: JSON.stringify(body)
-    }
+    },
+    job?.ownerPort?.sender?.tab?.windowId
   );
 
   const json = parseJsonResponse("SPX Forward Order export", response);
   if (!response.ok || Number(json?.retcode) !== 0) {
+    const detail = String(json?.message || json?.msg || "").trim();
+    const extra = [];
+    if (json?.error !== undefined && json?.error !== null) {
+      extra.push("SPX error code " + String(json.error));
+    }
+    if (json?.tracking_id) {
+      extra.push("tracking ID " + String(json.tracking_id));
+    }
+    if (json?.redirect_to_error_page === true) {
+      extra.push("SPX requested its error page");
+    }
+    if (detail) extra.push(detail);
     throw new Error(
-      json?.message ||
-      `SPX Forward Order export request failed (HTTP ${response.status}).`
+      "SPX Forward Order export request failed (HTTP " + response.status + ")." +
+      (extra.length ? " " + extra.join("; ") : "")
     );
   }
 
