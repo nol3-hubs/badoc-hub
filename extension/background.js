@@ -1469,6 +1469,7 @@ async function submitParcelForwardExport(job) {
     {
       method: "POST",
       headers: {
+        // Match the UTF-8 JSON content type used by SPX's own Forward Order request.
         "Content-Type": "application/json;charset=UTF-8",
         "Accept": "application/json, text/plain, */*"
       },
