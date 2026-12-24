@@ -1461,15 +1461,15 @@ async function submitParcelForwardExport(job) {
     { phase: "parcel-api-export", dateStart: range.startDate, dateEnd: range.endDate }
   );
 
-  // Execute the export in the signed-in SPX page context so SPX's own
-  // page-level request handling can supply the current session security
-  // metadata. Do not copy captured CSRF/signature headers into the extension.
+  // Run inside the signed-in SPX page context so any page-installed request
+  // handling can participate. Do not copy captured CSRF/signature headers
+  // into the extension; those values are session/request-specific.
   const response = await fetchSpxRequestFromAuthenticatedPage(
     `${SPX_ORIGIN}${PARCEL_FORWARD_EXPORT_PATH}`,
     {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": "application/json;charset=UTF-8",
         "Accept": "application/json, text/plain, */*"
       },
       body: JSON.stringify(body)

@@ -121,6 +121,7 @@ test('Forward Order POST exports use the authenticated SPX page fetch layer',()=
   assert.match(assigned,/fetchSpxRequestFromAuthenticatedPage\(SPX_ORIGIN \+ endpoint/);
   assert.match(delivery,/fetchSpxRequestFromAuthenticatedPage\(/);
   assert.match(received,/fetchSpxRequestFromAuthenticatedPage\(/);
+  assert.match(received,/application\\/json;charset=UTF-8/);
   assert.doesNotMatch(received,/extensionFetchText\(/);
   assert.match(received,/tracking_id/);
   assert.match(received,/redirect_to_error_page/);
