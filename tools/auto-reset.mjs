@@ -225,6 +225,9 @@ try {
         Array.isArray(current.rows);
     } catch (_) { return false; }
   }, timeout, 'parcel count data to load');
+  // Wait for the existing shared-cloud pulls to finish; never invoke SPX Sync All.
+  // Actual Scanned by Riders and the full EOD readiness contract are checked below
+  // before Capture Now is allowed to save either EOD record.
   const waitForEodSourceChecks = async timeout => waitForPageCondition(() => {
     const shared = window.__badocEodSharedCloudSources || {};
     return shared.parcelCount?.checked === true && shared.assignedToday?.checked === true &&
@@ -237,7 +240,7 @@ try {
     await pageEvalBeforeCutoff(async () => { await window.__badocSharedPullNow(); }, undefined, 'shared-cloud refresh');
     await waitForParcelData(90000);
     await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
-    await waitForEodSourceChecks(60000);
+    await waitForEodSourceChecks(8 * 60 * 1000);
 
     // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
     const firstPreview = await pageEvalBeforeCutoff(async date => {
