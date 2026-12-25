@@ -367,7 +367,7 @@ try {
     await waitForPageCondition(async date => {
       const readiness=await window.__badocCheckEodReadiness(date);
       return !!(readiness && readiness.complete===true);
-    }, 60000, "EOD Data page sources to become ready", operationalDate);
+    }, 8 * 60 * 1000, "EOD Data page sources to become ready", operationalDate);
     console.log("EOD Data page finished loading and its required sources passed readiness checks.");
   } else {
     console.log("EOD Data page loaded; the existing cloud-verified EOD pair will be reused without rebuilding it from the new day.");
