@@ -1606,8 +1606,18 @@ test('CFR1 cloud sync defers pre-reset device ledgers and only hydrates reset ge
   assert.match(cloud,/if\(localGeneration!==generation\)\{/);
   assert.match(cloud,/memoryGeneration!==cloudGeneration/);
   assert.match(cloud,/window\.__badocCfr1LedgerMemory=null/);
+  assert.match(cloud,/window\.__badocCfr1AwaitingFullSyncGeneration=generation/);
+  assert.match(cloud,/window\.__badocCfr1ResetObservedAt=Date\.now\(\)/);
   assert.match(cloud,/CFR1 publish deferred: this device's ledger predates the shared reset/);
   assert.doesNotMatch(cloud,/if\(localGeneration!==generation\)throw Error\("This device has a pre-reset CFR1 ledger/);
+});
+
+test('CFR1 reset barrier blocks stale source rows until a successful post-reset Sync All',()=>{
+  const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
+  assert.match(runtime,/cfr1AwaitingFreshFullSync=.*&&!cfr1FreshFullSyncAfterReset/);
+  assert.match(runtime,/if\(!cfr1AwaitingFreshFullSync\)cfr1Rows\.forEach/);
+  assert.match(runtime,/Object\.keys\(cfr1Ledger\.records\)\.length===0 && !cfr1AwaitingFreshFullSync/);
+  assert.match(runtime,/if\(cfr1FreshFullSyncAfterReset\)window\.__badocCfr1AwaitingFullSyncGeneration=-1/);
 });
 
 test('CFR1 full post-reset rebuild is one-time, generation-bound, and requires all Sync All tasks to succeed',()=>{
