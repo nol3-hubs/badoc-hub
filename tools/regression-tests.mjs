@@ -1602,7 +1602,10 @@ test('CFR1 permits one-time post-reset Rule A recovery after a fully successful 
 test('CFR1 cloud sync defers pre-reset device ledgers and only hydrates reset generation before post-reset rebuild',()=>{
   const cloud=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
   assert.match(cloud,/window\.__badocCfr1ResetObservedAt=Date\.now\(\)/);
+  assert.match(cloud,/const localGeneration=Number\(ledger\?\._resetGeneration\?\?-1\)/);
   assert.match(cloud,/if\(localGeneration!==generation\)\{/);
+  assert.match(cloud,/memoryGeneration!==cloudGeneration/);
+  assert.match(cloud,/window\.__badocCfr1LedgerMemory=null/);
   assert.match(cloud,/CFR1 publish deferred: this device's ledger predates the shared reset/);
   assert.doesNotMatch(cloud,/if\(localGeneration!==generation\)throw Error\("This device has a pre-reset CFR1 ledger/);
 });
