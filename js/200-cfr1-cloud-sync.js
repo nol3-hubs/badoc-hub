@@ -192,7 +192,7 @@
           return;
         }
         const generation=Number(window.__badocCfr1ResetGeneration||0);
-        const localGeneration=Number(ledger?._resetGeneration??generation);
+        const localGeneration=Number(ledger?._resetGeneration??-1);
         if(localGeneration!==generation){
           // Never re-stamp or upload pre-reset membership. Defer until a
           // completed full Sync All after this reset has been observed.
@@ -236,11 +236,26 @@
     let loaded=false;
     try{
       const cloud=await downloadLedger();
-      if(!cloud||!cloud.date)return true;
+      const generation=Number(window.__badocCfr1ResetGeneration||0);
       const memory=window.__badocCfr1LedgerMemory||null;
+      // A reset removes the shared snapshot pointer. Devices that still hold
+      // the previous generation must discard it immediately; otherwise their
+      // local CFR1 modal can keep showing yesterday's membership after reset.
+      if(!cloud||!cloud.date){
+        if(memory&&Number(memory._resetGeneration??-1)!==generation){
+          window.__badocCfr1LedgerMemory=null;
+          lastCloudStamp="";
+          lastPublishedSourceSignature="";
+          window.dispatchEvent(new CustomEvent("badoc-cfr1-cloud-ledger-updated",{detail:{date:__badocTime.dayKey(),reset:true,generation}}));
+        }
+        return true;
+      }
       const cloudStamp=String(cloud._cloudUpdatedAt||"");
-      if(!memory||memory.date!==cloud.date){
+      const memoryGeneration=Number(memory?._resetGeneration??-1);
+      const cloudGeneration=Number(cloud._resetGeneration??generation);
+      if(!memory||memory.date!==cloud.date||memoryGeneration!==cloudGeneration){
         window.__badocCfr1LedgerMemory=cloud;
+        lastPublishedSourceSignature="";
         loaded=true;
       }else if(cloudStamp&&cloudStamp!==lastCloudStamp&&
         Number(cloud._cloudUpdatedAt||0)>Number(memory._cloudUpdatedAt||0)){
