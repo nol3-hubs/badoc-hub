@@ -1267,8 +1267,9 @@
       // Only save while the shared data provably belongs to TODAY (the 12 AM reset
       // already ran for today). A stale marker means uploads may still hold the
       // previous day; saving them under today's date would corrupt Daily History.
-      if(await readSharedResetMarkerDate()!==date){
-        window.__badocEodAutosaveLast={at:Date.now(),ok:false,skipped:"reset marker is not "+date};
+      const sharedResetDate=await readSharedResetMarkerDate();
+      if(sharedResetDate!==date){
+        window.__badocEodAutosaveLast={at:Date.now(),ok:false,skipped:"shared reset marker is "+(sharedResetDate||"missing")+"; expected "+date};
         return false;
       }
       if(!(await window.BadocCloud.claim("eod-autosave-"+date,autosaveOwner(),AUTOSAVE_LOCK_TTL_MS)))return false;
