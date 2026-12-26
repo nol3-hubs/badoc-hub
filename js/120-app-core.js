@@ -3646,6 +3646,12 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
         const task=fmLatestTask(g)||g.tasks?.[0]||{};
         return fmSellerName(order)||fmSellerName(task)||fmPickupPointName(task)||"—";
       }],
+      ["Seller Town",g=>{
+        const order=g.eligibleOrders?.[0]||{};
+        const task=fmLatestTask(g)||g.tasks?.[0]||{};
+        return fmValue(order,["Seller Town","Seller City","Seller Municipality","Seller Address Town","Town Name","Town","City","seller_town","seller_city"])||
+          fmValue(task,["Seller Town","Seller City","Seller Municipality","Seller Address Town","Town Name","Town","City","seller_town","seller_city"])||"—";
+      }],
       ["Pickup Type",g=>fmValue(fmLatestTask(g)||g.tasks?.[0]||{},["Pickup Type","Task Type","Type","pickup_type","task_type","pickup_type_name"])||"—"],
       ["ETA / Create Time",g=>{
         const order=g.eligibleOrders?.[0]||{};
