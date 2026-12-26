@@ -235,36 +235,24 @@ try {
       window.__badocActualScannedOnholdHistoryReadiness?.checked === true;
   }, timeout, 'Parcel Count, Assigned Today, Riders Data, and OnHold history source checks');
 
-  if (!skipLiveRefreshForVerifiedEod) {
-    console.log('Refreshing data already saved in the shared cloud. This does not import fresh SPX data.');
-    await pageEvalBeforeCutoff(async () => { await window.__badocSharedPullNow(); }, undefined, 'shared-cloud refresh');
-    await waitForParcelData(90000);
-    await waitForPageCondition(() => !!window.__badocCfr1Details, 60000, 'CFR1 details');
-    await waitForEodSourceChecks(8 * 60 * 1000);
+  // Dashboard startup performs the shared-cloud reads. Follow the requested
+  // operator sequence without running Sync All or a second manual refresh.
+  const actualScannedNav=page.locator('button[data-page="actualScannedByRiders"]');
+  await withHardDeadline(actualScannedNav.click(), "open Actual Scanned by Riders");
+  await waitForPageCondition(() => {
+    const node=document.getElementById("actualScannedByRiders");
+    return !!(node && node.classList.contains("active") &&
+      document.getElementById("pageTitle")?.textContent.trim()==="Actual Scanned by Riders");
+  }, 60000, "Actual Scanned by Riders page to open");
+  console.log("Actual Scanned by Riders opened; waiting 30 seconds for its data to settle.");
+  await withHardDeadline(sleep(30000), "Actual Scanned by Riders 30-second wait");
+  const scannedState=await pageEvalBeforeCutoff(() => ({
+    sourceStatus:document.getElementById("actualScannedSourceStatus")?.textContent.trim()||"",
+    assignedRows:Array.isArray(window.__badocActualScannedAssignedLedgerRows)
+      ? window.__badocActualScannedAssignedLedgerRows.length : 0
+  }), undefined, "check Actual Scanned by Riders state");
+  console.log("Actual Scanned by Riders state after 30 seconds: "+JSON.stringify(scannedState));
 
-    // Current Badoc Hub EOD data is built from the Daily History preview/capture APIs.
-    const firstPreview = await pageEvalBeforeCutoff(async date => {
-      const preview = await window.__badocPreviewDailyCapture(date);
-      if (!preview || preview.date !== date) throw new Error('Daily History preview returned an invalid date.');
-      return {
-        date: preview.date,
-        totalVolume: Number(preview.totalVolume) || 0,
-        delivered: Number(preview.delivered) || 0,
-        onHold: Number(preview.onHold) || 0,
-        cfr1Total: Number(preview.cfr1Total) || 0,
-        cfr1Scanned: Number(preview.cfr1Scanned) || 0,
-        cfr1Unscanned: Number(preview.cfr1Unscanned) || 0,
-        eodReadiness: preview.eodReadiness || null
-      };
-    }, operationalDate);
-    const firstStats = await pageEvalBeforeCutoff(() => ({
-      valid: Array.isArray(current && current.valid) ? current.valid.length : 0,
-      misrouted: Array.isArray(current && current.mis) ? current.mis.length : 0,
-      batches: Array.isArray(batches) ? batches.length : 0
-    }));
-    console.log('Initial shared-cloud preflight passed: ' + JSON.stringify(firstStats));
-    console.log('Initial Daily History preview passed: ' + JSON.stringify(firstPreview));
-  }
 
   const verificationDate = (IS_SCHEDULED || IS_RECOVER) ? operationalDate : addDays(startedAt.date, -1);
   const previousEod = await pageEvalBeforeCutoff(async date => {
@@ -340,18 +328,6 @@ try {
   if (skipLiveRefreshForVerifiedEod) {
     console.log('CLEAR PRIORITY: the paired Daily History + CFR capture already passed cloud read-back. Reusing it and skipping another refresh.');
   }
-
-  // Follow the operator's requested sequence: open Actual Scanned by Riders,
-  // allow its cloud-backed table to settle for 30 seconds, then open EOD Data.
-  const actualScannedNav=page.locator('button[data-page="actualScannedByRiders"]');
-  await withHardDeadline(actualScannedNav.click(), "open Actual Scanned by Riders");
-  await waitForPageCondition(() => {
-    const node=document.getElementById("actualScannedByRiders");
-    return !!(node && node.classList.contains("active") &&
-      document.getElementById("pageTitle")?.textContent.trim()==="Actual Scanned by Riders");
-  }, 30000, "Actual Scanned by Riders page to open");
-  console.log("Actual Scanned by Riders opened; waiting 30 seconds for its data to settle.");
-  await withHardDeadline(sleep(30000), "Actual Scanned by Riders 30-second wait");
 
   // Open EOD Data and allow its menu/table to load for 30 seconds before Capture Now.
   const eodNav=page.locator('button[data-page="dailyHistory"]');
