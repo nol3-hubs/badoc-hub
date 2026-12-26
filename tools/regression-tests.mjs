@@ -1152,7 +1152,7 @@ test('EOD save is blocked unless every required source is verified and reset pre
   assert.match(eod,/assignedReady&&Array\.isArray\(window\.__badocActualScannedAssignedLedgerRows\)/,'EOD requires the loaded Assigned Today ledger');
   assert.match(eod,/const maxWaitMs=8\*60\*1000/,'EOD readiness has a bounded eight-minute wait for cloud sources to finish loading');
   assert.match(eod,/setTimeout\(resolve,pollIntervalMs\)/,'EOD rechecks live source readiness while waiting');
-  assert.match(eod,/await requireEodReadiness\(date\)/);
+  assert.match(eod,/await requireEodReadiness\(date(?:,onProgress)?\)/);
   assert.match(eod,/eodReadiness\?\.complete===true/);
   assert.match(cloud,/window\.__badocEodSharedCloudSources/);
   assert.match(cloud,/setEodCloudSource\("parcelCount"/);
