@@ -712,6 +712,8 @@ window.updateOperationProgress=function(){
   const cfr1FreshFullSyncAfterReset=cfr1CloudResetGeneration>0&&cfr1ResetObservedAt>0&&
     cfr1SyncAllReadyAt>cfr1ResetObservedAt&&
     window.__badocOnholdExportsLoaded===true&&cfr1BatchRows.length>0&&cfr1DashboardRows.length>0;
+  const cfr1AwaitingFreshFullSync=Number(window.__badocCfr1AwaitingFullSyncGeneration??-1)===cfr1CloudResetGeneration&&!cfr1FreshFullSyncAfterReset;
+  if(cfr1FreshFullSyncAfterReset)window.__badocCfr1AwaitingFullSyncGeneration=-1;
   // Only a completed full Sync All after the shared reset may discard this
   // device's stale membership and rebuild from current source batches.
   if(cfr1FreshFullSyncAfterReset&&Number(cfr1Ledger._resetGeneration??0)!==cfr1CloudResetGeneration){
@@ -809,7 +811,7 @@ window.updateOperationProgress=function(){
   // Keep this decision constant for the whole pass so finding the first parcel
   // does not accidentally stop the rest of the eligible batch from being added.
   const cfr1RecoveringEmptyLedger = cfr1Now>=cfr1Seven &&
-    Object.keys(cfr1Ledger.records).length===0;
+    Object.keys(cfr1Ledger.records).length===0 && !cfr1AwaitingFreshFullSync;
   // If a frozen ledger was shortened by an incomplete cloud merge, reconcile
   // it against the original pre-7 AM upload batches. This can restore omitted
   // members, but never admits a batch uploaded after the daily freeze.
@@ -821,7 +823,7 @@ window.updateOperationProgress=function(){
   // Rule A keeps its existing received-time cutoff without a same-day restriction.
   // Rule B keeps its existing SOC_LHTransported / CAGAYAN DC / BADOC HUB rule
   // and requires a same-Manila-day upload by 4:00 AM. No separate Rule C exists.
-  cfr1Rows.forEach(x=>{
+  if(!cfr1AwaitingFreshFullSync)cfr1Rows.forEach(x=>{
     const batchTime=Number(x.btime||0);
     if(cfr1Ledger.frozen===true && !cfr1RestoringFrozenLedger)return;
     if(cfr1Now>=cfr1Seven && !cfr1RecoveringEmptyLedger && !cfr1RestoringFrozenLedger)return;
