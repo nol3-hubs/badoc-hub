@@ -887,7 +887,7 @@
     return {version:1,date,checkedAt:phTimestamp(),complete:missing.length===0,sources,missing};
   }
   window.__badocCheckEodReadiness=checkEodReadiness;
-  async function requireEodReadiness(date){
+  async function requireEodReadiness(date,onProgress){
     const startedAt=Date.now();
     const maxWaitMs=8*60*1000;
     const pollIntervalMs=2500;
@@ -895,7 +895,12 @@
     while(Date.now()-startedAt<=maxWaitMs){
       readiness=await checkEodReadiness(date);
       window.__badocLastEodReadiness=readiness;
-      if(readiness.complete)return readiness;
+      if(readiness.complete){
+        if(typeof onProgress==="function")onProgress({complete:true,date,missing:[],elapsedMs:Date.now()-startedAt});
+        return readiness;
+      }
+      const elapsedMs=Date.now()-startedAt;
+      if(typeof onProgress==="function")onProgress({complete:false,date,missing:readiness.missing||[],elapsedMs,sources:readiness.sources||{}});
       // Wait for the actual EOD menu data sources to finish loading. This does
       // not trigger Sync All or any external import; it only rechecks live state.
       await new Promise(resolve=>setTimeout(resolve,pollIntervalMs));
@@ -905,8 +910,8 @@
   }
 
   // v40: preflight preview for manual Capture Now. Existing date records are updated in place (upsert), not stacked.
-  window.__badocPreviewDailyCapture=async function(date=dayKey()){
-    const readiness=await requireEodReadiness(date);
+  window.__badocPreviewDailyCapture=async function(date=dayKey(),onProgress){
+    const readiness=await requireEodReadiness(date,onProgress);
     const snapshot=buildSnapshot(date,true,readiness);
     const existing=await loadSnapshot(date);
     const m=snapshot.metrics||{};
@@ -1262,8 +1267,9 @@
       // Only save while the shared data provably belongs to TODAY (the 12 AM reset
       // already ran for today). A stale marker means uploads may still hold the
       // previous day; saving them under today's date would corrupt Daily History.
-      if(await readSharedResetMarkerDate()!==date){
-        window.__badocEodAutosaveLast={at:Date.now(),ok:false,skipped:"reset marker is not "+date};
+      const sharedResetDate=await readSharedResetMarkerDate();
+      if(sharedResetDate!==date){
+        window.__badocEodAutosaveLast={at:Date.now(),ok:false,skipped:"shared reset marker is "+(sharedResetDate||"missing")+"; expected "+date};
         return false;
       }
       if(!(await window.BadocCloud.claim("eod-autosave-"+date,autosaveOwner(),AUTOSAVE_LOCK_TTL_MS)))return false;
@@ -1571,7 +1577,19 @@
       const automationDate=String(window.__BADOC_GITHUB_AUTOMATION_EOD_DATE||"").trim();
       const d=isDate(automationDate)?automationDate:todayDate();
       try{
-        const preview=await window.__badocPreviewDailyCapture(d);
+        const preview=await window.__badocPreviewDailyCapture(d,state=>{
+          if(state.complete){
+            captureBtn.textContent="✓ Sources ready — preparing review…";
+            captureBtn.title="All required EOD sources passed verification.";
+            return;
+          }
+          const missing=Array.isArray(state.missing)?state.missing:[];
+          const first=missing[0]||"Waiting for source verification";
+          const extra=Math.max(0,missing.length-1);
+          captureBtn.textContent="Waiting: "+first.split(":")[0]+(extra?" +"+extra:"");
+          captureBtn.title="EOD readiness check for "+d+" ("+Math.floor(state.elapsedMs/1000)+"s elapsed):\\n"+(missing.length?missing.join("\\n"):"Waiting for required data sources.");
+        });
+        captureBtn.textContent="Reviewing verified preview…";
         const approved=await showCaptureDialog({
           title:"Review Capture Now",subtitle:"Check today\'s figures before saving anything.",
           confirm:true,confirmLabel:"Confirm Capture",cancelLabel:"Cancel",
