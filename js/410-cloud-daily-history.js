@@ -1587,7 +1587,7 @@
           const first=missing[0]||"Waiting for source verification";
           const extra=Math.max(0,missing.length-1);
           captureBtn.textContent="Waiting: "+first.split(":")[0]+(extra?" +"+extra:"");
-          captureBtn.title="EOD readiness check for "+d+" ("+Math.floor(state.elapsedMs/1000)+"s elapsed):\\n"+(missing.length?missing.join("\\n"):"Waiting for required data sources.");
+          captureBtn.title="EOD readiness check for "+d+" ("+Math.floor(state.elapsedMs/1000)+"s elapsed):\n"+(missing.length?missing.join("\n"):"Waiting for required data sources.");
         });
         captureBtn.textContent="Reviewing verified preview…";
         const approved=await showCaptureDialog({
