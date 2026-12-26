@@ -148,8 +148,17 @@
     if(generation!==previousGeneration)window.__badocCfr1ResetObservedAt=Date.now();
     window.__badocCfr1ResetGeneration=generation;
     window.__badocCfr1ResetPending=state?.resetPending===true;
-    if(window.__badocCfr1ResetPending)return null;
-    if(state?.ledger&&typeof state.ledger==="object")return {...state.ledger,_resetGeneration:generation,_ledgerRevision:Number(state.ledgerRevision||0)};
+    if(window.__badocCfr1ResetPending){
+      if(generation>0)window.__badocCfr1AwaitingFullSyncGeneration=generation;
+      return null;
+    }
+    if(state?.ledger&&typeof state.ledger==="object"){
+      window.__badocCfr1AwaitingFullSyncGeneration=-1;
+      return {...state.ledger,_resetGeneration:generation,_ledgerRevision:Number(state.ledgerRevision||0)};
+    }
+    // A reset deliberately leaves no cloud ledger. Keep CFR1 membership
+    // disabled until a complete post-reset Sync All has refreshed every source.
+    if(generation>0)window.__badocCfr1AwaitingFullSyncGeneration=generation;
     // A fresh page can render an empty local ledger before this async cloud
     // read finishes. It is safe to advance only an empty ledger to the current
     // generation; never re-stamp a populated pre-reset membership snapshot.
@@ -312,6 +321,8 @@
         // beginCfr1Reset returns only after the fenced reset marker committed.
         // Its returned generation is the transaction result, not a cached read.
         window.__badocCfr1ResetGeneration=Number(lease.resetGeneration||0);
+        window.__badocCfr1ResetObservedAt=Date.now();
+        window.__badocCfr1AwaitingFullSyncGeneration=window.__badocCfr1ResetGeneration;
 
         // Remove the legacy object as a migration cleanup. The compact RTDB
         // marker is authoritative even if this old object cleanup is deferred.
