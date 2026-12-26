@@ -341,7 +341,19 @@ try {
     console.log('CLEAR PRIORITY: the paired Daily History + CFR capture already passed cloud read-back. Reusing it and skipping another refresh.');
   }
 
-  // Load the actual EOD Data menu before using its Capture Now control.
+  // Follow the operator's requested sequence: open Actual Scanned by Riders,
+  // allow its cloud-backed table to settle for 30 seconds, then open EOD Data.
+  const actualScannedNav=page.locator('button[data-page="actualScannedByRiders"]');
+  await withHardDeadline(actualScannedNav.click(), "open Actual Scanned by Riders");
+  await waitForPageCondition(() => {
+    const node=document.getElementById("actualScannedByRiders");
+    return !!(node && node.classList.contains("active") &&
+      document.getElementById("pageTitle")?.textContent.trim()==="Actual Scanned by Riders");
+  }, 30000, "Actual Scanned by Riders page to open");
+  console.log("Actual Scanned by Riders opened; waiting 30 seconds for its data to settle.");
+  await withHardDeadline(sleep(30000), "Actual Scanned by Riders 30-second wait");
+
+  // Open EOD Data and allow its menu/table to load for 30 seconds before Capture Now.
   const eodNav=page.locator('button[data-page="dailyHistory"]');
   await withHardDeadline(eodNav.click(), "open EOD Data menu");
   await waitForPageCondition(() => {
@@ -350,27 +362,18 @@ try {
     return !!(pageNode && pageNode.classList.contains("active") && host &&
       !host.querySelector(".dh2-skel") && document.getElementById("pageTitle")?.textContent.trim()==="EOD Data");
   }, 60000, "EOD Data menu to open and render");
-  console.log("EOD Data menu is open; waiting for the page refresh and data readiness.");
-  await withHardDeadline(page.locator("#dailyHistoryRefreshBtn").click(), "refresh EOD Data menu");
-  await waitForPageCondition(() => {
-    const button=document.getElementById("dailyHistoryRefreshBtn");
-    return !!button && !button.disabled;
-  }, 60000, "EOD Data menu refresh to finish");
-  const refreshState=await pageEvalBeforeCutoff(() => ({
-    label:document.getElementById("dailyHistoryRefreshBtn")?.textContent.trim()||"",
-    warning:String(window.__badocDailyHistoryListWarning||"")
-  }), undefined, "check EOD Data menu refresh result");
-  if(refreshState.warning || /Partial Refresh|Refresh Failed|Not Captured/.test(refreshState.label)) {
-    throw new Error("EOD Data menu did not finish loading cleanly: "+(refreshState.warning||refreshState.label));
-  }
+  console.log("EOD Data menu opened; waiting 30 seconds before Capture Now.");
+  await withHardDeadline(sleep(30000), "EOD Data 30-second wait");
   if(shouldCapture) {
-    await waitForPageCondition(async date => {
-      const readiness=await window.__badocCheckEodReadiness(date);
-      return !!(readiness && readiness.complete===true);
-    }, 8 * 60 * 1000, "EOD Data page sources to become ready", operationalDate);
-    console.log("EOD Data page finished loading and its required sources passed readiness checks.");
+    const readiness=await pageEvalBeforeCutoff(async date => {
+      return await window.__badocCheckEodReadiness(date);
+    }, operationalDate, "check EOD Data readiness");
+    if(!readiness || readiness.complete!==true) {
+      throw new Error("EOD readiness is incomplete after the required 30-second waits: "+JSON.stringify(readiness));
+    }
+    console.log("EOD Data sources passed readiness checks after the 30-second wait.");
   } else {
-    console.log("EOD Data page loaded; the existing cloud-verified EOD pair will be reused without rebuilding it from the new day.");
+    console.log("EOD Data menu loaded; the existing cloud-verified EOD pair will be reused without rebuilding it from the new day.");
   }
 
   if (shouldCapture) {
