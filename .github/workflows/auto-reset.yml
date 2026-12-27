@@ -2,8 +2,10 @@ name: Badoc Hub 11 PM EOD save + operational reset (Manila)
 
 on:
   schedule:
-    # Start the dashboard sequence at 11 PM Manila; later entries are retries/recovery.
-    - cron: '0 15 * * *'   # 11:00 PM Manila — primary EOD save + operational reset
+    # Start a standby runner at 6:07 PM Manila. The script holds it until 11 PM,
+    # so GitHub's delayed cron dispatch has several hours of buffer.
+    - cron: '7 10 * * *'   # 6:07 PM Manila — early standby; dashboard sequence begins at 11 PM
+    - cron: '0 15 * * *'   # 11:00 PM Manila — fallback primary EOD save + operational reset
     - cron: '25 15 * * *'  # 11:25 PM Manila — retry
     - cron: '45 15 * * *'  # 11:45 PM Manila — retry
     - cron: '55 15 * * *'  # 11:55 PM Manila — final pre-midnight retry
