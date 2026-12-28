@@ -2021,7 +2021,7 @@ test('free GitHub Actions EOD schedule starts independent early standby runners 
   assert.doesNotMatch(workflow,/^concurrency:/m,'Firebase shared reset locks arbitrate independent runners');
 });
 
-test('Sync Now removes the 3:59 AM slot and coalesces missed runs into one latest catch-up',()=>{
+test('Pickup Sync Now removes the 3:59 AM slot and coalesces missed runs into one latest catch-up',()=>{
   const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
   const schedule=syncAll.match(/const SCHEDULE=\[([\s\S]*?)\];/);
   assert.ok(schedule,'Sync Now schedule exists');
