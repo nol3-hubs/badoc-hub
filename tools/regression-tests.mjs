@@ -34,14 +34,15 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
   assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
-  assert.match(indexHtml,/Copy only Planning Board Delivering parcels with COD still pending; adds COD Pending\./);
-  assert.match(indexHtml,/including partially collected riders/);
-  for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
+  assert.match(indexHtml,/data-finance-live-view/);
+  assert.match(indexHtml,/Collection monitoring results are displayed below/);
+  assert.match(indexHtml,/data-report-copy="finance-spx-sync-all"/);
   assert.match(indexHtml,/data-report-copy="finance-spx-eod">⧉ Copy SPM/);
-  assert.match(indexHtml,/data-report-copy="finance-spx-spm">⧉ Copy EOD/);
-  const financeButtonsHtml=indexHtml.slice(indexHtml.indexOf('data-report-panel="finance"'),indexHtml.indexOf('id="kpi"'));
-  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spm">⧉ Copy EOD')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ Copy SPP'));
-  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ Copy SPM'));
+  assert.doesNotMatch(indexHtml,/data-report-copy="finance-spx-spp"|data-report-copy="finance-spx-spm"/);
+  assert.match(reportsRuntime,/function financeSpXRenderLiveViews\(\)/);
+  assert.match(reportsRuntime,/function financeSppPendingRiderSummary\(rows\)/);
+  assert.match(reportsRuntime,/function financeEodPartialRiderRows\(rows\)/);
+  assert.match(reportsRuntime,/financeSpXRenderLiveViews\(\);/);
 
   assert.ok(reportsRuntime.includes('{eod:"SPM",spp:"SPP",spm:"EOD"}'));
   assert.ok(reportsRuntime.includes("window.__badocOperationModalDismiss?.();"));
@@ -177,7 +178,9 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.match(operationModal,/window\.__badocOperationModalDismiss=function/);
   assert.ok(reportsRuntime.includes("const cached=financeSpXPrepareCachedResult(data);"),"Finance Sync All prepares each report before it becomes copyable");
   assert.ok(reportsRuntime.includes("financeSpXCachedResults[reportKey]=cached;"),"Finance Sync All stores the prepared report rows");
-  assert.ok(reportsRuntime.includes("await copyText(button,cached.payload,cached.copySuccessMessage);"),"Finance buttons copy the previously prepared payload");
+  assert.ok(reportsRuntime.includes("await copyText(button,cached.payload,cached.copySuccessMessage);"),"Fee Ticket button preserves the existing copy flow");
+  assert.ok(reportsRuntime.includes("financeSpXRenderLiveViews();"),"Finance sync renders collection tables without requiring a copy action");
+  assert.ok(reportsRuntime.includes("reportKey,label,date:selectedDate,payload,rows,rowCount:rows.length"),"Cached Finance results retain rows for live display");
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
     const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
     assert.match(job,/financeExportRoot=await waitFor/);
