@@ -1072,10 +1072,12 @@ window.updateOperationProgress=function(){
   // Parcel Count + Assigned Today population, not the Today's Volume snapshot.
   // Blank and prior-day pickup timestamps remain eligible unless the current
   // station received timestamp is today at or after 3:00 PM.
-  // Exemptions do not remove parcels from the Backlogs population.
+  // Misrouted parcels stay in Misrouted Parcels and are excluded from Backlogs.
+  // Exemptions do not remove otherwise-valid parcels from the Backlogs population.
   const backlogTnKeys=new Set();
   backlogSourceRows.forEach(row=>{
     if(!row)return;
+    if(String(row._area??"").trim().toUpperCase()==="MISROUTED")return;
     const key=tnKey(spxTN(row));
     if(!key)return;
     const receivedAt=manilaStamp(rowTimestamp(row,"received"));
@@ -1315,7 +1317,7 @@ window.updateOperationProgress=function(){
     },
     backlogs:{
       count:backlogTnKeys.size,rows:backlogDetailRows,
-      note:"Unique current parcel TNs without a Pick Up Time dated today in Manila. Blank and prior-day pickup timestamps remain in Backlogs."
+      note:"Unique valid current parcel TNs without a Pick Up Time dated today in Manila. Misrouted parcels are excluded. Blank and prior-day pickup timestamps remain in Backlogs."
     },
     redelivery:{
       count:redeliveryCardTotal,rows:redeliveryDetailRows,
