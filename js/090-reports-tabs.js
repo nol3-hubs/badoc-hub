@@ -849,7 +849,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           const message=failed.length
             ?"Sync finished with "+completed.length+"/3 report(s) ready. "+(readyText?readyText+". ":"")+
               "Failed: "+failedText+". Run Sync All again to retry."
-            :"All 3 Finance reports synced for "+state.date+". "+readyText+". Click EOD, SPP, or SPM to copy.";
+            :"All 3 Finance reports synced for "+state.date+". "+readyText+". Live Finance tables below are refreshed.";
           setStatus(button,message,failed.length?"warn":"success");
           window.__badocOperationModalFinish?.(
             failed.length?"Finance Sync Completed with Warnings":"Finance Sync All Complete",
@@ -905,6 +905,117 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           setTimeout(financeSpXRunNextSync,500);
         }
       }
+      function financeLiveHtml(value){
+        return String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+      }
+      function financeLiveValue(row,aliases){
+        const keys=Object.keys(row||{});
+        for(const alias of aliases){
+          const key=keys.find(name=>financeLocalNorm(name)===financeLocalNorm(alias));
+          if(key)return row?.[key]??"";
+        }
+        return "";
+      }
+      function financeLiveNumber(value){
+        const raw=String(value??"").replace(/[₱,\s]/g,"").trim();
+        if(!raw)return 0;
+        const parsed=Number(raw);
+        return Number.isFinite(parsed)?parsed:0;
+      }
+      function financeLiveMoney(value){
+        return new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0);
+      }
+      function financeLiveTable(headers,rows,emptyText){
+        if(!rows.length)return '<div class="finance-live-empty-row">'+financeLiveHtml(emptyText)+'</div>';
+        return '<div class="finance-live-table-wrap"><table class="finance-live-table"><thead><tr>'+
+          headers.map(header=>'<th>'+financeLiveHtml(header)+'</th>').join("")+
+          '</tr></thead><tbody>'+
+          rows.map(row=>'<tr>'+row.map((cell,index)=>'<td'+(index>=3?' class="is-numeric"':'')+'>'+financeLiveHtml(cell)+'</td>').join("")+'</tr>').join("")+
+          '</tbody></table></div>';
+      }
+      function financeSppPendingRiderSummary(rows){
+        const groups=new Map();
+        (Array.isArray(rows)?rows:[]).forEach(row=>{
+          const id=String(financeLiveValue(row,["COD Driver ID","COD Driver Id"])||"").trim();
+          const name=String(financeLiveValue(row,["COD Driver","COD Driver Name","Rider Name"])||"").trim()||"Unassigned / no COD rider";
+          const key=(id||name).toUpperCase();
+          if(!groups.has(key))groups.set(key,{id,name,parcels:0,cod:0,collected:0,pending:0});
+          const group=groups.get(key);
+          group.parcels++;
+          group.cod+=financeLiveNumber(financeLiveValue(row,["COD Amount"]));
+          group.collected+=financeLiveNumber(financeLiveValue(row,["COD Collected"]));
+          const pending=financeLiveValue(row,["COD Pending"]);
+          group.pending+=pending!==""?financeLiveNumber(pending):Math.max(0,financeLiveNumber(financeLiveValue(row,["COD Amount"]))-financeLiveNumber(financeLiveValue(row,["COD Collected"])));
+        });
+        return Array.from(groups.values()).sort((a,b)=>b.pending-a.pending||a.name.localeCompare(b.name,undefined,{sensitivity:"base"}));
+      }
+      function financeEodPartialRiderRows(rows){
+        if(!Array.isArray(rows)||!rows.length)return [];
+        return rows.filter(row=>String(financeLiveValue(row,["Collection Status"])).trim().toUpperCase()==="PARTIALLY COLLECTED")
+          .map(row=>{
+            const cod=financeLiveNumber(financeLiveValue(row,["COD Amount"]));
+            const collected=financeLiveNumber(financeLiveValue(row,["COD Collected"]));
+            const pendingSubmission=financeLiveValue(row,["COD Pending Submission"]);
+            const pendingApproval=financeLiveValue(row,["COD Pending Approval"]);
+            const hasPendingParts=pendingSubmission!==""||pendingApproval!=="";
+            return {
+              id:String(financeLiveValue(row,["Driver Id","Driver ID"])||"").trim(),
+              name:String(financeLiveValue(row,["Driver Name","Driver","Rider Name"])||"").trim()||"Unknown rider",
+              status:"Partially Collected",
+              cod,collected,
+              pending:hasPendingParts
+                ?financeLiveNumber(pendingSubmission)+financeLiveNumber(pendingApproval)
+                :Math.max(0,cod-collected)
+            };
+          })
+          .sort((a,b)=>b.pending-a.pending||a.name.localeCompare(b.name,undefined,{sensitivity:"base"}));
+      }
+      function financeSpXRenderLiveViews(){
+        const host=root.querySelector("[data-finance-live-view]");
+        if(!host)return;
+        const spp=financeSpXCachedResults.spp;
+        const eod=financeSpXCachedResults.spm;
+        if(!spp&&!eod){
+          host.innerHTML='<div class="finance-live-empty">Press <strong>Sync All</strong> to load the latest EOD and SPP collection data. Results will appear here—nothing needs to be copied.</div>';
+          return;
+        }
+        const pendingRows=financeSppPendingRiderSummary(spp?.rows||[]);
+        const partialRows=financeEodPartialRiderRows(eod?.rows||[]);
+        const pendingParcels=(spp?.rows||[]).length;
+        const pendingRiders=pendingRows.length;
+        const pendingAmount=pendingRows.reduce((sum,row)=>sum+row.pending,0);
+        const partialAmount=partialRows.reduce((sum,row)=>sum+row.pending,0);
+        const pendingSection=spp
+          ?'<section class="finance-live-section">'+
+            '<div class="finance-live-heading"><div><h4>Pending COD — Delivering</h4><p>Only parcels whose current Planning Board status is Delivering and whose COD balance is above zero.</p></div><span class="finance-live-count">'+pendingParcels.toLocaleString()+' parcels</span></div>'+
+            '<div class="finance-live-metrics">'+
+              '<div class="finance-live-metric"><strong>'+pendingRiders.toLocaleString()+'</strong><span>Riders with pending COD</span></div>'+
+              '<div class="finance-live-metric"><strong>'+pendingParcels.toLocaleString()+'</strong><span>Delivering parcels</span></div>'+
+              '<div class="finance-live-metric"><strong>'+financeLiveMoney(pendingAmount)+'</strong><span>Total COD pending</span></div>'+
+            '</div>'+
+            financeLiveTable(["COD Driver ID","Rider Name","Parcels","COD Amount","COD Collected","Pending COD"],
+              pendingRows.map(row=>[row.id||"—",row.name,row.parcels.toLocaleString(),financeLiveMoney(row.cod),financeLiveMoney(row.collected),financeLiveMoney(row.pending)]),
+              "No Delivering parcels have an outstanding COD balance.")+
+            '<div class="finance-live-source">Source: SPX SPP matched against current Planning Board status by tracking number.</div>'+
+          '</section>'
+          :'<section class="finance-live-section"><div class="finance-live-heading"><div><h4>Pending COD — Delivering</h4><p>Waiting for SPP data from Sync All.</p></div></div></section>';
+        const partialSection=eod
+          ?'<section class="finance-live-section">'+
+            '<div class="finance-live-heading"><div><h4>Partially Collected Riders</h4><p>Riders marked Partially Collected in the SPX EOD driver-account report.</p></div><span class="finance-live-count">'+partialRows.length.toLocaleString()+' riders</span></div>'+
+            '<div class="finance-live-metrics">'+
+              '<div class="finance-live-metric"><strong>'+partialRows.length.toLocaleString()+'</strong><span>Partially collected riders</span></div>'+
+              '<div class="finance-live-metric"><strong>'+financeLiveMoney(partialAmount)+'</strong><span>Outstanding COD components</span></div>'+
+              '<div class="finance-live-metric"><strong>'+financeLiveMoney(partialRows.reduce((sum,row)=>sum+row.collected,0))+'</strong><span>COD collected</span></div>'+
+            '</div>'+
+            financeLiveTable(["Driver ID","Rider Name","Collection Status","COD Amount","COD Collected","COD Pending"],
+              partialRows.map(row=>[row.id||"—",row.name,row.status,financeLiveMoney(row.cod),financeLiveMoney(row.collected),financeLiveMoney(row.pending)]),
+              "No partially collected riders were returned by the EOD report.")+
+            '<div class="finance-live-source">Source: SPX EOD driver-account report. Pending uses Pending Submission + Pending Approval when supplied; otherwise COD Amount − COD Collected.</div>'+
+          '</section>'
+          :'<section class="finance-live-section"><div class="finance-live-heading"><div><h4>Partially Collected Riders</h4><p>Waiting for EOD data from Sync All.</p></div></div></section>';
+        host.innerHTML=pendingSection+partialSection;
+      }
+
       function financeSpXPrepareCachedResult(data){
         const reportKey=String(data.reportKey||"");
         const selectedDate=String(data.selectedDate||financeSpXSyncAllState?.date||"");
@@ -926,13 +1037,13 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         const summary=reportKey==="spp"
           ?"Planning Board Delivering only · COD Pending = COD Amount − COD Collected"
           :reportKey==="spm"
-            ?"10 columns · no headers · Rider Name A–Z · Collection Status"
+            ?"Partially Collected rider view · SPX Collection Status"
             :"13 columns · Updated time = selected date · Approved only · Driver A–Z";
         const copySuccessMessage=rows.length
           ?"Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · "+summary:" for "+selectedDate+" · "+summary)+" · "+String(data.fileName||"SPX export")+"."
           :"No matching "+label+" rows were found in the synced SPX export.";
         return {
-          reportKey,label,date:selectedDate,payload,rowCount:rows.length,
+          reportKey,label,date:selectedDate,payload,rows,rowCount:rows.length,
           rawCount:Number(local.rawCount)||rawRows.length,
           fileName:String(data.fileName||"SPX export"),
           filterSummary:String(local.summary||summary),
@@ -953,6 +1064,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           const ready=await ensureBridge();
           if(!ready)throw new Error("Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.");
           ["eod","spp","spm"].forEach(key=>{delete financeSpXCachedResults[key];});
+          financeSpXRenderLiveViews();
           financeSpXReportPending=true;
           financeSpXSyncAllState={
             button,date,nextIndex:0,active:null,completed:[],failed:[],
@@ -1252,6 +1364,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             try{
               const cached=financeSpXPrepareCachedResult(data);
               financeSpXCachedResults[reportKey]=cached;
+              financeSpXRenderLiveViews();
               state.completed.push({label:cached.label,rowCount:cached.rowCount,fileName:cached.fileName});
               const copyButton=root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
               if(copyButton){
