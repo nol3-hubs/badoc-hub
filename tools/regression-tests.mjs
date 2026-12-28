@@ -156,8 +156,8 @@ test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metri
 });
 
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
-  assert.match(indexHtml,/Pending COD — Delivering/);
-  assert.match(indexHtml,/Partially Collected Riders/);
+  assert.match(reportsRuntime,/Pending COD — Delivering/);
+  assert.match(reportsRuntime,/Partially Collected Riders/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
   assert.ok(reportsRuntime.includes("function financeEodCopyRows(rows,selectedDate)"));
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
