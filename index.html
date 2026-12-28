@@ -709,8 +709,8 @@
 
       <div id="report-panel-finance" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-finance" data-report-panel="finance" hidden>
         <div class="reports-panel-heading">
-          <div><span class="reports-panel-icon" aria-hidden="true">₱</span><div><h3>Finance</h3><p>Sync EOD, SPP, and SPM from SPX once, then copy each prepared result below.</p></div></div>
-          <span class="reports-category-count">1 sync + 3 copies</span>
+          <div><span class="reports-panel-icon" aria-hidden="true">₱</span><div><h3>Finance</h3><p>Sync EOD, SPP, and SPM from SPX. Collection monitoring results are displayed below.</p></div></div>
+          <span class="reports-category-count">1 sync · 2 live views · 1 export</span>
         </div>
         <div class="reports-group">
           <div class="reports-group-heading">
@@ -720,25 +720,19 @@
               <button type="button" class="reports-finance-sync-btn" data-report-copy="finance-spx-sync-all">↻ Sync All</button>
             </div>
           </div>
-          <div class="reports-copy-grid">
+          <div class="reports-copy-grid finance-spx-utility-grid">
             <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▤</span><div><span class="reports-action-type">DRIVER ACCOUNT</span><p>Copy synced driver-account rows with Collection Status, including partially collected riders.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spm">⧉ Copy EOD</button>
-            </article>
-            <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">▧</span><div><span class="reports-action-type">RAW EXPORT</span><p>Copy only Planning Board Delivering parcels with COD still pending; adds COD Pending.</p></div></div>
-              <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-spp">⧉ Copy SPP</button>
-            </article>
-            <article class="reports-action-card">
-              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">₱</span><div><span class="reports-action-type">FEE TICKET</span><p>Copy synced rows for the selected Manila date and Approved status.</p></div></div>
+              <div class="reports-action-head"><span class="reports-action-icon" aria-hidden="true">₱</span><div><span class="reports-action-type">FEE TICKET · SPM</span><p>Copy approved fee-ticket rows for the selected Manila date.</p></div></div>
               <button type="button" class="reports-copy-btn" data-report-copy="finance-spx-eod">⧉ Copy SPM</button>
             </article>
           </div>
-          <div class="reports-source-note">Sync All reuses your existing signed-in SPX session. EOD, SPP, and SPM buttons only copy previously synced results.</div>
+          <div class="reports-source-note">Sync All refreshes the two collection tables below. Pending COD is matched to the live Planning Board Delivering status. No spreadsheet copy is needed to review rider balances.</div>
+        </div>
+        <div class="finance-live-view" data-finance-live-view aria-live="polite">
+          <div class="finance-live-empty">Press <strong>Sync All</strong> to load the latest EOD and SPP collection data. Results will appear here—nothing needs to be copied.</div>
         </div>
         <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
       </div>
-
       <div id="report-panel-messenger-seatalk" class="reports-panel" role="tabpanel" aria-labelledby="report-tab-messenger-seatalk" data-report-panel="messenger-seatalk" hidden>
         <div class="reports-panel-heading">
           <div><span class="reports-panel-icon" aria-hidden="true">✉</span><div><h3>Messenger / SeaTalk Report</h3><p>Report content area — blank for now.</p></div></div>
