@@ -740,3 +740,5 @@ html[data-theme="dark"] #reports .reports-copy-status[data-state="error"] {
   #reports .finance-live-metrics { grid-template-columns: 1fr; }
   #reports .finance-live-heading { flex-direction: column; }
 }
+
+/* Finance live collection tables — served with a fresh cache version. */
