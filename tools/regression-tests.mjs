@@ -175,13 +175,9 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes('payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(operationModal,/window\.__badocOperationModalDismiss=function/);
-  const financeCopyIndex=reportsRuntime.indexOf("const copied=await copyText(button,payload,copySuccessMessage);");
-  const financeDismissIndex=reportsRuntime.indexOf("window.__badocOperationModalDismiss?.();",financeCopyIndex);
-  assert.ok(financeCopyIndex>=0&&financeDismissIndex>financeCopyIndex,"SPX Finance completion modal must dismiss only after successful automatic copying");
-  const financeSuccessFlow=reportsRuntime.slice(financeCopyIndex,financeDismissIndex);
-  assert.doesNotMatch(financeSuccessFlow,/__badocOperationModalSetCopy/,"SPX Finance must not offer a second manual Copy Rows action after auto-copy");
-  assert.match(financeSuccessFlow,/const copied=await copyText\(button,payload,copySuccessMessage\);/,"SPX Finance auto-copy remains enabled");
-  assert.doesNotMatch(financeSuccessFlow,/Copy "\+rows\.length/,"Finance completion must not expose a second Copy Rows prompt");
+  assert.ok(reportsRuntime.includes("const cached=financeSpXPrepareCachedResult(data);"),"Finance Sync All prepares each report before it becomes copyable");
+  assert.ok(reportsRuntime.includes("financeSpXCachedResults[reportKey]=cached;"),"Finance Sync All stores the prepared report rows");
+  assert.ok(reportsRuntime.includes("await copyText(button,cached.payload,cached.copySuccessMessage);"),"Finance buttons copy the previously prepared payload");
   for(const [source,api] of [[financeChrome,"chrome"],[financeFirefox,"extApi"]]){
     const job=source.slice(source.indexOf("async function runFinanceSpxExportJob(job) {"),source.indexOf("async function runParcelSecondaryJob(job) {"));
     assert.match(job,/financeExportRoot=await waitFor/);
