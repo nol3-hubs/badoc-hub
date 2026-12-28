@@ -172,7 +172,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes("return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);"));
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,selectedDate):rows;'));
   assert.ok(reportsRuntime.includes('const copyMatrix=reportKey==="spm"?financeEodCopyMatrix(rows,selectedDate):null;'));
-  assert.ok(reportsRuntime.includes('const payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
+  assert.ok(reportsRuntime.includes('payload=reportKey==="spm"?financeEodMatrixToTsv(copyMatrix):rowsToTsv(copyRows);'));
   assert.ok(!reportsRuntime.includes("financeSpmCopyRows"));
   assert.match(operationModal,/window\.__badocOperationModalDismiss=function/);
   const financeCopyIndex=reportsRuntime.indexOf("const copied=await copyText(button,payload,copySuccessMessage);");
