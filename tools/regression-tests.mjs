@@ -160,6 +160,9 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
   assert.match(reportsRuntime,/aName\.localeCompare\(bName,undefined,\{numeric:true,sensitivity:"base"\}\)/);
   assert.ok(reportsRuntime.includes("function financeRowsForCopy(rawRows,reportKey,selectedDate)"));
+  assert.ok(reportsRuntime.includes("function financeSppFilterDeliveringPendingCod(rows,planningRows)"));
+  assert.match(reportsRuntime,/getParcelCountRows\(\).*financeSppFilterDeliveringPendingCod/s);
+  assert.ok(reportsRuntime.includes("Planning Board status = Delivering"));
   assert.ok(reportsRuntime.includes('if(reportKey==="spp"||reportKey==="spm"){'));
   assert.ok(reportsRuntime.includes("All downloaded SPX rows and original columns copied without local filtering."));
   assert.ok(reportsRuntime.includes("no local date or QRPH filtering"));
@@ -341,6 +344,24 @@ test('Finance local filters apply Updated time plus Approved for SPM and preserv
   assert.equal(spp.rows[1]['Extra source column'],'keep,2','SPP preserves original cell values');
   assert.throws(()=>context.filterFinanceRowsLocally(sppRows,'spp','2026-12-20'),/Unknown Finance report type/,'SPP must not fall back to the obsolete QRPH/date filter');
 
+  const planningRows=[
+    {'SLS Tracking Number':'PH-DELIVERING-01','Parcel Status To':'DELIVERING'},
+    {'SLS Tracking Number':'PH-DELIVERING-02','Parcel Status To':'DELIVERING'},
+    {'SLS Tracking Number':'PH-RECEIVED-03','Parcel Status To':'RECEIVED'}
+  ];
+  const sppPendingRows=[
+    {'SPX Tracking Number':'PH-DELIVERING-01','SLS Tracking Number':'PH-DELIVERING-01','COD Amount':'350','COD Collected':'120','Total Pending':'900','Extra source column':'keep'},
+    {'SPX Tracking Number':'PH-DELIVERING-02','SLS Tracking Number':'PH-DELIVERING-02','COD Amount':'250','COD Collected':'250','Total Pending':'0'},
+    {'SPX Tracking Number':'PH-RECEIVED-03','SLS Tracking Number':'PH-RECEIVED-03','COD Amount':'500','COD Collected':'0','Total Pending':'500'}
+  ];
+  const sppPending=context.financeSppFilterDeliveringPendingCod(sppPendingRows,planningRows);
+  assert.equal(sppPending.rawCount,3);
+  assert.equal(sppPending.matchedCount,1,'SPP keeps only Planning Board Delivering parcels with unpaid COD');
+  assert.equal(sppPending.rows[0]['COD Pending'],'230','COD Pending is COD Amount minus COD Collected, not Total Pending');
+  assert.equal(sppPending.rows[0]['Planning Board Status'],'DELIVERING');
+  assert.equal(sppPending.rows[0]['Extra source column'],'keep','SPP preserves the source data while appending calculated columns');
+  assert.throws(()=>context.financeSppFilterDeliveringPendingCod(sppPendingRows,[]),/Planning Board parcel data is unavailable/);
+
   const eodSourceRows=[
     {'Date':'2026-12-20','Collection Status':'Fully Collected','OID':'1'},
     {'Date':'2026-12-20','Collection Status':'Partially Collected','OID':'2'},
@@ -373,14 +394,14 @@ test('Finance local filters apply Updated time plus Approved for SPM and preserv
   assert.deepEqual(Array.from(eodDownload.rows,row=>row['Pending Collection Reason']),['34','134'],'EOD retains trailing source fields until the output projection is built');
   const eodMatrix=context.financeEodCopyMatrix([...driverAccountRows].reverse(),'2026-12-20');
   assert.deepEqual(Array.from(eodMatrix,row=>Array.from(row)),[
-    ['12-20-2026','Badoc Hub',1,'12-20-2026','379949','Mark Andrew Pascion Saludez','17628','19','29'],
-    ['12-20-2026','Badoc Hub',2,'12-20-2026','384001','Roderick Evangelista Valido','36187','119','129']
-  ],'EOD copies nine columns in the requested order, dates and hub label, sorted Rider Name A–Z and numbered after sorting');
+    ['12-20-2026','Badoc Hub',1,'12-20-2026','379949','Mark Andrew Pascion Saludez','17628','19','29','Fully Collected'],
+    ['12-20-2026','Badoc Hub',2,'12-20-2026','384001','Roderick Evangelista Valido','36187','119','129','Partially Collected']
+  ],'EOD copies ten columns including Collection Status, keeping partially collected riders visible');
   const eodTsv=context.financeEodMatrixToTsv(eodMatrix);
   assert.equal(eodTsv.split('\r\n').length,2,'EOD clipboard payload contains only data rows');
   assert.ok(eodTsv.startsWith('12-20-2026\tBadoc Hub\t1'),'EOD clipboard starts with the first dated data row, without headers');
   assert.ok(!eodTsv.startsWith('Driver Id'),'EOD clipboard does not include a header row');
-  assert.equal(eodTsv.split('\r\n')[0].split('\t').length,9,'EOD clipboard rows have exactly nine columns');
+  assert.equal(eodTsv.split('\r\n')[0].split('\t').length,10,'EOD clipboard rows have exactly ten columns including Collection Status');
   const spmLabelStillUsesExistingPath=context.financeRowsForCopy([
     {'Updated time':'12/20/2026 10:00','Status':'Approved','Ticket no.':'T1','OID':'1'},
     {'Updated time':'12/19/2026 10:00','Status':'Approved','Ticket no.':'T2','OID':'2'}
