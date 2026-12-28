@@ -359,7 +359,6 @@
   const SCHEDULE_KEY="badoc_sync_all_schedule_v1";
   const SCHEDULE=[
     {id:"planning-0355",time:"03:55",label:"3:55 AM · Planning"},
-    {id:"cfr1-0359",time:"03:59",label:"3:59 AM · CFR1"},
     {id:"after-dispatch",time:"10:00",label:"10:00 AM · After Dispatch"},
     {id:"afternoon",time:"14:00",label:"2:00 PM · Additional sync"},
     {id:"eod",time:"21:00",label:"9:00 PM · EOD"},
@@ -378,6 +377,24 @@
     scheduleProcessing=true;
     try{
       const now=manilaNow(),log=readScheduleLog(),today=log[now.date]||(log[now.date]={});
+      // If the dashboard opens late (or the bridge reconnects late), do not
+      // replay every missed Sync Now slot in sequence. Keep only the latest
+      // due slot for one catch-up run and record older due slots as superseded.
+      const dueSlots=SCHEDULE.filter(slot=>{
+        const [hour,minute]=slot.time.split(":").map(Number);
+        return now.minute>=hour*60+minute&&!today[slot.id];
+      });
+      if(dueSlots.length>1){
+        const latestDue=dueSlots[dueSlots.length-1];
+        const skippedAt=Date.now();
+        dueSlots.slice(0,-1).forEach(slot=>{
+          today[slot.id]={
+            attemptedAt:skippedAt,success:true,skipped:true,
+            reason:"Superseded by later scheduled Sync Now run ("+latestDue.label+")"
+          };
+        });
+        writeScheduleLog(log);
+      }
       for(const slot of SCHEDULE){
         const parts=slot.time.split(":").map(Number),due=parts[0]*60+parts[1];
         if(now.minute<due||today[slot.id])continue;
