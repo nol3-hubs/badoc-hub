@@ -37,11 +37,11 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   assert.match(indexHtml,/Copy only Planning Board Delivering parcels with COD still pending; adds COD Pending\./);
   assert.match(indexHtml,/including partially collected riders/);
   for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
-  assert.match(indexHtml,/data-report-copy="finance-spx-eod">⧉ SPM/);
-  assert.match(indexHtml,/data-report-copy="finance-spx-spm">⧉ EOD/);
+  assert.match(indexHtml,/data-report-copy="finance-spx-eod">⧉ Copy SPM/);
+  assert.match(indexHtml,/data-report-copy="finance-spx-spm">⧉ Copy EOD/);
   const financeButtonsHtml=indexHtml.slice(indexHtml.indexOf('data-report-panel="finance"'),indexHtml.indexOf('id="kpi"'));
-  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spm">⧉ EOD')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP'));
-  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ SPM'));
+  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spm">⧉ Copy EOD')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ Copy SPP'));
+  assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ Copy SPM'));
 
   assert.ok(reportsRuntime.includes('{eod:"SPM",spp:"SPP",spm:"EOD"}'));
   assert.ok(reportsRuntime.includes("window.__badocOperationModalDismiss?.();"));
@@ -167,7 +167,7 @@ test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
   assert.ok(reportsRuntime.includes("Planning Board status = Delivering"));
   assert.ok(reportsRuntime.includes('if(reportKey==="spp"||reportKey==="spm"){'));
   assert.ok(reportsRuntime.includes("All downloaded SPX rows and original columns copied without local filtering."));
-  assert.ok(reportsRuntime.includes("no local date or QRPH filtering"));
+  assert.ok(reportsRuntime.includes("COD Pending > 0 (COD Amount − COD Collected)"));
   assert.ok(reportsRuntime.includes('summary:"All downloaded SPX rows and original columns copied without local filtering."'));
   assert.ok(reportsRuntime.includes("return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);"));
   assert.ok(reportsRuntime.includes('const copyRows=reportKey==="eod"?financeEodCopyRows(rows,String(data.selectedDate||"")):rows;'));
