@@ -685,6 +685,66 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         return filterFinanceRowsLocally(rawRows,reportKey,selectedDate);
       }
 
+      function financeSppNormalizeTrackingNumber(value){
+        return String(value??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+      }
+      function financeSppTrackingNumbers(row){
+        const values=[
+          row?.["SLS Tracking Number"],row?.["SPX Tracking Number"],row?.["SPX TN"],
+          row?.["SPX TN/Tracking Number"],row?.["Tracking Number"],
+          row?.sls_tracking_number,row?.shipment_id
+        ];
+        return [...new Set(values.map(financeSppNormalizeTrackingNumber).filter(Boolean))];
+      }
+      function financeSppPlanningStatus(row){
+        const keys=["Parcel Status To","Status To","TO Status","To Status","Status To (Current)","Status"];
+        let value="";
+        for(const key of keys){
+          if(row&&Object.prototype.hasOwnProperty.call(row,key)&&String(row[key]??"").trim()){
+            value=String(row[key]).trim();
+            break;
+          }
+        }
+        if(!value){
+          const key=Object.keys(row||{}).find(name=>/parcel\s*status\s*to|status\s*to|to\s*status/i.test(name));
+          if(key)value=String(row[key]??"").trim();
+        }
+        return value.toUpperCase().replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
+      }
+      function financeSppFilterDeliveringPendingCod(rows,planningRows){
+        if(!Array.isArray(planningRows)||!planningRows.length){
+          throw new Error("Planning Board parcel data is unavailable. Load or refresh Planning Board data before copying SPP.");
+        }
+        const deliveringTns=new Set();
+        planningRows.forEach(row=>{
+          const status=financeSppPlanningStatus(row);
+          if(status!=="DELIVERING"&&status!=="LMHUB DELIVERING")return;
+          financeSppTrackingNumbers(row).forEach(tn=>deliveringTns.add(tn));
+        });
+        const filtered=[];
+        (Array.isArray(rows)?rows:[]).forEach(row=>{
+          if(!financeSppTrackingNumbers(row).some(tn=>deliveringTns.has(tn)))return;
+          const codText=String(row?.["COD Amount"]??"").trim();
+          const collectedText=String(row?.["COD Collected"]??"").trim();
+          if(!codText)return;
+          const codAmount=Number(codText);
+          const codCollected=collectedText?Number(collectedText):0;
+          if(!Number.isFinite(codAmount)||!Number.isFinite(codCollected))return;
+          const pending=Math.max(0,codAmount-codCollected);
+          if(pending<=0)return;
+          const clone={...row};
+          clone["Planning Board Status"]="DELIVERING";
+          clone["COD Pending"]=String(Number(pending.toFixed(5)));
+          filtered.push(clone);
+        });
+        return {
+          rows:filtered,
+          rawCount:Array.isArray(rows)?rows.length:0,
+          matchedCount:filtered.length,
+          summary:"Planning Board status = Delivering · COD Pending > 0 (COD Amount − COD Collected) · "+filtered.length.toLocaleString()+" of "+(Array.isArray(rows)?rows.length:0).toLocaleString()+" SPP row(s)"
+        };
+      }
+
       function financeEodCopyMatrix(rows,selectedDate){
         if(!Array.isArray(rows)||!rows.length)return [];
         const dateMatch=String(selectedDate||"").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -705,14 +765,16 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           riderName:resolve("Rider Name",["Driver Name","Rider Name","driver_name","rider_name"]),
           cod:resolve("COD Amount",["COD Amount","COD Total Amount","Total COD Amount","cod_amount","cod_total_amount","total_cod_amount"]),
           asf:resolve("ASF Amount",["ASF Amount","ASF Total Amount","Total ASF Amount","asf_amount","asf_total_amount","total_asf_amount"]),
-          rsf:resolve("RSF Amount",["RSF Amount","RSF Total Amount","Total RSF Amount","rsf_amount","rsf_total_amount","total_rsf_amount"])
+          rsf:resolve("RSF Amount",["RSF Amount","RSF Total Amount","Total RSF Amount","rsf_amount","rsf_total_amount","total_rsf_amount"]),
+          collectionStatus:normalized.get(financeLocalNorm("Collection Status"))||""
         };
         const records=rows.map(row=>({
           driverId:row?.[fields.driverId]??"",
           riderName:row?.[fields.riderName]??"",
           cod:row?.[fields.cod]??"",
           asf:row?.[fields.asf]??"",
-          rsf:row?.[fields.rsf]??""
+          rsf:row?.[fields.rsf]??"",
+          collectionStatus:fields.collectionStatus?row?.[fields.collectionStatus]??"": ""
         }));
         records.sort((a,b)=>{
           const aName=String(a.riderName??"").trim();
@@ -732,7 +794,8 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           record.riderName,
           record.cod,
           record.asf,
-          record.rsf
+          record.rsf,
+          record.collectionStatus
         ]);
       }
 
@@ -847,7 +910,11 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         const selectedDate=String(data.selectedDate||financeSpXSyncAllState?.date||"");
         const label=financeSpXVisibleLabels[reportKey]||"Finance";
         const rawRows=typeof parseCsvText==="function"?parseCsvText(String(data.csvText||"")):[];
-        const local=financeRowsForCopy(rawRows,reportKey,selectedDate);
+        let local=financeRowsForCopy(rawRows,reportKey,selectedDate);
+        if(reportKey==="spp"){
+          const planningRows=typeof getParcelCountRows==="function"?getParcelCountRows():[];
+          local=financeSppFilterDeliveringPendingCod(local.rows,planningRows);
+        }
         const rows=Array.isArray(local.rows)?local.rows:[];
         let payload="";
         if(rows.length){
@@ -857,9 +924,9 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         }
         if(rows.length&&!payload)throw new Error("The filtered SPX "+label+" rows could not be converted to spreadsheet rows.");
         const summary=reportKey==="spp"
-          ?"All downloaded rows and original columns · no local date or QRPH filtering"
+          ?"Planning Board Delivering only · COD Pending = COD Amount − COD Collected"
           :reportKey==="spm"
-            ?"9 columns · no headers · Rider Name A–Z"
+            ?"10 columns · no headers · Rider Name A–Z · Collection Status"
             :"13 columns · Updated time = selected date · Approved only · Driver A–Z";
         const copySuccessMessage=rows.length
           ?"Copied "+rows.length.toLocaleString()+" "+label+" row(s)"+(reportKey==="spp"?" · "+summary:" for "+selectedDate+" · "+summary)+" · "+String(data.fileName||"SPX export")+"."
