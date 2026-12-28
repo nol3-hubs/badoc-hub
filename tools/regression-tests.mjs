@@ -34,7 +34,8 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
   assert.doesNotMatch(indexHtml,/financeSpxReportDate|COD Collection Summary|data-report-copy="finance-cod"/);
-  assert.match(indexHtml,/Export raw SPX Finance reports\. Badoc Hub applies the Manila date and report-specific filters locally before copying/);
+  assert.match(indexHtml,/Copy only Planning Board Delivering parcels with COD still pending; adds COD Pending\./);
+  assert.match(indexHtml,/including partially collected riders/);
   for(const key of ['eod','spp','spm'])assert.match(indexHtml,new RegExp('data-report-copy="finance-spx-'+key+'"'));
   assert.match(indexHtml,/data-report-copy="finance-spx-eod">⧉ SPM/);
   assert.match(indexHtml,/data-report-copy="finance-spx-spm">⧉ EOD/);
@@ -154,7 +155,8 @@ test('Messenger and SeaTalk copy reports use daily rider and dashboard EOD metri
 });
 
 test('Finance uses native SPX Vue export and dashboard-side local filters',()=>{
-  assert.match(indexHtml,/Badoc Hub applies the Manila date and report-specific filters locally/);
+  assert.match(indexHtml,/Planning Board Delivering parcels with COD still pending/);
+  assert.match(indexHtml,/including partially collected riders/);
   assert.match(reportsRuntime,/function filterFinanceRowsLocally\(rows,reportKey,selectedDate\)/);
   assert.ok(reportsRuntime.includes("function financeEodCopyRows(rows,selectedDate)"));
   for(const header of ["Ticket no.","Num of orders","Total amount","Driver ID","Driver","Raised time","Updated time","Operator","Status","Bank Account","Station Name","Fee Type","Intended Date"])assert.ok(reportsRuntime.includes(header));
