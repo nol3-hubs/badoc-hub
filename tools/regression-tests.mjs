@@ -2023,12 +2023,12 @@ test('free GitHub Actions EOD schedule starts independent early standby runners 
 
 test('Sync Now removes the 3:59 AM slot and coalesces missed runs into one latest catch-up',()=>{
   const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
-  const schedule=syncAll.match(/const SCHEDULE=\\[([\\s\\S]*?)\\];/);
+  const schedule=syncAll.match(/const SCHEDULE=\[([\s\S]*?)\];/);
   assert.ok(schedule,'Sync Now schedule exists');
   assert.match(schedule[1],/planning-0355/);
   assert.doesNotMatch(schedule[1],/cfr1-0359|03:59/,'the 3:59 AM slot is removed');
-  assert.match(syncAll,/const dueSlots=SCHEDULE\\.filter\\(slot=>/,'missed schedule slots are identified together');
-  assert.match(syncAll,/dueSlots\\.slice\\(0,-1\\)\\.forEach/,'older missed slots are skipped');
+  assert.match(syncAll,/const dueSlots=SCHEDULE\.filter\(slot=>/,'missed schedule slots are identified together');
+  assert.match(syncAll,/dueSlots\.slice\(0,-1\)\.forEach/,'older missed slots are skipped');
   assert.match(syncAll,/Superseded by later scheduled Sync Now run/,'the catch-up skip reason is recorded');
 });
 
