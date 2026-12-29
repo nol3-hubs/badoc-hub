@@ -108,6 +108,12 @@ async function waitForScheduledResetWindow() {
   }
   console.log("EOD reset window confirmed at "+checkedAt.date+" "+checkedAt.hour+":"+checkedAt.minute+" Manila.");
 }
+// An early standby that GitHub started before 6 PM cannot wait long enough
+// (hosted jobs stop after 6 hours), so it ends here without touching any data.
+if(EVENT==="schedule"&&startedAt.hour>=2&&startedAt.hour<18){
+  console.log("Standby started before 6:00 PM Manila; nothing saved or cleared. A later run handles the reset.");
+  process.exit(0);
+}
 await waitForScheduledResetWindow();
 const windowCheckAt=manilaNow();
 if((IS_SCHEDULED||IS_RECOVER)&&!clearStartWindowOpen(windowCheckAt)){
