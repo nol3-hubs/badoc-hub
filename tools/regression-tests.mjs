@@ -41,6 +41,14 @@ test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila da
   const financeButtonsHtml=indexHtml.slice(indexHtml.indexOf('data-report-panel="finance"'),indexHtml.indexOf('id="kpi"'));
   assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spm">⧉ EOD')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP'));
   assert.ok(financeButtonsHtml.indexOf('data-report-copy="finance-spx-spp">⧉ SPP')<financeButtonsHtml.indexOf('data-report-copy="finance-spx-eod">⧉ SPM'));
+  assert.match(indexHtml,/id="financeUnremittedBody"/);
+  assert.match(indexHtml,/id="financeDeliveringBody"/);
+  assert.ok(reportsRuntime.includes('sourceRows:reportKey==="spm"?rows:[]'));
+  assert.ok(reportsRuntime.includes('"COD Pending Submission"'));
+  assert.ok(reportsRuntime.includes('"PARTIALLYCOLLECTED"'));
+  assert.ok(reportsRuntime.includes('getParcelCountRows()'));
+  assert.ok(reportsRuntime.includes('"COD Amount"'));
+  assert.ok(reportsRuntime.includes('badoc:parcel-data-updated'));
 
   assert.ok(reportsRuntime.includes('{eod:"SPM",spp:"SPP",spm:"EOD"}'));
   assert.ok(reportsRuntime.includes("window.__badocOperationModalDismiss?.();"));
