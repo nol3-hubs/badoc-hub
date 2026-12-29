@@ -28,6 +28,7 @@
         });
         panels.forEach(panel=>{panel.hidden=panel.dataset.reportPanel!==key;});
         if(moveFocus)tab.focus();
+        if(key==="finance")refreshFinanceSummaryPanels();
       }
       function setStatus(button,message,kind){
         const panel=button.closest("[data-report-panel]");
@@ -869,9 +870,155 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           rawCount:Number(local.rawCount)||rawRows.length,
           fileName:String(data.fileName||"SPX export"),
           filterSummary:String(local.summary||summary),
-          copySuccessMessage
+          copySuccessMessage,
+          sourceRows:reportKey==="spm"?rows:[],
+          syncedAt:Date.now()
         };
       }
+
+      let financeSummaryRefreshGeneration=0;
+      function financeSummaryNormalize(value){
+        return String(value??"").normalize("NFKC").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+      }
+      function financeSummaryField(row,aliases){
+        const keys=Object.keys(row&&typeof row==="object"?row:{});
+        for(const alias of aliases){
+          const wanted=financeSummaryNormalize(alias);
+          const found=keys.find(key=>financeSummaryNormalize(key)===wanted);
+          if(found!==undefined)return row[found];
+        }
+        return "";
+      }
+      function financeSummaryAmount(value){
+        const raw=String(value??"").trim();
+        if(!raw)return 0;
+        const negative=/^\s*\(.*\)\s*$/.test(raw);
+        const cleaned=raw.replace(/[(),₱\s]/g,"").replace(/[^0-9.\-]/g,"");
+        const amount=Number(cleaned);
+        if(!Number.isFinite(amount))return 0;
+        return negative?-Math.abs(amount):amount;
+      }
+      const financeSummaryCurrency=new Intl.NumberFormat("en-PH",{
+        style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:2
+      });
+      function financeSummaryMoney(value){return financeSummaryCurrency.format(Number(value)||0);}
+      function financeSummaryEscape(value){
+        return String(value??"").replace(/[&<>"']/g,char=>({
+          "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+        }[char]));
+      }
+      function financeSummaryTime(value){
+        const time=Number(value)||0;
+        return time?new Date(time).toLocaleString("en-PH",{
+          timeZone:"Asia/Manila",dateStyle:"medium",timeStyle:"short"
+        }):"not synced";
+      }
+      function financeSummarySetRows(body,rows,columns,emptyMessage){
+        if(!body)return;
+        if(!rows.length){
+          body.innerHTML='<tr><td colspan="'+columns+'" class="reports-finance-insight-empty">'+
+            financeSummaryEscape(emptyMessage)+'</td></tr>';
+          return;
+        }
+        body.innerHTML=rows.map(row=>'<tr>'+row.cells.map((cell,index)=>
+          '<td'+(row.numeric&&row.numeric.includes(index)?' class="num"':'')+'>'+
+          financeSummaryEscape(cell)+'</td>'
+        ).join("")+'</tr>').join("");
+      }
+      function financeSummaryBuildUnremittedRows(sourceRows){
+        const grouped=new Map();
+        (Array.isArray(sourceRows)?sourceRows:[]).forEach(row=>{
+          const status=financeSummaryNormalize(financeSummaryField(row,["Collection Status"]));
+          if(status!=="PENDINGCOLLECTED"&&status!=="PARTIALLYCOLLECTED")return;
+          const amount=financeSummaryAmount(financeSummaryField(row,["COD Pending Submission"]));
+          if(amount<=0)return;
+          const driverId=String(financeSummaryField(row,["Driver Id","Driver ID"])||"").trim();
+          const driverName=String(financeSummaryField(row,["Driver Name","Rider Name"])||"").trim()||"Unknown driver";
+          const key=driverId?"ID:"+driverId:"NAME:"+driverName.toUpperCase();
+          const existing=grouped.get(key)||{driverId,driverName,amount:0};
+          existing.amount+=amount;
+          if(existing.driverName==="Unknown driver"&&driverName!=="Unknown driver")existing.driverName=driverName;
+          grouped.set(key,existing);
+        });
+        return [...grouped.values()].sort((a,b)=>b.amount-a.amount||
+          a.driverName.localeCompare(b.driverName,undefined,{numeric:true,sensitivity:"base"}));
+      }
+      function financeSummaryBuildDeliveringRows(planningRows){
+        const grouped=new Map();
+        (Array.isArray(planningRows)?planningRows:[]).forEach(row=>{
+          const status=financeSummaryNormalize(financeSummaryField(row,[
+            "Parcel Status To","Status To","TO Status","To Status","Status To (Current)","Status"
+          ]));
+          if(status!=="DELIVERING"&&!status.endsWith("DELIVERING"))return;
+          const driverId=String(financeSummaryField(row,["Driver ID","Driver Id","Rider ID"])||"").trim();
+          const riderName=String(financeSummaryField(row,["Driver Name","Rider Name","Driver","Rider"])||"").trim()||
+            (driverId?"Unassigned (ID: "+driverId+")":"Unassigned");
+          const key=driverId?"ID:"+driverId:"NAME:"+riderName.toUpperCase();
+          const existing=grouped.get(key)||{driverId,riderName,parcels:0,amount:0};
+          existing.parcels+=1;
+          existing.amount+=financeSummaryAmount(financeSummaryField(row,["COD Amount"]));
+          if(existing.riderName.startsWith("Unassigned")&&!riderName.startsWith("Unassigned"))existing.riderName=riderName;
+          grouped.set(key,existing);
+        });
+        return [...grouped.values()].sort((a,b)=>b.amount-a.amount||b.parcels-a.parcels||
+          a.riderName.localeCompare(b.riderName,undefined,{numeric:true,sensitivity:"base"}));
+      }
+      async function refreshFinanceSummaryPanels(){
+        const panel=root.querySelector('[data-report-panel="finance"]');
+        if(!panel||panel.hidden)return;
+        const refreshId=++financeSummaryRefreshGeneration;
+        const unremittedBody=root.querySelector("#financeUnremittedBody");
+        const unremittedTotal=root.querySelector("#financeUnremittedTotal");
+        const unremittedCount=root.querySelector("#financeUnremittedCount");
+        const unremittedMeta=root.querySelector("#financeUnremittedMeta");
+        const eod=financeSpXCachedResults.spm;
+        if(!eod||!Array.isArray(eod.sourceRows)){
+          if(unremittedTotal)unremittedTotal.textContent="—";
+          if(unremittedCount)unremittedCount.textContent="EOD not synced";
+          if(unremittedMeta)unremittedMeta.textContent="Source: SPX Driver Account · run Sync All to load EOD data";
+          financeSummarySetRows(unremittedBody,[],2,"Run Sync All to load the EOD Driver Account data.");
+        }else{
+          const rows=financeSummaryBuildUnremittedRows(eod.sourceRows);
+          const total=rows.reduce((sum,row)=>sum+row.amount,0);
+          if(unremittedTotal)unremittedTotal.textContent=financeSummaryMoney(total);
+          if(unremittedCount)unremittedCount.textContent=rows.length.toLocaleString()+" drivers";
+          if(unremittedMeta)unremittedMeta.textContent="Source: SPX Driver Account · "+eod.date+" · synced "+financeSummaryTime(eod.syncedAt);
+          financeSummarySetRows(unremittedBody,rows.map(row=>({
+            cells:[row.driverName,financeSummaryMoney(row.amount)],numeric:[1]
+          })),2,"No drivers match Pending Collected or Partially Collected with a COD Pending Submission amount.");
+        }
+
+        try{
+          if(window.__badocOnholdExportsReady)await window.__badocOnholdExportsReady;
+        }catch(error){
+          console.warn("Finance Delivering summary: Planning Board status snapshot is not fully restored.",error);
+        }
+        if(refreshId!==financeSummaryRefreshGeneration||panel.hidden)return;
+        let planningRows=[];
+        if(typeof getParcelCountRows==="function"){
+          try{planningRows=getParcelCountRows();}catch(error){
+            console.warn("Finance Delivering summary could not read Planning Board rows:",error);
+          }
+        }
+        const delivering=financeSummaryBuildDeliveringRows(planningRows);
+        const deliveringBody=root.querySelector("#financeDeliveringBody");
+        const deliveringTotal=root.querySelector("#financeDeliveringTotal");
+        const deliveringCount=root.querySelector("#financeDeliveringCount");
+        const deliveringMeta=root.querySelector("#financeDeliveringMeta");
+        const totalParcels=delivering.reduce((sum,row)=>sum+row.parcels,0);
+        const totalAmount=delivering.reduce((sum,row)=>sum+row.amount,0);
+        if(deliveringTotal)deliveringTotal.textContent=financeSummaryMoney(totalAmount);
+        if(deliveringCount)deliveringCount.textContent=totalParcels.toLocaleString()+" parcels · "+delivering.length.toLocaleString()+" riders";
+        if(deliveringMeta)deliveringMeta.textContent="Source: Planning Board · refreshed "+financeSummaryTime(Date.now());
+        const planningRowsReady=typeof getParcelCountRows==="function"&&Array.isArray(planningRows)&&planningRows.length>0;
+        financeSummarySetRows(deliveringBody,delivering.map(row=>({
+          cells:[row.riderName,row.parcels.toLocaleString(),financeSummaryMoney(row.amount)],numeric:[1,2]
+        })),3,planningRowsReady?"No parcels currently have Delivering status.":"Planning Board parcel data is not loaded yet.");
+      }
+      window.__badocRefreshFinanceSummaryPanels=refreshFinanceSummaryPanels;
+      window.addEventListener("badoc:parcel-data-updated",()=>refreshFinanceSummaryPanels());
+      window.addEventListener("badoc:assigned-today-ledger-updated",()=>refreshFinanceSummaryPanels());
+
       function financeSpXStartSyncAll(button){
         if(financeSpXReportPending){
           setStatus(button,"A Finance Sync All is already running. Wait for it to finish.","warn");
@@ -886,6 +1033,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
           const ready=await ensureBridge();
           if(!ready)throw new Error("Badoc Hub Extension is not connected. Reload the extension, sign in to SPX, refresh Badoc Hub, and retry.");
           ["eod","spp","spm"].forEach(key=>{delete financeSpXCachedResults[key];});
+          refreshFinanceSummaryPanels();
           financeSpXReportPending=true;
           financeSpXSyncAllState={
             button,date,nextIndex:0,active:null,completed:[],failed:[],
@@ -1185,6 +1333,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
             try{
               const cached=financeSpXPrepareCachedResult(data);
               financeSpXCachedResults[reportKey]=cached;
+              if(reportKey==="spm")refreshFinanceSummaryPanels();
               state.completed.push({label:cached.label,rowCount:cached.rowCount,fileName:cached.fileName});
               const copyButton=root.querySelector('[data-report-copy="finance-spx-'+reportKey+'"]');
               if(copyButton){
