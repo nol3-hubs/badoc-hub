@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://badoc-hub-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app" crossorigin>
 <script>(function(){try{var t=localStorage.getItem('badochub-theme');if(t!=='dark'&&t!=='light'){t='dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();</script>
 <link rel="stylesheet" href="css/app.css?v=ceaa3fdb">
-<link rel="stylesheet" href="css/reports-modern.css?v=a9e8924b">
+<link rel="stylesheet" href="css/reports-modern.css?v=unremitted-delivering-20261229">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
@@ -736,6 +736,46 @@
           </div>
           <div class="reports-source-note">Sync All reuses your existing signed-in SPX session. EOD, SPP, and SPM buttons only copy previously synced results.</div>
         </div>
+        <div class="reports-finance-insight-grid" aria-label="Finance operational summaries">
+          <article class="reports-finance-insight-card">
+            <div class="reports-finance-insight-head">
+              <div class="reports-finance-insight-title">
+                <h4>UNREMITTED</h4>
+                <p>Pending Collected and Partially Collected · COD Pending Submission</p>
+              </div>
+              <div class="reports-finance-insight-total">
+                <strong id="financeUnremittedTotal">₱0.00</strong>
+                <span id="financeUnremittedCount">0 drivers</span>
+              </div>
+            </div>
+            <div class="reports-finance-insight-table-wrap">
+              <table class="reports-finance-insight-table">
+                <thead><tr><th>Driver Name</th><th class="num">Unremitted Amount</th></tr></thead>
+                <tbody id="financeUnremittedBody"><tr><td colspan="2" class="reports-finance-insight-empty">Run Sync All to load the EOD Driver Account data.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="reports-finance-insight-note" id="financeUnremittedMeta">Source: SPX Driver Account · waiting for EOD sync</div>
+          </article>
+          <article class="reports-finance-insight-card">
+            <div class="reports-finance-insight-head">
+              <div class="reports-finance-insight-title">
+                <h4>DELIVERING PARCELS</h4>
+                <p>Current Planning Board Delivering status · sum of COD Amount</p>
+              </div>
+              <div class="reports-finance-insight-total">
+                <strong id="financeDeliveringTotal">₱0.00</strong>
+                <span id="financeDeliveringCount">0 parcels · 0 riders</span>
+              </div>
+            </div>
+            <div class="reports-finance-insight-table-wrap">
+              <table class="reports-finance-insight-table">
+                <thead><tr><th>Rider Name</th><th class="num">Parcels</th><th class="num">Total COD Amount</th></tr></thead>
+                <tbody id="financeDeliveringBody"><tr><td colspan="3" class="reports-finance-insight-empty">Waiting for Planning Board parcel data.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="reports-finance-insight-note" id="financeDeliveringMeta">Source: Planning Board · waiting for parcel data</div>
+          </article>
+        </div>
         <div class="reports-copy-status" data-report-copy-status aria-live="polite"></div>
       </div>
 
@@ -759,7 +799,7 @@
       </div>
     </div>
 
-  <script src="js/090-reports-tabs.js?v=7d19f736" id="badoc-reports-tabs-runtime" defer></script>
+  <script src="js/090-reports-tabs.js?v=unremitted-delivering-20261229" id="badoc-reports-tabs-runtime" defer></script>
 </section>
 <section id="kpi" class="page">
   <div class="kpi-sheet" id="kpiLiveSheet">
