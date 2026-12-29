@@ -885,7 +885,7 @@ function financeRowsForCopy(rawRows,reportKey,selectedDate){
         for(const alias of aliases){
           const wanted=financeSummaryNormalize(alias);
           const found=keys.find(key=>financeSummaryNormalize(key)===wanted);
-          if(found!==undefined)return row[found];
+          if(found!==undefined&&String(row[found]??"").trim()!=="")return row[found];
         }
         return "";
       }
