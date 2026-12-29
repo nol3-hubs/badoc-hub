@@ -8,12 +8,13 @@ Automatic EOD orchestration uses **GitHub Actions schedule**, not Firebase Cloud
 
 The source of truth is `.github/workflows/auto-reset.yml`. Cron expressions are evaluated in UTC; the Manila times below are UTC+8.
 
-| UTC cron | Manila time | Purpose |
-|---|---:|---|
-| `*/10 15-16 * * *` | 11:00 PM–12:50 AM, every 10 minutes | Repeated EOD save/reset attempts during the guarded window |
-| `0,10,20 17 * * *` | 1:00, 1:10, and 1:20 AM | Final scheduled attempts before the clear-start cutoff |
+| Manila time | Purpose |
+|---|---|
+| 9:17 AM, 11:17 AM, 1:17, 3:17, 5:17, 6:07 PM | Early standby starts, to absorb GitHub delays |
+| 11:00, 11:25, 11:45, 11:55 PM | EOD save/reset and retries |
+| 12:07, 12:23, 12:53, 1:10 AM | Recovery attempts |
 
-There are no scheduled 8:00–10:30 PM standby runners and no 9:00 PM kickoff runner. Each scheduled event starts an independent workflow run. The job timeout is 7 hours, but the automation's Manila time checks—not the timeout—control when EOD work and the destructive clear are allowed to proceed.
+A scheduled run that starts from 6 PM waits until 11 PM. One that starts between 2 AM and 6 PM exits without changes, so a green run alone does not prove a reset happened.
 
 GitHub scheduled jobs can be delayed or skipped. Repeated attempts improve the chance that a run starts within the valid window, but cannot guarantee execution during a GitHub Actions outage or severe queue delay. The dashboard and automation safeguards remain authoritative:
 
