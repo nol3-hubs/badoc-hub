@@ -30,6 +30,38 @@ test('latest inbound SPX snapshot stays separate from merged Parcel Count histor
   assert.ok(core.includes('window.__badocSetVolumeForecastSourceRows?.(latestInboundRows'));
 });
 
+test('Finance summaries aggregate unremitted driver balances and current Delivering parcels',()=>{
+  const start=reportsRuntime.indexOf("function financeSummaryNormalize(value){");
+  const end=reportsRuntime.indexOf("async function refreshFinanceSummaryPanels()",start);
+  assert.ok(start>=0&&end>start,"Finance summary helper functions exist");
+  const helpers=reportsRuntime.slice(start,end);
+  const context={};
+  vm.createContext(context);
+  vm.runInContext(helpers+[
+    "globalThis.buildUnremitted=financeSummaryBuildUnremittedRows;",
+    "globalThis.buildDelivering=financeSummaryBuildDeliveringRows;"
+  ].join("\\n"),context);
+
+  const unremitted=context.buildUnremitted([
+    {"Driver ID":"100","Driver Name":"Rider A","Collection Status":"Pending Collected","COD Pending Submission":"120.50"},
+    {"Driver ID":"100","Driver Name":"Rider A","Collection Status":"Partially Collected","COD Pending Submission":"79.50"},
+    {"Driver ID":"200","Driver Name":"Rider B","Collection Status":"Fully Collected","COD Pending Submission":"500.00"},
+    {"Driver ID":"300","Driver Name":"Rider C","Collection Status":"Pending Collected","COD Pending Submission":"0"}
+  ]);
+  assert.equal(unremitted.length,1,"Only positive pending submission amounts in the two requested statuses are included");
+  assert.equal(unremitted[0].driverName,"Rider A");
+  assert.equal(unremitted[0].amount,200,"Rows for the same driver are combined");
+
+  const delivering=context.buildDelivering([
+    {"Parcel Status To":"DELIVERING","Driver ID":"100","Driver Name":"Rider A","COD Amount":"100"},
+    {"Parcel Status To":"","Status":"DELIVERING","Driver ID":"100","Driver Name":"","Rider Name":"Rider A","COD Amount":"250"},
+    {"Parcel Status To":"DELIVERED","Driver Name":"Rider B","COD Amount":"500"}
+  ]);
+  assert.equal(delivering.length,1,"Only Planning Board Delivering rows are included");
+  assert.equal(delivering[0].riderName,"Rider A","Empty primary fields fall back to populated aliases");
+  assert.equal(delivering[0].parcels,2);
+  assert.equal(delivering[0].amount,350,"COD Amount is summed across the rider's Delivering parcels");
+});
 test('Reports Finance shows only EOD, SPP, and SPM and defaults to the Manila date',()=>{
   assert.match(indexHtml,/data-report-tab="finance"/);
   assert.match(indexHtml,/data-report-panel="finance"/);
