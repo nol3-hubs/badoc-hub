@@ -40,7 +40,7 @@ test('Finance summaries aggregate unremitted driver balances and current Deliver
   vm.runInContext(helpers+[
     "globalThis.buildUnremitted=financeSummaryBuildUnremittedRows;",
     "globalThis.buildDelivering=financeSummaryBuildDeliveringRows;"
-  ].join("\\n"),context);
+  ].join("\n"),context);
 
   const unremitted=context.buildUnremitted([
     {"Driver ID":"100","Driver Name":"Rider A","Collection Status":"Pending Collected","COD Pending Submission":"120.50"},
