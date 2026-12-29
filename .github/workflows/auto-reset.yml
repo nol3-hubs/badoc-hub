@@ -4,6 +4,13 @@ on:
   schedule:
     # Start a standby runner at 6:07 PM Manila. The script holds it until 11 PM,
     # so GitHub's delayed cron dispatch has several hours of buffer.
+    # Extra early starts: GitHub has been dispatching hours late. A run that starts
+    # from 6 PM Manila waits for 11 PM; an earlier one exits without changes.
+    - cron: '17 1 * * *'   # 9:17 AM Manila
+    - cron: '17 3 * * *'   # 11:17 AM Manila
+    - cron: '17 5 * * *'   # 1:17 PM Manila
+    - cron: '17 7 * * *'   # 3:17 PM Manila
+    - cron: '17 9 * * *'   # 5:17 PM Manila
     - cron: '7 10 * * *'   # 6:07 PM Manila — early standby; dashboard sequence begins at 11 PM
     - cron: '0 15 * * *'   # 11:00 PM Manila — fallback primary EOD save + operational reset
     - cron: '25 15 * * *'  # 11:25 PM Manila — retry
