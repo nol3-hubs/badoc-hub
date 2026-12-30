@@ -513,7 +513,7 @@ body.pickup-page-active .top .title{display:block!important;visibility:visible!i
 html[data-theme="light"] #firstMile .fm-task-assigned{color:#1d4ed8!important;background:#eff6ff!important;border-color:#bfdbfe!important}
 html[data-theme="light"] #firstMile .fm-task-cancelled{color:#b91c1c!important;background:#fef2f2!important;border-color:#fecaca!important}
 html[data-theme="light"] #firstMile .fm-task-onhold{color:#c2410c!important;background:#fff7ed!important;border-color:#fed7aa!important}
-html[data-theme="light"] #firstMile .fm-task-inbounded{color:#166534!important;background:#dcfce7!important;border-color:#86efac!important}
+html[data-theme="light"] #firstMile .fm-task-inbounded{color:#166534!important;background:#dcfce7!important;border-color:var(--c-86efac-text)!important}
 html[data-theme="light"] #firstMile .fm-task-done{color:#166534!important;background:#f0fdf4!important;border-color:#bbf7d0!important}
 html[data-theme="light"] #firstMile .fm-task-unassigned{color:#b91c1c!important;background:#fef2f2!important;border-color:#fecaca!important}
 html[data-theme="light"] #firstMile .fm-task-other{color:#475467!important;background:#f2f4f7!important;border-color:#d0d5dd!important}
@@ -2567,7 +2567,7 @@ html[data-theme="dark"] #dailyHistory #dh2TabBody article.dh2-rider .dh2-stats>s
 @media(prefers-reduced-motion:reduce){#homeDashboard #syncAll .syncall-step.sa-run .sa-ico{animation:none!important;border-top-color:#2563eb!important}#homeDashboard #syncAll .syncall-progress-track>span{transition:none!important}#homeDashboard #syncAll[data-sync-state="running"] .syncall-progress-track>span:after{animation:none!important}}
 html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-run{background:rgba(30,64,175,.16)!important;border-color:#31558a!important}
 html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-run .sa-ico,html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-run .sa-state-pill{background:rgba(30,64,175,.22)!important;border-color:#31558a!important;color:#93c5fd!important}
-html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-ok .sa-state-pill{background:rgba(22,163,74,.16)!important;border-color:rgba(74,222,128,.3)!important;color:#86efac!important}
+html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-ok .sa-state-pill{background:rgba(22,163,74,.16)!important;border-color:rgba(74,222,128,.3)!important;color:var(--c-86efac-text)!important}
 html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-fail{background:rgba(127,29,29,.12)!important;border-color:#7f1d1d!important}
 html[data-theme="dark"] #homeDashboard #syncAll .syncall-step.sa-fail .sa-state-pill{background:rgba(127,29,29,.18)!important;border-color:#7f1d1d!important;color:#fca5a5!important}
 
@@ -4220,9 +4220,9 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   letter-spacing:.045em!important;
 }
 #firstMile .pickup-inbound-stat.pending strong{color:#f59e0b!important}
-#firstMile .pickup-inbound-stat.pending.is-clear strong{color:#86efac!important}
+#firstMile .pickup-inbound-stat.pending.is-clear strong{color:var(--c-86efac-text)!important}
 #firstMile .pickup-inbound-stat.inbounded strong{color:#f59e0b!important}
-#firstMile .pickup-inbound-stat.inbounded.is-complete strong{color:#86efac!important}
+#firstMile .pickup-inbound-stat.inbounded.is-complete strong{color:var(--c-86efac-text)!important}
 #firstMile .pickup-inbound-stat.onhold strong{color:#f59e0b!important}
 #firstMile .pickup-inbound-stat.cancelled strong{color:#ef4444!important}
 @media(max-width:700px){
