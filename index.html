@@ -412,14 +412,22 @@
               <button class="btn" id="ackFirstMileAlarm" type="button" hidden>Acknowledge Alarm</button>
               <span id="firstMileAutoAlertStatus" class="hint" aria-live="polite">Checking unassigned alarm and sound…</span>
             </div>
-                    <div class="pickup-inbound-summary" aria-live="polite" aria-label="Pickup inbound status">
+                    <div class="pickup-inbound-summary" aria-live="polite" aria-label="Pickup status summary">
           <div class="pickup-inbound-stat pending">
             <strong id="pickupNotInboundedCount">0</strong>
             <span>PENDING PICKUP</span>
           </div>
           <div class="pickup-inbound-stat inbounded">
-            <strong id="pickupInboundedCount">0</strong>
-            <span>INBOUNDED</span>
+            <strong id="pickupInboundedCount">0 / 0</strong>
+            <span>INBOUNDED / ELIGIBLE TOTAL</span>
+          </div>
+          <div class="pickup-inbound-stat onhold">
+            <strong id="pickupOnHoldCount">0</strong>
+            <span>ONHOLD</span>
+          </div>
+          <div class="pickup-inbound-stat cancelled">
+            <strong id="pickupCancelledCount">0</strong>
+            <span>CANCELLED</span>
           </div>
         </div>
           </div>
