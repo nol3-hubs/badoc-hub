@@ -4230,3 +4230,40 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   #firstMile .pickup-inbound-stat{min-height:96px!important;padding:12px 5px!important}
   #firstMile .pickup-inbound-stat strong{font-size:clamp(24px,7vw,34px)!important}
 }
+
+
+/* ===== actual-scanned-desktop-kpi-readability-v1 ===== */
+/* Give the six Actual Scanned summary cards enough room on desktop and
+   reflow them before their labels and values become cramped. */
+@media(min-width:701px){
+  #actualScannedByRiders .actual-scan-kpis{
+    grid-template-columns:repeat(auto-fit,minmax(132px,1fr))!important;
+    gap:12px!important;
+    align-items:stretch!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi{
+    box-sizing:border-box!important;
+    min-width:0!important;
+    min-height:94px!important;
+    padding:16px 12px!important;
+    display:flex!important;
+    flex-direction:column!important;
+    justify-content:center!important;
+    align-items:center!important;
+    text-align:center!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi .num{
+    font-size:clamp(25px,2.2vw,34px)!important;
+    line-height:1.08!important;
+    font-weight:900!important;
+    white-space:nowrap!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi .lab{
+    margin-top:7px!important;
+    font-size:10px!important;
+    line-height:1.25!important;
+    font-weight:850!important;
+    letter-spacing:.045em!important;
+    text-align:center!important;
+  }
+}
