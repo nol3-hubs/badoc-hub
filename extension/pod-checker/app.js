@@ -149,7 +149,8 @@ function ensurePodEvidenceUiStyles(){
 
 function safePodPhotoUrl(value){
  const raw=String(value??"").trim();if(!raw)return "";
- try{const url=new URL(raw),host=url.hostname.toLowerCase();if(url.protocol!=="https:"||(host!=="spx.shopee.ph"&&!host.endsWith(".susercontent.com")&&!host.endsWith(".file.susercontent.com")))return "";return url.href;}catch(_){return "";}
+ if(/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(raw))return raw;
+ try{const url=new URL(raw),host=url.hostname.toLowerCase();const trusted=host==="spx.shopee.ph"||host.endsWith(".shopee.ph")||host.endsWith(".susercontent.com")||host.endsWith(".shopeemobile.com");if(url.protocol!=="https:"||!trusted)return "";return url.href;}catch(_){return "";}
 }
 function ensurePodEvidenceModal(){
  // The modal CSS must be installed before the overlay is attached to the page.
@@ -161,18 +162,21 @@ function ensurePodEvidenceModal(){
  document.addEventListener("keydown",event=>{if(event.key==="Escape"){modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
  document.body.appendChild(modal);return modal;
 }
-function openPodEvidence(oid){
+async function openPodEvidence(oid){
  const normalizedOid=String(oid??"").trim().toUpperCase();
  const record=results.find(item=>String(item?.oid??"").trim().toUpperCase()===normalizedOid)||{oid:String(oid??"").trim(),podFields:[],podPhotos:[],checkResult:"UNVERIFIED"};
  const modal=ensurePodEvidenceModal();
  const meta=modal.querySelector("#badocPodProofMeta"),photoView=modal.querySelector("#badocPodProofPhotoView"),thumbs=modal.querySelector("#badocPodProofThumbs"),evidence=modal.querySelector("#badocPodProofEvidence");
- const photos=[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,12);
+ let photos=[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
  const fieldLines=podEvidenceFields(record).flatMap(line=>String(line).split(/\s*[;·]\s*/)).filter(Boolean);
  modal.querySelector("#badocPodProofTitle").textContent="POD Proof · "+String(record.oid||"");
  const metaItems=[["OID",record.oid||"—"],["Driver",record.driverName||"Not identified"],["Result",displayResult(record)],["Status",isDelivered(record)?"Delivered":record.deliveryStatus||"Not identified"]];
  meta.innerHTML=metaItems.map(([label,value])=>'<div class="pod-proof-meta-item"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
- photoView.innerHTML=photos.length?'<img class="pod-proof-main-image" id="badocPodProofMainImage" src="'+esc(photos[0])+'" alt="SPX proof photo 1">':'<p class="pod-proof-no-photos">SPX did not include a proof photo URL in the response data for this OID. No image is available to display from this check.</p>';
- thumbs.innerHTML=photos.slice(1).map((url,index)=>'<button type="button" class="pod-proof-thumb" data-pod-thumb="'+(index+1)+'" title="Show photo '+(index+2)+'"><img src="'+esc(url)+'" alt="Proof photo '+(index+2)+'"></button>').join("");
+ const renderPhotos=(emptyMessage)=>{
+  photoView.innerHTML=photos.length?'<img class="pod-proof-main-image" id="badocPodProofMainImage" src="'+esc(photos[0])+'" alt="SPX proof photo 1">':'<p class="pod-proof-no-photos">'+esc(emptyMessage||"No SPX proof photos are available for this OID.")+'</p>';
+  thumbs.innerHTML=photos.slice(1).map((url,index)=>'<button type="button" class="pod-proof-thumb" data-pod-thumb="'+(index+1)+'" title="Show photo '+(index+2)+'"><img src="'+esc(url)+'" alt="Proof photo '+(index+2)+'"></button>').join("");
+ };
+ renderPhotos("Loading the actual Photo section from SPX…");
  thumbs.onclick=event=>{const button=event.target.closest?.("[data-pod-thumb]");if(!button)return;const index=Number(button.dataset.podThumb),image=modal.querySelector("#badocPodProofMainImage");if(image&&photos[index]){image.src=photos[index];image.alt="SPX proof photo "+(index+1);}};
  evidence.innerHTML=fieldLines.length?fieldLines.map(line=>{
   const match=line.match(/^\s*([^:]+):\s*(.*)$/);if(!match)return '<div class="pod-proof-evidence-item"><strong>'+esc(line)+'</strong></div>';
@@ -180,6 +184,20 @@ function openPodEvidence(oid){
   return '<div class="pod-proof-evidence-item"><small>'+esc(match[1])+'</small><strong class="'+tone+'">'+esc(value||"Unknown")+'</strong></div>';
  }).join(""):'<p class="pod-proof-no-photos">No SPX evidence summary was saved for this OID.</p>';
  modal.classList.add("open");modal.setAttribute("aria-hidden","false");modal.querySelector("[data-pod-proof-close]")?.focus({preventScroll:true});
+ if(!photos.length){
+  try{
+   // Reuse the SPX tab already prepared by Check OIDs. This does not create or open another tab.
+   const spxTab=await getSpxTab();
+   const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v19",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});
+   if(!response?.ok)throw new Error(response?.error||"SPX could not load the proof-photo page.");
+   photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
+   record.podPhotos=photos;
+   try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save SPX proof photos locally:",storageError);}
+   renderPhotos(photos.length? "" : (response.result?.message||"SPX did not return any proof photos for this OID."));
+  }catch(error){
+   renderPhotos("Could not load proof photos from the existing SPX session: "+String(error?.message||error));
+  }
+ }
 }
 
 
