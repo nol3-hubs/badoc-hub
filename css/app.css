@@ -3924,3 +3924,59 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
     max-height:48px!important;
   }
 }
+
+/* ===== actual-scanned-mobile-kpi-layout-v1 ===== */
+/* Keep the six summary number cards readable and evenly sized on phones. */
+@media(max-width:700px){
+  #actualScannedByRiders .actual-scan-kpis{
+    display:grid!important;
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    gap:9px!important;
+    width:100%!important;
+    margin:0 0 14px!important;
+    align-items:stretch!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi{
+    box-sizing:border-box!important;
+    width:100%!important;
+    min-width:0!important;
+    min-height:112px!important;
+    padding:13px 9px!important;
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:center!important;
+    justify-content:center!important;
+    text-align:center!important;
+    overflow:hidden!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi>.num{
+    display:block!important;
+    width:100%!important;
+    min-width:0!important;
+    margin:0 0 8px!important;
+    font-size:clamp(25px,7vw,34px)!important;
+    line-height:1.08!important;
+    font-weight:850!important;
+    white-space:nowrap!important;
+    overflow:visible!important;
+    text-overflow:clip!important;
+    font-variant-numeric:tabular-nums!important;
+  }
+  #actualScannedByRiders .actual-scan-kpis>.kpi>.lab{
+    display:block!important;
+    width:100%!important;
+    min-width:0!important;
+    font-size:10px!important;
+    line-height:1.25!important;
+    text-align:center!important;
+    white-space:normal!important;
+    overflow-wrap:anywhere!important;
+    word-break:normal!important;
+  }
+}
+@media(max-width:380px){
+  #actualScannedByRiders .actual-scan-kpis{gap:6px!important}
+  #actualScannedByRiders .actual-scan-kpis>.kpi{min-height:104px!important;padding:10px 5px!important}
+  #actualScannedByRiders .actual-scan-kpis>.kpi>.num{font-size:25px!important}
+  #actualScannedByRiders .actual-scan-kpis>.kpi>.lab{font-size:9px!important}
+}
