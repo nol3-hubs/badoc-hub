@@ -840,20 +840,42 @@
     } catch (_) { return ""; }
   }
 
-  function isProofPhotoElement(element) {
-    let node = element;
-    for (let depth = 0; node && depth < 7; depth++, node = node.parentElement) {
-      const text = String(node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
-      const className = typeof node.className === "string" ? node.className : "";
-      if (/(photo|proof|evidence|attachment)/i.test(className)) return true;
-      if (text.length > 0 && text.length < 500 && /\bPhoto\s*:/i.test(text)) return true;
+  function findPhotoFieldRows() {
+    const rows = [];
+    const seenRows = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      if (!/^photo\\s*:\\s*$/i.test(String(textNode.nodeValue || "").trim())) continue;
+      let ancestor = textNode.parentElement;
+      // Stop at the nearest compact row that contains both the Photo: label
+      // and its thumbnails. Never fall back to the whole page.
+      for (let depth = 0; ancestor && depth < 8; depth++, ancestor = ancestor.parentElement) {
+        const text = String(ancestor.innerText || ancestor.textContent || "").replace(/\\s+/g, " ").trim();
+        if (text.length > 1200) break;
+        const images = Array.from(ancestor.querySelectorAll("img")).filter(img => {
+          const rect = img.getBoundingClientRect();
+          const style = getComputedStyle(img);
+          return rect.width >= 24 && rect.height >= 24 &&
+            style.display !== "none" && style.visibility !== "hidden";
+        });
+        const hasBackground = ancestor.querySelector("[style*='background-image']");
+        if (images.length || hasBackground) {
+          if (!seenRows.has(ancestor)) {
+            seenRows.add(ancestor);
+            rows.push({ root: ancestor, images });
+          }
+          break;
+        }
+      }
     }
-    return false;
+    return rows;
   }
 
   async function proofImageSource(element) {
     const raw = element.currentSrc || element.src ||
-      element.getAttribute?.("data-src") || element.getAttribute?.("data-original") || "";
+      element.getAttribute?.("data-src") || element.getAttribute?.("data-original") ||
+      element.getAttribute?.("data-lazy-src") || "";
     if (!raw) return "";
     if (String(raw).startsWith("blob:")) {
       try {
@@ -875,37 +897,27 @@
 
   async function collectVisibleProofPhotos() {
     const found = [], seen = new Set();
-    const add = async element => {
-      if (!element || found.length >= 8) return;
-      const url = await proofImageSource(element);
-      if (url && !seen.has(url)) {
+    const addUrl = url => {
+      if (url && !seen.has(url) && found.length < 8) {
         seen.add(url);
         found.push(url);
       }
     };
-    const images = Array.from(document.querySelectorAll("img"));
-    const photoImages = images.filter(img => isProofPhotoElement(img));
-    const fallbackImages = images.filter(img => {
-      const rect = img.getBoundingClientRect();
-      const width = Math.max(Number(img.naturalWidth || 0), Number(img.width || 0), rect.width || 0);
-      const height = Math.max(Number(img.naturalHeight || 0), Number(img.height || 0), rect.height || 0);
-      return width >= 48 && height >= 48;
-    });
-    const hasPhotoLabel = /\bPhoto\s*:/i.test(String(document.body?.innerText || ""));
-    const candidates = photoImages.length ? photoImages : (hasPhotoLabel ? fallbackImages : []);
-    for (const img of candidates) await add(img);
-
-    if (found.length < 8) {
-      const backgrounds = Array.from(document.querySelectorAll("[style*='background-image']"))
-        .filter(el => isProofPhotoElement(el));
-      for (const element of backgrounds) {
+    for (const row of findPhotoFieldRows()) {
+      for (const img of row.images) {
         if (found.length >= 8) break;
-        const css = getComputedStyle(element).backgroundImage || "";
-        const match = css.match(/url\(["']?(.*?)["']?\)/i);
-        if (!match?.[1]) continue;
-        const url = trustedProofPhotoUrl(match[1]);
-        if (url && !seen.has(url)) { seen.add(url); found.push(url); }
+        addUrl(await proofImageSource(img));
       }
+      if (found.length < 8) {
+        const backgrounds = Array.from(row.root.querySelectorAll("[style*='background-image']"));
+        for (const element of backgrounds) {
+          if (found.length >= 8) break;
+          const css = getComputedStyle(element).backgroundImage || "";
+          const match = css.match(/url\\(["']?(.*?)["']?\\)/i);
+          if (match?.[1]) addUrl(trustedProofPhotoUrl(match[1]));
+        }
+      }
+      if (found.length >= 8) break;
     }
     return found;
   }
