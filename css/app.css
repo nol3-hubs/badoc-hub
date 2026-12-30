@@ -3847,3 +3847,44 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
 @media(prefers-reduced-motion:reduce){
   .side::-webkit-scrollbar-thumb{transition:none!important}
 }
+
+
+/* ===== mobile-navigation-accessibility-v2 ===== */
+/* Keep every mobile destination reachable with horizontal scrolling. */
+@media(max-width:700px){
+  #mobileBottomNav.mobile-bottom-nav{
+    display:flex!important;
+    flex-wrap:nowrap!important;
+    justify-content:flex-start!important;
+    align-items:stretch!important;
+    gap:3px!important;
+    overflow-x:auto!important;
+    overflow-y:hidden!important;
+    overscroll-behavior-x:contain!important;
+    -webkit-overflow-scrolling:touch!important;
+    scrollbar-width:none!important;
+    padding:5px 7px calc(5px + env(safe-area-inset-bottom,0px))!important;
+    box-sizing:border-box!important;
+  }
+  #mobileBottomNav.mobile-bottom-nav::-webkit-scrollbar{display:none!important}
+  #mobileBottomNav.mobile-bottom-nav>button{
+    display:flex!important;
+    flex:0 0 auto!important;
+    flex-direction:column!important;
+    align-items:center!important;
+    justify-content:center!important;
+    min-width:62px!important;
+    max-width:94px!important;
+    min-height:52px!important;
+    padding:5px 7px!important;
+    gap:3px!important;
+    white-space:nowrap!important;
+    font-size:9px!important;
+    line-height:1.15!important;
+  }
+  #mobileBottomNav .mobile-ico{
+    display:block!important;
+    font-size:17px!important;
+    line-height:1!important;
+  }
+}
