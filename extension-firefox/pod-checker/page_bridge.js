@@ -844,41 +844,43 @@
     const candidates = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let textNode;
+    const isDisplayed = node => {
+      if (!node) return false;
+      for (let p = node; p; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (style.display === "none" || style.visibility === "hidden" ||
+            p.hasAttribute("hidden") || p.getAttribute("aria-hidden") === "true") return false;
+      }
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
     while ((textNode = walker.nextNode())) {
       if (!/^photo\s*:\s*$/i.test(String(textNode.nodeValue || "").trim())) continue;
       const labelElement = textNode.parentElement;
-      if (!labelElement) continue;
+      if (!labelElement || !isDisplayed(labelElement)) continue;
       let ancestor = labelElement;
       for (let depth = 0; ancestor && depth < 8; depth++, ancestor = ancestor.parentElement) {
         const children = Array.from(ancestor.children || []);
         const labelChild = children.find(child => child === labelElement || child.contains(labelElement));
         if (!labelChild) continue;
-        // SPX separates the Photo: label and its value cell. Read only sibling
-        // value cells, not the surrounding detail card or other page images.
+        // Only inspect the value cell immediately beside Photo:. Keep the row
+        // even before lazy-loaded images receive their src attribute.
         const adjacentValue = labelChild.nextElementSibling;
-        const valueSiblings = adjacentValue ? [adjacentValue] : [];
-        const visible = node => {
-          const rect = node.getBoundingClientRect();
-          if (rect.width < 24 || rect.height < 24) return false;
-          for (let p = node; p && p !== ancestor.parentElement; p = p.parentElement) {
-            const style = getComputedStyle(p);
-            if (style.display === "none" || style.visibility === "hidden" ||
-                p.hasAttribute("hidden") || p.getAttribute("aria-hidden") === "true") return false;
-          }
-          return true;
-        };
-        const images = valueSiblings.flatMap(root => Array.from(root.querySelectorAll("img")).filter(visible));
+        if (!adjacentValue || !isDisplayed(adjacentValue)) continue;
+        const valueSiblings = [adjacentValue];
+        const images = valueSiblings.flatMap(root => Array.from(root.querySelectorAll("img")).filter(isDisplayed));
         const backgrounds = valueSiblings.flatMap(root =>
-          Array.from(root.querySelectorAll("[style*='background-image']")).filter(visible));
-        if (images.length || backgrounds.length) {
-          candidates.push({images,backgrounds,top:ancestor.getBoundingClientRect().top});
-          break;
-        }
+          Array.from(root.querySelectorAll("[style*='background-image']")).filter(isDisplayed));
+        candidates.push({images,backgrounds,valueSiblings,top:ancestor.getBoundingClientRect().top});
+        break;
       }
     }
-    // SPX can retain multiple record panels in its SPA. Pick one complete
-    // visible Photo value row instead of combining unrelated image groups.
-    candidates.sort((a,b)=>a.top-b.top);
+    // Prefer a visible Photo row that already has image nodes; otherwise keep
+    // the first visible row so the loader can recognize an empty Photo section.
+    candidates.sort((a,b) =>
+      ((b.images.length + b.backgrounds.length) - (a.images.length + a.backgrounds.length)) ||
+      (a.top - b.top)
+    );
     return candidates.length ? [candidates[0]] : [];
   }
 
@@ -904,12 +906,24 @@
     return trustedProofPhotoUrl(raw);
   }
 
-  async function collectVisibleProofPhotos() {
+  async function collectVisibleProofPhotos(rows = findPhotoFieldRows()) {
     const found = [], seen = new Set();
     const add = url => { if (url && !seen.has(url) && found.length < 8) { seen.add(url); found.push(url); } };
-    for (const row of findPhotoFieldRows()) {
-      for (const img of row.images) { if (found.length >= 8) break; add(await proofImageSource(img)); }
-      for (const element of row.backgrounds) {
+    const resolveImageQuickly = image => new Promise(resolve => {
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value || "");
+      };
+      const timer = setTimeout(() => finish(""), 1300);
+      Promise.resolve(proofImageSource(image)).then(finish, () => finish(""));
+    });
+    for (const row of rows) {
+      const imageUrls = await Promise.all((row.images || []).slice(0,8).map(resolveImageQuickly));
+      imageUrls.forEach(add);
+      for (const element of row.backgrounds || []) {
         if (found.length >= 8) break;
         const match = (getComputedStyle(element).backgroundImage || "").match(/url\(["']?(.*?)["']?\)/i);
         if (match?.[1]) add(trustedProofPhotoUrl(match[1]));
@@ -932,26 +946,36 @@
     let photos = [];
     let routeReady = false;
     let photoSectionFound = false;
+    let photoSectionFirstSeenAt = 0;
+    let lastScanAt = 0;
     const started = Date.now();
+    const deadline = started + 9000;
     try {
       if (!sameTarget()) location.hash = targetHash;
-      const deadline = Date.now() + 24000;
       while (Date.now() < deadline) {
         routeReady = sameTarget();
         const pageText = String(document.body?.innerText || "");
-        photoSectionFound = /\bPhoto\s*:/i.test(pageText);
-        if (routeReady && (pageText.toUpperCase().includes(oid.toUpperCase()) || photoSectionFound)) {
-          photos = await collectVisibleProofPhotos();
-          if (photos.length) break;
+        const targetVisible = pageText.toUpperCase().includes(oid.toUpperCase());
+        const rows = routeReady && targetVisible ? findPhotoFieldRows() : [];
+        photoSectionFound = rows.length > 0 || (routeReady && targetVisible && /\bPhoto\s*:/i.test(pageText));
+        if (routeReady && targetVisible && photoSectionFound) {
+          if (!photoSectionFirstSeenAt) photoSectionFirstSeenAt = Date.now();
+          if (Date.now() - lastScanAt >= 250) {
+            lastScanAt = Date.now();
+            photos = await collectVisibleProofPhotos(rows);
+            if (photos.length) break;
+          }
+          // Give SPX a short grace period for lazy image URLs, but don't wait
+          // the full route timeout once the correct Photo row is on screen.
+          if (Date.now() - photoSectionFirstSeenAt >= 2400) break;
         }
-        await new Promise(resolve => setTimeout(resolve, 450));
+        await new Promise(resolve => setTimeout(resolve, 200));
       }
     } finally {
-      if (String(location.hash || "") !== originalHash && !sameTarget()) {
-        // The route may already have changed because the SPX SPA redirected.
-      } else if (String(location.hash || "") !== originalHash) {
+      // Restore the previous SPX view only if this request still owns the route.
+      if (String(location.hash || "") !== originalHash && sameTarget()) {
         location.hash = originalHash;
-        await new Promise(resolve => setTimeout(resolve, 400));
+        await new Promise(resolve => setTimeout(resolve, 120));
       }
     }
     return {
@@ -961,16 +985,15 @@
       waitedMs: Date.now() - started,
       message: photos.length
         ? "Loaded " + photos.length + " real proof photo(s) from the SPX Proof of On Hold page."
-        : routeReady
-          ? (photoSectionFound
-            ? "SPX loaded the Photo section, but the photo thumbnails did not expose usable image URLs."
-            : "SPX opened the Proof of On Hold page, but no Photo section was detected for this OID.")
-          : "SPX did not finish opening the Proof of On Hold page for this OID."
+        : !routeReady
+          ? "SPX did not open the Proof of On Hold page within 9 seconds. Check the SPX tab and retry."
+          : !photoSectionFound
+            ? "SPX opened the OID, but no Photo section appeared within 9 seconds."
+            : "The Photo section was found, but no usable image URL appeared after the 2.4-second image-loading check. Retry after SPX finishes loading."
     };
   }
 
-
-    const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
+  const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
 
   async function directCheck(targetOid) {
     targetOid = String(targetOid || "").trim();
