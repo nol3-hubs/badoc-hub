@@ -2,7 +2,17 @@
   // Re-injection is expected when the background worker repairs an already-open
   // SPX tab. Remove the previous listeners first so extension reloads cannot
   // leave a stale isolated-world receiver behind.
-  const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V19__";
+  // Remove the previous isolated-world runtime receiver so it cannot race the V20 response.
+  try {
+    const staleRuntime = window["__POOD_CHECKER_CONTENT_RUNTIME_V19__"];
+    if (staleRuntime) {
+      window.removeEventListener("message", staleRuntime.onWindowMessage);
+      chrome.runtime.onMessage.removeListener(staleRuntime.onRuntimeMessage);
+      for (const item of staleRuntime.pending?.values?.() || []) clearTimeout(item.timer);
+    }
+    delete window["__POOD_CHECKER_CONTENT_RUNTIME_V19__"];
+  } catch (_) {}
+    const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V20__";
   const previous = window[INSTALL_KEY];
   if (previous) {
     try { window.removeEventListener("message", previous.onWindowMessage); } catch (_) {}
@@ -17,7 +27,7 @@
 
   function onWindowMessage(event) {
     if (event.source !== window || event.origin !== location.origin || !event.data ||
-        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V19") return;
+        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V20") return;
     const data = event.data;
     if (!data.requestId || !pending.has(data.requestId)) return;
     const item = pending.get(data.requestId);
@@ -54,7 +64,7 @@
     pending.set(requestId, { timer, finish });
     try {
       window.postMessage({
-        source: "POOD_CHECKER_EXTENSION_V19",
+        source: "POOD_CHECKER_EXTENSION_V20",
         requestId,
         command: msg.command,
         data: msg.data || {}
