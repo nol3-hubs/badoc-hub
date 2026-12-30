@@ -144,8 +144,7 @@ function ensurePodEvidenceUiStyles(){
  #badocPodEvidenceModal .pod-oid-nav:disabled{opacity:.28;cursor:not-allowed}
  #badocPodEvidenceModal .pod-oid-nav-prev{left:clamp(12px,4vw,72px)}
  #badocPodEvidenceModal .pod-oid-nav-next{right:clamp(12px,4vw,72px)}
- #badocPodEvidenceModal .pod-oid-nav-count{position:fixed;top:calc(50% + 48px);z-index:2147483200;min-width:62px;text-align:center;color:#fff;font-size:11px;font-weight:800;text-shadow:0 1px 5px #111}
- #badocPodEvidenceModal.photo-viewer-open .pod-oid-nav,#badocPodEvidenceModal.photo-viewer-open .pod-oid-nav-count{display:none!important}
+ #badocPodEvidenceModal.photo-viewer-open .pod-oid-nav{display:none!important}
  @media(max-width:760px){#badocPodEvidenceModal .pod-oid-nav{width:42px;height:54px;font-size:32px;border-radius:12px}#badocPodEvidenceModal .pod-oid-nav-prev{left:4px}#badocPodEvidenceModal .pod-oid-nav-next{right:4px}}
 
  @media(max-width:680px){#badocPodEvidenceModal .pod-proof-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}#badocPodEvidenceModal .pod-proof-thumb{height:150px}}
@@ -189,8 +188,7 @@ function ensurePodEvidenceModal(){
  nextOidButton.type="button";nextOidButton.className="pod-oid-nav pod-oid-nav-next";
  nextOidButton.textContent="›";nextOidButton.title="Next OID";nextOidButton.setAttribute("aria-label","Next OID");
  nextOidButton.addEventListener("click",()=>navigatePodEvidence(1));
- const oidNavCount=document.createElement("div");oidNavCount.className="pod-oid-nav-count";oidNavCount.id="badocPodOidNavCount";
- modal.append(previousOidButton,nextOidButton,oidNavCount);
+ modal.append(previousOidButton,nextOidButton);
  
  const box=document.createElement("div");box.className="pod-proof-lightbox";box.id="badocPodProofLightbox";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Proof photo viewer");
  box.innerHTML='<button type="button" class="pod-proof-lightbox-close" data-photo-close aria-label="Close photo viewer">×</button><button type="button" class="pod-proof-lightbox-prev" data-photo-prev aria-label="Previous photo">‹</button><img class="pod-proof-lightbox-image" id="badocPodProofLightboxImage" alt="Proof photo" title="Click to see next photo"><button type="button" class="pod-proof-lightbox-next" data-photo-next aria-label="Next photo">›</button><div class="pod-proof-lightbox-count" id="badocPodProofLightboxCount"></div>';
@@ -215,8 +213,6 @@ function updatePodOidNavigation(modal,oid){
  const prev=modal.querySelector(".pod-oid-nav-prev"),next=modal.querySelector(".pod-oid-nav-next");
  if(prev)prev.disabled=index<=0;
  if(next)next.disabled=index<0||index>=rows.length-1;
- const count=modal.querySelector("#badocPodOidNavCount");
- if(count)count.textContent=index>=0?(index+1)+" / "+rows.length:"";
  if(prev)prev.title=index>0?"Previous OID: "+String(rows[index-1].oid||""):"No previous OID";
  if(next)next.title=index>=0&&index<rows.length-1?"Next OID: "+String(rows[index+1].oid||""):"No next OID";
 }
