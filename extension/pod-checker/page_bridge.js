@@ -768,6 +768,38 @@
     };
   }
 
+
+  function safePodPhotoUrl(value) {
+    const raw = typeof value === "string" ? value.trim() : "";
+    if (!raw) return "";
+    try {
+      const url = new URL(raw, location.origin), host = url.hostname.toLowerCase();
+      if (url.protocol !== "https:" || (host !== "spx.shopee.ph" && !host.endsWith(".susercontent.com") && !host.endsWith(".file.susercontent.com"))) return "";
+      return url.href;
+    } catch (_) { return ""; }
+  }
+  // Preserve actual SPX proof-photo URLs from POD/ePOD responses. No AI processing.
+  function extractPodPhotoUrls(source) {
+    const urls = [], seen = new Set();
+    const contextKey = /(pod|proof|recipient|delivery|evidence|signature|photo|image|media|attachment)/i;
+    const photoKey = /(photo|image|picture|attachment|media|file|proof.?url|photo.?url|image.?url)/i;
+    function visit(node, context = false, depth = 0) {
+      if (depth > 12 || node == null || urls.length >= 12) return;
+      if (Array.isArray(node)) { node.slice(0,80).forEach(item => visit(item,context,depth+1)); return; }
+      if (typeof node !== "object") return;
+      for (const [key,value] of Object.entries(node)) {
+        if (urls.length >= 12) break;
+        const next = context || contextKey.test(key);
+        if (typeof value === "string" && next && (photoKey.test(key) || value.trim().toLowerCase().startsWith("https://"))) {
+          const url = safePodPhotoUrl(value);
+          if (url && !seen.has(url)) { seen.add(url); urls.push(url); }
+        } else if (value && typeof value === "object") visit(value,next,depth+1);
+      }
+    }
+    visit(source); return urls;
+  }
+
+
   const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
 
   async function directCheck(targetOid) {
@@ -779,6 +811,8 @@
     // Read tracking status and recipient_info first. recipient_info is the
     // authoritative source for delivered ePOD score/tier.
     let trackingStatus = "Not identified";
+    let trackingJson = null;
+    let validationJson = null;
     const normalizeStatus = value => String(value ?? "").trim().toLowerCase().replace(/[\s_-]+/g, "");
     const isDeliveredStatus = value => ["delivered", "deliverycompleted", "completeddelivery", "successfullydelivered"].includes(normalizeStatus(value));
     // Extract explicit status values from known status fields; do not assume
@@ -807,7 +841,7 @@
         method: "GET", headers: { "Accept": "application/json, text/plain, */*" },
         credentials: "include", cache: "no-store", redirect: "follow"
       });
-      const trackingJson = parseJSON((await trackingResponse.text()).slice(0, 1000000));
+      trackingJson = parseJSON((await trackingResponse.text()).slice(0, 1000000));
       if (findDeliveredStatus(trackingJson)) trackingStatus = "Delivered";
     } catch (_) {}
 
@@ -878,7 +912,7 @@
             method: "GET", headers: { "Accept": "application/json, text/plain, */*" },
             credentials: "include", cache: "no-store", redirect: "follow"
           });
-          const validationJson = parseJSON((await validationResponse.text()).slice(0, 1000000));
+          validationJson = parseJSON((await validationResponse.text()).slice(0, 1000000));
           if (validationResponse.ok && validationJson) proofContact = findProofOfContact(validationJson);
         } catch (_) {}
       }
@@ -895,6 +929,7 @@
         oid: targetOid, httpStatus: 200, deliveryStatus: "Delivered", driverName,
         podResult: epodScore ? "SPX ePOD Score" : "Tier pending from SPX",
         podFields: fields,
+        podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
         checkResult: tier,
         checkReason: epodTier ? `SPX recipient_info returned epod_tier ${epodScore?.epod_tier}.` :
           "Delivered status confirmed; SPX has not returned epod_score.epod_tier yet.",
@@ -908,6 +943,7 @@
       return {
         oid: targetOid, httpStatus: 200, deliveryStatus: onHoldReason,
         driverName, podResult: "Skipped — not Delivered", podFields: [],
+        podPhotos: extractPodPhotoUrls([trackingJson, recipientJson]),
         checkResult: "SKIPPED", checkReason: `POD validation skipped because SPX status is ${trackingStatus}.`,
         endpoint: "/api/fleet_order/order/detail/tracking_info", note: "POD validation was not requested."
       };
@@ -922,7 +958,7 @@
         method: "GET", headers: { "Accept": "application/json, text/plain, */*" },
         credentials: "include", cache: "no-store", redirect: "follow"
       });
-      const validationJson = parseJSON((await validationResponse.text()).slice(0, 1000000));
+      validationJson = parseJSON((await validationResponse.text()).slice(0, 1000000));
       if (validationResponse.ok && validationJson) {
         // Normalize missing arrays for responses that only include one list.
         if (validationJson.data && typeof validationJson.data === "object") {
@@ -936,6 +972,7 @@
             deliveryStatus: onHoldReason !== "Not identified" ? onHoldReason : (validation.deliveryStatus || "Not identified"),
             driverName, podResult: validation.podResult || "SPX automated validation",
             podFields: validation.podFields || [],
+            podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
             checkResult: validation.checkResult, checkReason: validation.checkReason,
             endpoint: EPOOH_VALIDATION_PATH, responseType: "JSON",
             note: "Result evaluated from SPX automated_validation_expr and returned validation tags."
@@ -947,6 +984,7 @@
             deliveryStatus: onHoldReason !== "Not identified" ? onHoldReason : (validation.deliveryStatus || "Not identified"),
             driverName, podResult: validation.podResult || "SPX automated validation",
             podFields: validation.podFields || [],
+            podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
             checkResult: "UNVERIFIED", checkReason: validation.checkReason || "SPX has not calculated a validation result yet.",
             endpoint: EPOOH_VALIDATION_PATH, responseType: "JSON",
             note: "Validation response received, but its formula/tags were not sufficient to determine a result."
@@ -959,6 +997,7 @@
     return {
       oid: targetOid, httpStatus: 200, deliveryStatus: onHoldReason, driverName,
       podResult: "Could not identify SPX delivery status or validation", podFields: [],
+      podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
       checkResult: "UNVERIFIED", checkReason: "SPX status could not be identified and its validation response was unavailable.",
       endpoint: EPOOH_VALIDATION_PATH, note: "Status/validation unavailable from SPX."
     };
