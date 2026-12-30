@@ -135,6 +135,10 @@ function ensurePodEvidenceUiStyles(){
  #badocPodEvidenceModal .pod-proof-section h4{margin:0 0 9px;font-size:13px;font-weight:800}
  #badocPodEvidenceModal #badocPodProofPhotoView{display:none!important}
  #badocPodEvidenceModal .pod-proof-thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:2px}
+ #badocPodEvidenceModal .pod-proof-photo-actions{display:flex;justify-content:flex-end;margin-top:8px}
+ #badocPodEvidenceModal #badocPodProofRetry{padding:8px 12px;border:1px solid var(--line,#dfe4ea);border-radius:8px;background:var(--panel,#f7f9fc);color:var(--text,#202938);font-weight:700;cursor:pointer}
+ #badocPodEvidenceModal #badocPodProofRetry[hidden]{display:none!important}
+ #badocPodEvidenceModal #badocPodProofRetry:disabled{opacity:.55;cursor:wait}
  #badocPodEvidenceModal .pod-proof-thumb{display:block;min-width:0;width:100%;height:220px;margin:0;padding:6px;border:1px solid var(--line,#dfe4ea);border-radius:9px;background:var(--panel,#f7f9fc);overflow:hidden;cursor:zoom-in}
  #badocPodEvidenceModal .pod-proof-thumb:focus-visible{outline:3px solid #2785ee;outline-offset:2px}
  #badocPodEvidenceModal .pod-proof-thumb img{display:block;width:100%;height:100%;object-fit:contain}
@@ -179,7 +183,7 @@ function ensurePodEvidenceModal(){
  ensurePodEvidenceUiStyles();
  let modal=document.getElementById("badocPodEvidenceModal");if(modal)return modal;
  modal=document.createElement("div");modal.id="badocPodEvidenceModal";modal.setAttribute("aria-hidden","true");
- modal.innerHTML='<section class="pod-proof-card" role="dialog" aria-modal="true" aria-labelledby="badocPodProofTitle"><header class="pod-proof-head"><strong id="badocPodProofTitle">POD Proof</strong><button type="button" class="pod-proof-close" data-pod-proof-close aria-label="Close">×</button></header><div class="pod-proof-body"><div class="pod-proof-meta" id="badocPodProofMeta"></div><section class="pod-proof-section"><h4>Proof Photos</h4><div id="badocPodProofPhotoView"></div><div class="pod-proof-thumbs" id="badocPodProofThumbs"></div></section><section class="pod-proof-section"><h4>Evidence Summary</h4><div class="pod-proof-evidence" id="badocPodProofEvidence"></div></section></div></section>';
+ modal.innerHTML='<section class="pod-proof-card" role="dialog" aria-modal="true" aria-labelledby="badocPodProofTitle"><header class="pod-proof-head"><strong id="badocPodProofTitle">POD Proof</strong><button type="button" class="pod-proof-close" data-pod-proof-close aria-label="Close">×</button></header><div class="pod-proof-body"><div class="pod-proof-meta" id="badocPodProofMeta"></div><section class="pod-proof-section"><h4>Proof Photos</h4><div id="badocPodProofPhotoView"></div><div class="pod-proof-thumbs" id="badocPodProofThumbs"></div><div class="pod-proof-photo-actions"><button type="button" id="badocPodProofRetry" hidden>Retry photo load</button></div></section><section class="pod-proof-section"><h4>Evidence Summary</h4><div class="pod-proof-evidence" id="badocPodProofEvidence"></div></section></div></section>';
  const previousOidButton=document.createElement("button");
  previousOidButton.type="button";previousOidButton.className="pod-oid-nav pod-oid-nav-prev";
  previousOidButton.textContent="‹";previousOidButton.title="Previous OID";previousOidButton.setAttribute("aria-label","Previous OID");
@@ -202,6 +206,7 @@ function ensurePodEvidenceModal(){
  box.addEventListener("click",event=>{if(event.target===box||event.target.closest?.("[data-photo-close]"))close();else if(event.target.closest?.("[data-photo-prev]"))show((modal.__podProofPhotoIndex||0)-1);else if(event.target.closest?.("[data-photo-next]"))show((modal.__podProofPhotoIndex||0)+1);});
  modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest?.("[data-pod-proof-close]")){close();modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
  document.addEventListener("keydown",event=>{if(box.classList.contains("open")){if(event.key==="Escape"){event.preventDefault();close();}else if(event.key==="ArrowRight"){event.preventDefault();show((modal.__podProofPhotoIndex||0)+1);}else if(event.key==="ArrowLeft"){event.preventDefault();show((modal.__podProofPhotoIndex||0)-1);}return;}if(event.key==="Escape"){modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
+ modal.querySelector("#badocPodProofRetry")?.addEventListener("click",()=>modal.__retryPodProofPhotos?.());
  document.body.appendChild(modal);return modal;
 }
 
@@ -236,19 +241,64 @@ async function openPodEvidence(oid){
  modal.dataset.currentOid=normalizedOid;
  updatePodOidNavigation(modal,normalizedOid);
  const meta=modal.querySelector("#badocPodProofMeta"),photoView=modal.querySelector("#badocPodProofPhotoView"),thumbs=modal.querySelector("#badocPodProofThumbs"),evidence=modal.querySelector("#badocPodProofEvidence");
+ const retryButton=modal.querySelector("#badocPodProofRetry");
  let photos=record?.podPhotosSource==="spx-proof-photo-row-v1"?[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8):[];
  const fieldLines=podEvidenceFields(record).flatMap(line=>String(line).split(/\s*[;·]\s*/)).filter(Boolean);
  modal.querySelector("#badocPodProofTitle").textContent="POD Proof · "+String(record.oid||"");
  const metaItems=[["OID",record.oid||"—"],["Driver",record.driverName||"Not identified"],["Result",displayResult(record)],["Status",isDelivered(record)?"Delivered":record.deliveryStatus||"Not identified"]];
  meta.innerHTML=metaItems.map(([label,value])=>'<div class="pod-proof-meta-item"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
- const renderPhotos=emptyMessage=>{photoView.innerHTML="";modal.__podProofPhotos=photos.slice();thumbs.innerHTML=photos.length?photos.map((url,index)=>'<button type="button" class="pod-proof-thumb" data-pod-photo-index="'+index+'" title="Open proof photo '+(index+1)+'"><img src="'+esc(url)+'" alt="SPX proof photo '+(index+1)+'" loading="lazy"></button>').join(""):'<p class="pod-proof-no-photos">'+esc(emptyMessage||"No SPX proof photos are available for this OID.")+'</p>';thumbs.onclick=event=>{const button=event.target.closest?.("[data-pod-photo-index]");if(!button)return;const index=Number(button.dataset.podPhotoIndex);if(Number.isInteger(index))modal.__showPodProofPhoto?.(index);};};
- renderPhotos("Loading the actual Photo section from SPX…");
+ const renderPhotos=emptyMessage=>{
+  photoView.innerHTML="";
+  modal.__podProofPhotos=photos.slice();
+  thumbs.innerHTML=photos.length?photos.map((url,index)=>'<button type="button" class="pod-proof-thumb" data-pod-photo-index="'+index+'" title="Open proof photo '+(index+1)+'"><img src="'+esc(url)+'" alt="SPX proof photo '+(index+1)+'" loading="lazy"></button>').join(""):'<p class="pod-proof-no-photos">'+esc(emptyMessage||"No SPX proof photos are available for this OID.")+'</p>';
+  thumbs.onclick=event=>{const button=event.target.closest?.("[data-pod-photo-index]");if(!button)return;const index=Number(button.dataset.podPhotoIndex);if(Number.isInteger(index))modal.__showPodProofPhoto?.(index);};
+ };
  evidence.innerHTML=fieldLines.length?fieldLines.map(line=>{const match=line.match(/^\s*([^:]+):\s*(.*)$/);if(!match)return '<div class="pod-proof-evidence-item"><strong>'+esc(line)+'</strong></div>';const value=String(match[2]||"").trim(),tone=/^(yes|pass|passed|true)$/i.test(value)?"yes":/^(no|fail|failed|false)$/i.test(value)?"no":"";return '<div class="pod-proof-evidence-item"><small>'+esc(match[1])+'</small><strong class="'+tone+'">'+esc(value||"Unknown")+'</strong></div>';}).join(""):'<p class="pod-proof-no-photos">No SPX evidence summary was saved for this OID.</p>';
- modal.classList.add("open");modal.setAttribute("aria-hidden","false");modal.querySelector("[data-pod-proof-close]")?.focus({preventScroll:true});
- if(!photos.length){try{const spxTab=await getSpxTab();const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v20",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});if(!response?.ok)throw new Error(response?.error||"SPX could not load the proof-photo page.");photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);if(photos.length){record.podPhotos=photos;record.podPhotosSource="spx-proof-photo-row-v1";try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save SPX proof photos locally:",storageError);}}else{record.podPhotos=[];delete record.podPhotosSource;}renderPhotos(photos.length?"":(response.result?.message||"SPX did not return any proof photos for this OID."));}catch(error){renderPhotos("Could not load proof photos from the existing SPX session: "+String(error?.message||error));}}
+ modal.classList.add("open");
+ modal.setAttribute("aria-hidden","false");
+ modal.querySelector("[data-pod-proof-close]")?.focus({preventScroll:true});
+ const loadPhotos=async()=>{
+  if(modal.dataset.currentOid!==normalizedOid)return;
+  retryButton.hidden=true;
+  retryButton.disabled=true;
+  retryButton.textContent="Loading…";
+  renderPhotos("Loading photos from SPX…");
+  try{
+   const spxTab=await getSpxTab();
+   const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v20",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});
+   if(modal.dataset.currentOid!==normalizedOid)return;
+   if(!response?.ok)throw new Error(response?.error||"SPX could not load the proof-photo page.");
+   photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
+   if(photos.length){
+    record.podPhotos=photos;
+    record.podPhotosSource="spx-proof-photo-row-v1";
+    try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save SPX proof photos locally:",storageError);}
+    renderPhotos("");
+    retryButton.hidden=true;
+   }else{
+    record.podPhotos=[];
+    delete record.podPhotosSource;
+    renderPhotos(response.result?.message||"SPX did not return any proof photos for this OID.");
+    retryButton.hidden=false;
+   }
+  }catch(error){
+   if(modal.dataset.currentOid!==normalizedOid)return;
+   renderPhotos("Could not load proof photos: "+String(error?.message||error));
+   retryButton.hidden=false;
+  }finally{
+   if(modal.dataset.currentOid===normalizedOid){
+    retryButton.disabled=false;
+    retryButton.textContent="Retry photo load";
+   }
+  }
+ };
+ modal.__retryPodProofPhotos=loadPhotos;
+ retryButton.hidden=photos.length>0;
+ retryButton.disabled=false;
+ retryButton.textContent="Retry photo load";
+ if(photos.length)renderPhotos("");
+ else await loadPhotos();
 }
-
-
 function evidenceHtml(record){
  const fields=podEvidenceFields(record);
  if(!fields.length&&!(Array.isArray(record.podPhotos)&&record.podPhotos.length))return isDelivered(record)?"PENDING":"Not identified";
