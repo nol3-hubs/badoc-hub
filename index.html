@@ -413,8 +413,14 @@
               <span id="firstMileAutoAlertStatus" class="hint" aria-live="polite">Checking unassigned alarm and sound…</span>
             </div>
                     <div class="pickup-inbound-summary" aria-live="polite" aria-label="Pickup inbound status">
-          <div class="pickup-inbound-summary-value"><strong id="pickupNotInboundedCount">0</strong><span>/</span><strong id="pickupInboundedCount">0</strong></div>
-          <div class="pickup-inbound-summary-labels"><span>PENDING PICKUP</span><span>INBOUNDED</span></div>
+          <div class="pickup-inbound-stat pending">
+            <strong id="pickupNotInboundedCount">0</strong>
+            <span>PENDING PICKUP</span>
+          </div>
+          <div class="pickup-inbound-stat inbounded">
+            <strong id="pickupInboundedCount">0</strong>
+            <span>INBOUNDED</span>
+          </div>
         </div>
           </div>
           <details class="pickup-sync-details">
