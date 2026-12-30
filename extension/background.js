@@ -5427,6 +5427,7 @@ chrome.runtime.onConnect.addListener(port => {
               forwardOidCount: result.forwardOidCount,
               returnOidCount: result.returnOidCount,
               duplicateCount: result.duplicateCount,
+              excludedStatusCounts: result.excludedStatusCounts,
               oids: result.oids,
               downloadedData: (result.downloadedData || []).map(source => ({
                 source: source.source,
