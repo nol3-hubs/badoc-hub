@@ -40,7 +40,8 @@
 
     const timeoutMs = msg.command === "PING" ? 2500 :
       msg.command === "WAIT_FMS_READY" ? 28000 :
-      msg.command === "REPLAY" ? 30000 : 5000;
+      msg.command === "REPLAY" ? 30000 :
+      msg.command === "LOAD_POD_PHOTOS" ? 32000 : 5000;
     const timer = setTimeout(() => {
       finish({
         ok: false,
