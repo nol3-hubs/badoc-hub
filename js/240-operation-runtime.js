@@ -1272,7 +1272,7 @@ window.updateOperationProgress=function(){
   const deliveredDetailRows=collectDashboardDetails(todayRows,row=>statusKey(statusTo(row))==="DELIVERED");
   const dispatchedDetailRows=collectDashboardKeys([...dispatchedTnKeys]);
   const backlogDetailRows=collectDashboardDetails(backlogSourceRows,(row,key)=>backlogTnKeys.has(key));
-  const rtsDetailRows=collectDashboardDetails(liveTodayRows,(row,key)=>rtsTnKeys.has(key));
+  const rtsDetailRows=collectDashboardDetails(onholdExportRows,(row,key)=>rtsTnKeys.has(key));
   const redeliveryDetailRows=collectDashboardDetails(
     [...onholdExportRows,...todayRows],
     (row,key)=>postCutoffRedeliverTnKeys.has(key)
