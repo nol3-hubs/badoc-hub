@@ -536,7 +536,7 @@ $('check').addEventListener("click",async()=>{
   };
   await Promise.all(Array.from({length:concurrency},()=>worker()));
   renderResults();
-  try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){setStatus(`Checks finished, but Chrome could not save all results locally (${storageError.message}). Export CSV to keep a copy.`, "error");}
+  try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){setStatus(`Checks finished, but the browser could not save all results locally (${storageError.message}). Keep this tab open while you retry.`, "error");}
   const pass=results.filter(r=>r.checkResult==="PASS").length;
   const fail=results.filter(r=>displayResult(r)==="FAIL").length;
   const tiers=results.filter(r=>/^TIER [1-5]$/.test(displayResult(r))).length;
@@ -548,18 +548,6 @@ $('check').addEventListener("click",async()=>{
 });
 $('clearOids').addEventListener("click",()=>{$('oids').value="";saveOids().catch(error=>console.warn("POD Checker could not clear saved OIDs:",error));});
 $('clearResults').addEventListener("click",async()=>{results=[];renderResults();await chrome.storage.local.remove("podAppResults");});
-$('export').addEventListener("click",()=>{
- if(!results.length){setStatus("No results to export yet.");return;}
- const cols=["oid","checkResult","checkReason","deliveryStatus","driverName","podFields"];
- const csv=[cols,...results.map(r=>cols.map(c=>c==="checkResult"?displayResult(r):Array.isArray(r[c])?evidenceText(r):r[c]??""))].map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\r\n");
- const blob=new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
- a.href=url;a.download=`POD_Checker_${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-});
-$('copy').addEventListener("click",async()=>{
- if(!results.length){setStatus("No results to copy.");return;}
- const text=[["OID","Result","Reason","Status","Driver Name","POD evidence"].join("\t"),...results.map(r=>[r.oid,displayResult(r),r.checkReason,r.deliveryStatus,r.driverName,evidenceText(r)].map(v=>String(v??"").replace(/\t/g," ")).join("\t"))].join("\n");
- try{await navigator.clipboard.writeText(text);setStatus("Results copied to clipboard.","good");}catch(e){setStatus("Clipboard access denied. Export CSV instead.","error");}
-});
 $('oids').addEventListener("input",()=>{saveOids().catch(error=>console.warn("POD Checker could not persist the OID input:",error));});
 ['filterResult','filterTier','filterStatus','filterDriver'].forEach(id=>$(id).addEventListener('change',()=>{currentPage=1;renderResults();}));
 $('prevPage').addEventListener('click',()=>{if(currentPage>1){currentPage--;renderResults();}});
