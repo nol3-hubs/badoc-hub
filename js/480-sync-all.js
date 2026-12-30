@@ -7,7 +7,7 @@
   const $=id=>document.getElementById(id);
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const LAST_KEY="badoc_sync_all_last_v1";
-  let running=false,cancelled=false;
+  let running=false,cancelled=false,lastRunStates=null;
   const operationEvents=Object.create(null);
   function operationStepId(title){
     const value=String(title||"").toLowerCase();
@@ -175,7 +175,10 @@
     list.innerHTML=STEPS.map((step,index)=>{
       const state=states[index]||{state:"wait"};
       const safeNote=state.note?String(state.note).replace(/[&<>]/g,function(char){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[char];}):(state.state==="wait"?"Waiting to start":state.state==="run"?"Working…":STATE_LABEL[state.state]||"");
-      return '<li class="syncall-step sa-'+state.state+'" data-step="'+(index+1)+'"><span class="sa-ico" aria-hidden="true">'+(ICON[state.state]||"○")+'</span><div class="sa-content"><div class="sa-heading"><strong>'+step.label+'</strong><span class="sa-state-pill">'+(STATE_LABEL[state.state]||"Waiting")+'</span></div><small>'+safeNote+'</small></div></li>';
+      const retryButton=state.state==="fail"
+        ?'<button type="button" class="syncall-retry-btn" data-retry-step="'+index+'"'+(running?' disabled':'')+' style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;align-self:center;margin-left:auto;padding:6px 10px;border:1px solid #fecaca;border-radius:8px;background:#fff1f2;color:#b91c1c;font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer">↻ Retry</button>'
+        :'';
+      return '<li class="syncall-step sa-'+state.state+'" data-step="'+(index+1)+'"><span class="sa-ico" aria-hidden="true">'+(ICON[state.state]||"○")+'</span><div class="sa-content"><div class="sa-heading"><strong>'+step.label+'</strong><span class="sa-state-pill">'+(STATE_LABEL[state.state]||"Waiting")+'</span></div><small>'+safeNote+'</small></div>'+retryButton+'</li>';
     }).join("");
   }
   function lastText(){
@@ -214,6 +217,105 @@
     return states[index];
   }
 
+  async function retryFailedStep(index){
+    const states=lastRunStates;
+    if(running||!Array.isArray(states)||!Number.isInteger(index)||!STEPS[index]||states[index]?.state!=="fail")return false;
+
+    running=true;
+    cancelled=false;
+    bridgePreflightPromise=null;
+    const last=$("syncAllLast"),startedAt=Date.now(),stepId=STEPS[index].id;
+    const syncPanel=$("syncAll");
+    if(syncPanel)syncPanel.classList.remove("syncall-success-collapsed");
+    const modalKeys=["__badocOperationModalStart","__badocOperationModalUpdate","__badocOperationModalFinish"],saved={};
+    modalKeys.forEach(key=>{saved[key]=window[key]});
+    window.__badocOperationModalStart=(title,message)=>{
+      const capturedStepId=operationStepId(title);
+      if(capturedStepId)(operationEvents[capturedStepId]||(operationEvents[capturedStepId]=[])).push({title:String(title||""),message:String(message||""),type:"start",at:Date.now()});
+    };
+    window.__badocOperationModalUpdate=()=>{};
+    window.__badocOperationModalFinish=(title,message,details,type)=>captureOperationFinish(title,message,details,type);
+    delete operationEvents[stepId];
+    setBtn("■ Stop",false,"run");
+    window.__badocSyncAllSnapshotReadyAt=0;
+    window.__badocSyncAllInProgress=true;
+    let parcelCloudBufferStarted=false;
+    if(last)last.textContent="Retrying "+STEPS[index].label+"…";
+
+    try{
+      if(index===1&&typeof window.__badocBeginSyncAllParcelCloudBuffer==="function"){
+        window.__badocBeginSyncAllParcelCloudBuffer();
+        parcelCloudBufferStarted=true;
+      }
+      await runStep(index,states,last);
+      if(parcelCloudBufferStarted&&typeof window.__badocFlushSyncAllParcelCloudBuffer==="function"){
+        try{
+          const flushed=await window.__badocFlushSyncAllParcelCloudBuffer();
+          parcelCloudBufferStarted=false;
+          if(flushed&&flushed.uploaded){
+            states[index]={state:states[index]?.state||"ok",note:(states[index]?.note||"Received / Transported synced")+"; "+flushed.uploaded+" inbound parcel export saved to shared cloud"};
+          }
+        }catch(error){
+          states[index]=fail("Inbound parcel data imported locally, but saving it to shared cloud failed: "+(error&&error.message||"Unknown error"));
+        }
+        renderSteps(states);
+      }
+    }catch(error){
+      console.warn("Sync All retry failed:",STEPS[index].id,error);
+      states[index]=fail(error&&error.message||"Retry failed");
+      renderSteps(states);
+    }finally{
+      if(parcelCloudBufferStarted&&typeof window.__badocFlushSyncAllParcelCloudBuffer==="function"){
+        try{await window.__badocFlushSyncAllParcelCloudBuffer()}
+        catch(error){
+          console.warn("Retry parcel cloud flush failed:",error);
+          if(states[index]?.state==="ok")states[index]=fail("Inbound parcel data could not be saved to shared cloud: "+(error&&error.message||"Unknown error"));
+        }
+      }
+      window.__badocSyncAllInProgress=false;
+      modalKeys.forEach(key=>{window[key]=saved[key]});
+      running=false;
+    }
+
+    const wasCancelled=cancelled;
+    if(!wasCancelled&&typeof window.__badocSharedPullNow==="function"){
+      try{
+        await Promise.race([
+          window.__badocSharedPullNow(),
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 90 seconds. Check the Firebase connection and retry.")),90000))
+        ]);
+        const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
+        if(allSyncStepsSucceeded){
+          window.__badocSyncAllSnapshotReadyAt=Date.now();
+          window.updateOperationProgress?.();
+          window.__badocSyncAllSnapshotReadyAt=0;
+          states[0]=ok("Shared cloud data refreshed after retry; dashboard recalculated.");
+        }else{
+          window.updateOperationProgress?.();
+        }
+      }catch(error){
+        console.warn("Sync All final shared cloud refresh after retry failed:",error);
+        states[0]=fail("Final shared cloud refresh failed: "+(error&&error.message||"Unknown error"));
+      }
+    }
+
+    const nOk=states.filter(state=>state.state==="ok").length;
+    const nSkip=states.filter(state=>state.state==="skip").length;
+    const nFail=states.filter(state=>state.state==="fail").length;
+    try{localStorage.setItem(LAST_KEY,JSON.stringify({at:Date.now(),startedAt,ok:nOk,skip:nSkip,fail:nFail}))}catch(error){}
+    if(last)last.textContent=wasCancelled
+      ?"Retry stopped · "+nOk+" done"
+      :"Retry finished · "+nOk+" done"+(nSkip?" · "+nSkip+" skipped":"")+(nFail?" · "+nFail+" failed":"");
+    cancelled=false;
+    setBtn("⟳ Sync Now",false,nFail?"warn":"done");
+    setTimeout(()=>{const button=$("syncAllBtn");if(button&&!running)button.dataset.mode=""},4000);
+    const success=!wasCancelled&&nFail===0&&nSkip===0;
+    const completedPanel=$("syncAll");
+    if(completedPanel)completedPanel.classList.toggle("syncall-success-collapsed",success);
+    renderSteps(states);
+    return success;
+  }
+
   async function run(scheduleSlot){
     if(running){
       if(scheduleSlot)return false;
@@ -226,6 +328,7 @@
     const syncPanel=$("syncAll");
     if(syncPanel)syncPanel.classList.remove("syncall-success-collapsed");
     const states=STEPS.map(()=>({state:"wait"}));
+    lastRunStates=states;
     const last=$("syncAllLast"),startedAt=Date.now();
     window.__badocSyncAllStartedAt=startedAt;
     window.__badocSyncAllSnapshotReadyAt=0;
@@ -353,6 +456,7 @@
     const success=!cancelled&&nFail===0&&nSkip===0;
     const completedPanel=$("syncAll");
     if(completedPanel)completedPanel.classList.toggle("syncall-success-collapsed",success);
+    renderSteps(states);
     return success;
   }
 
@@ -442,6 +546,17 @@
     button.addEventListener("click",()=>run());
     button.title="Sync shared cloud data, Received / Transported / Transporting, Assigned Today (all delivery statuses), Incoming linehaul, and Pickup.";
     const last=$("syncAllLast");if(last)last.textContent=lastText();
+    const stepsList=$("syncAllSteps");
+    if(stepsList&&!stepsList.dataset.retryBound){
+      stepsList.dataset.retryBound="1";
+      stepsList.addEventListener("click",event=>{
+        const target=event.target;
+        const retryButton=target&&typeof target.closest==="function"?target.closest("button[data-retry-step]"):null;
+        if(!retryButton)return;
+        const index=Number(retryButton.getAttribute("data-retry-step"));
+        if(Number.isInteger(index))retryFailedStep(index);
+      });
+    }
     startSchedule();
   }
   window.__badocSyncAll=run;
