@@ -1124,7 +1124,8 @@ window.updateOperationProgress=function(){
   const onHold=onholdTnKeys.size;
   counts.ONHOLD=onHold;
   setText("opOnHold",onHold);
-  setText("opOnHoldDisplay",currentOnHold+"/"+onHold);
+  const onholdDisplayNode=document.getElementById("opOnHoldDisplay");
+  if(onholdDisplayNode)onholdDisplayNode.textContent=currentOnHold.toLocaleString()+"/"+onHold.toLocaleString();
 
   // Hub Performance uses the same unique assigned-rider total shown in
   // Dashboard → Assigned Riders, covering Badoc and Pinili without double-counting.
