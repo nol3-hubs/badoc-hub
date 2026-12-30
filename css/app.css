@@ -4313,3 +4313,24 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   visibility:visible!important;
   text-shadow:none!important;
 }
+
+
+/* ===== compact mobile header status controls ===== */
+@media(max-width:700px){
+  .main>.top{display:flex!important;align-items:center!important;flex-wrap:nowrap!important;gap:6px!important;min-width:0!important;}
+  .main>.top>.title{flex:1 1 auto!important;min-width:0!important;max-width:none!important;}
+  .main>.top>.title h1{font-size:clamp(17px,4.5vw,19px)!important;line-height:1.1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}
+  .main>.top>.top-header-info{display:flex!important;flex:0 0 auto!important;align-items:center!important;justify-content:flex-end!important;flex-wrap:nowrap!important;gap:5px!important;min-width:0!important;margin-left:auto!important;}
+  .main>.top .health-summary,.main>.top .mobile-theme-toggle,.main>.top #badocExtensionVersionStatus{width:34px!important;height:34px!important;min-width:34px!important;max-width:34px!important;min-height:34px!important;max-height:34px!important;padding:0!important;margin:0!important;border-radius:10px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;overflow:hidden!important;flex:0 0 34px!important;}
+  .main>.top .health-summary{position:relative!important;gap:0!important;}
+  .main>.top .health-summary b,.main>.top .health-summary em{display:none!important;}
+  .main>.top .health-summary i{position:absolute!important;top:5px!important;right:5px!important;width:6px!important;height:6px!important;min-width:6px!important;margin:0!important;}
+  .main>.top .health-summary::after{content:"☁";font-size:18px!important;line-height:1!important;color:var(--bh-text,var(--text))!important;}
+  .main>.top .mobile-theme-toggle .mobile-theme-icon{display:inline!important;font-size:17px!important;line-height:1!important;}
+  .main>.top .mobile-theme-toggle .mobile-theme-label{display:none!important;}
+  .main>.top #badocExtensionVersionStatus{position:relative!important;gap:0!important;font-size:0!important;line-height:1!important;}
+  .main>.top #badocExtensionVersionStatus .badoc-extension-status-track{display:none!important;}
+  .main>.top #badocExtensionVersionStatus::before{content:"🧩";display:block!important;font-size:16px!important;line-height:1!important;}
+  .main>.top #badocExtensionVersionStatus .badoc-extension-check-spinner{position:absolute!important;top:3px!important;right:3px!important;width:8px!important;height:8px!important;min-width:8px!important;border-width:1px!important;}
+  .main>.top .health-details{right:0!important;left:auto!important;top:calc(100% + 7px)!important;}
+}
