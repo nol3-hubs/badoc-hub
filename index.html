@@ -986,12 +986,13 @@
 <label>Tier <select id="filterTier"><option value="ALL">All tiers</option><option value="TIER 1">Tier 1</option><option value="TIER 2">Tier 2</option><option value="TIER 3">Tier 3</option><option value="TIER 4">Tier 4</option><option value="TIER 5">Tier 5</option></select></label>
 <label>Status <select id="filterStatus"><option value="ALL">All statuses</option></select></label>
 <label>Driver <select id="filterDriver"><option value="ALL">All drivers</option></select></label>
-<button class="outline secondary" id="resetFilters">Reset filters</button>
+<button class="outline" id="clearResults" style="flex:0 0 auto;min-width:125px">Clear results</button>
+<button class="outline secondary" id="resetFilters" style="flex:1 1 145px">Reset filters</button>
 </div>
 <div class="table-wrap"><table id="resultsTable"><thead><tr><th>OID</th><th>Result</th><th>Status</th><th>Driver Name</th><th>📷 Proof</th></tr></thead><tbody id="results"><tr><td class="muted" colspan="5">No results yet.</td></tr></tbody></table></div>
 <div class="muted small" id="filterSummary" style="margin-top:10px"></div>
 <div aria-label="Results pagination" class="row pagination"><button class="outline secondary" disabled="" id="prevPage">← Previous</button><span class="muted small" id="pageIndicator">Page 1 / 1</span><button class="outline secondary" disabled="" id="nextPage">Next →</button></div>
-<div class="row"><button class="secondary" id="export">Export CSV</button><button class="secondary" id="copy">Copy results</button><button class="outline" id="clearResults">Clear results</button></div>
+
 </section>
 </div>
 </div>
@@ -1158,7 +1159,7 @@
 
 <script src="js/540-eod-summary-sync.js?v=20ab22f1" id="dashboard-eod-summary-sync" defer></script>
 <script src="js/550-pod-checker-rpc.js?v=a6cbb4ba" id="badoc-pod-checker-rpc" defer></script>
-<script src="./extension/pod-checker/app.js?v=66461731" defer></script>
+<script src="./extension/pod-checker/app.js?v=1.6.8" defer></script>
 <script src="js/560-sidebar-state-sync.js?v=6f625cd0" id="badoc-sidebar-state-sync-v2" defer></script>
 <script src="js/570-settings-center.js?v=00b5bd20" id="badoc-settings-center-runtime" defer></script>
 <script src="actual-scanned.js?v=41c242d9" defer></script>
