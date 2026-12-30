@@ -4341,3 +4341,14 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
  .main>.top .health-details{right:0!important;left:auto!important;top:calc(100% + 7px)!important;}
 }
 
+
+
+/* ===== actual-scanned-total-parcels-mobile-layout-v1 ===== */
+/* Give the new Total Parcels card its own row on phones. The original six
+   KPI cards retain their familiar three-column / two-row arrangement. */
+@media(max-width:700px){
+  #actualScannedByRiders .actual-scan-kpis>.kpi:first-child{
+    grid-column:1/-1!important;
+    min-height:88px!important;
+  }
+}
