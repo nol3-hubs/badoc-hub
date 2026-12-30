@@ -368,7 +368,8 @@ const BRIDGE_VERSION="1";
       el.appendChild(track);
     }
     track.style.animation="none";
-    track.textContent=fullMessage;
+    const compactVersion=state==="cloud"?"Cloud":installedPackageVersion?"v"+installedPackageVersion:state==="checking"?"Checking":"v—";
+    track.textContent=compactVersion;
     requestAnimationFrame(()=>{
       const available=Math.max(0,el.clientWidth-22);
       const textWidth=track.scrollWidth;
