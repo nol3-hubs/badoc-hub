@@ -1388,5 +1388,5 @@
   });
 
   window.__POOD_CHECKER_BRIDGE_INSTALLED_V21__ = true;
-  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"20"}}, location.origin);
+  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"21"}}, location.origin);
 })();
