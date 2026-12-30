@@ -5375,7 +5375,20 @@ function renderLinehaulKpis(){
     if(e)e.textContent=Number(v||0).toLocaleString();
   };
 
-  set("lhKpiTotal",allRows.length);
+  // Display-only net received figure: subtract the same incoming-linehaul
+  // population shown in Total Incoming Volume. Keep allRows and DOID based
+  // on the original imported task records; do not mutate any source data.
+  let incomingVolume=0;
+  try{
+    const incoming=typeof getParcelIncomingLinehaul==="function"
+      ?getParcelIncomingLinehaul()
+      :{total:0};
+    incomingVolume=Math.max(0,Number(incoming?.total)||0);
+  }catch(error){
+    console.warn("Linehaul net received display could not read incoming volume:",error);
+  }
+  const netReceived=Math.max(0,allRows.length-incomingVolume);
+  set("lhKpiTotal",netReceived);
   set("lhKpiDoid",doid);
 }
 function renderLinehaulCore(){
