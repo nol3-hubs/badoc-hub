@@ -15,6 +15,7 @@ const FINANCE_DRIVER_ACCOUNT_EXPORT_PATH = "/api/spx/financev2/adminapi/async/ex
 const EXPORT_NAME = "inbound_to_from_spx";
 const STATION_ID = 3061; // legacy Badoc fallback only; not used to validate hub-aware jobs
 const VERSION = extApi.runtime.getManifest().version;
+// Firefox package version is aligned with the Chrome v4.6 release track.
 const BRIDGE_PROTOCOL_VERSION = "1";
 const RIDER_EXPORT_PATH = "/api/driverservice/admin/driver/export";
 const RIDER_TASK_LIST_PATH = "/spxdata/api/export_platform/export_task/list_for_portal";
