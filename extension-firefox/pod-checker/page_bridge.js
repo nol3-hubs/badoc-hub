@@ -108,6 +108,7 @@
   // reloads, when an SPX tab can remain open).
   if (window.__POOD_CHECKER_BRIDGE_INSTALLED_V20__) return;
   const captures = [];
+  let podPhotoLoadQueue = Promise.resolve();
   let targetOids = [];
   let nextId = 1;
   const MAX_CAPTURE = 80;
@@ -840,7 +841,9 @@
     } catch (_) { return ""; }
   }
 
-  function findPhotoFieldRows() {
+  function findPhotoFieldRows(targetOid) {
+    const wantedOid = String(targetOid || "").trim().toUpperCase();
+    if (!wantedOid) return [];
     const candidates = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let textNode;
@@ -854,34 +857,59 @@
       const rect = node.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0;
     };
+    const containsTargetOid = node => {
+      const text = String(node?.innerText ?? node?.textContent ?? "")
+        .replace(/\s+/g, " ").toUpperCase();
+      return text.includes(wantedOid);
+    };
     while ((textNode = walker.nextNode())) {
       if (!/^photo\s*:\s*$/i.test(String(textNode.nodeValue || "").trim())) continue;
       const labelElement = textNode.parentElement;
       if (!labelElement || !isDisplayed(labelElement)) continue;
       let ancestor = labelElement;
-      for (let depth = 0; ancestor && depth < 8; depth++, ancestor = ancestor.parentElement) {
+      let oidScope = null;
+      const rowCandidates = [];
+      for (let depth = 0; ancestor && depth < 14; depth++, ancestor = ancestor.parentElement) {
+        // Never accept a match found only at page level. The requested OID and
+        // this Photo row must share a specific visible detail-panel ancestor.
+        if (ancestor === document.body || ancestor === document.documentElement) break;
         const children = Array.from(ancestor.children || []);
         const labelChild = children.find(child => child === labelElement || child.contains(labelElement));
-        if (!labelChild) continue;
-        // Only inspect the value cell immediately beside Photo:. Keep the row
-        // even before lazy-loaded images receive their src attribute.
-        const adjacentValue = labelChild.nextElementSibling;
-        if (!adjacentValue || !isDisplayed(adjacentValue)) continue;
-        const valueSiblings = [adjacentValue];
-        const images = valueSiblings.flatMap(root => Array.from(root.querySelectorAll("img")).filter(isDisplayed));
-        const backgrounds = valueSiblings.flatMap(root =>
-          Array.from(root.querySelectorAll("[style*='background-image']")).filter(isDisplayed));
-        candidates.push({images,backgrounds,valueSiblings,top:ancestor.getBoundingClientRect().top});
-        break;
+        if (labelChild) {
+          const adjacentValue = labelChild.nextElementSibling;
+          if (adjacentValue && isDisplayed(adjacentValue)) {
+            const valueSiblings = [adjacentValue];
+            const images = valueSiblings.flatMap(root => Array.from(root.querySelectorAll("img")).filter(isDisplayed));
+            const backgrounds = valueSiblings.flatMap(root =>
+              Array.from(root.querySelectorAll("[style*='background-image']")).filter(isDisplayed));
+            rowCandidates.push({images,backgrounds,valueSiblings,rowDepth:depth});
+          }
+        }
+        if (containsTargetOid(ancestor)) { oidScope = ancestor; break; }
       }
+      // Fail closed when this Photo row cannot be tied to the requested OID.
+      if (!oidScope || !rowCandidates.length) continue;
+      rowCandidates.sort((a,b) =>
+        ((b.images.length + b.backgrounds.length) - (a.images.length + a.backgrounds.length)) ||
+        (a.rowDepth - b.rowDepth)
+      );
+      const chosen = rowCandidates[0];
+      candidates.push({
+        images:chosen.images,
+        backgrounds:chosen.backgrounds,
+        valueSiblings:chosen.valueSiblings,
+        targetOid:wantedOid,
+        scopeTextLength:String(oidScope.innerText || oidScope.textContent || "").length,
+        top:oidScope.getBoundingClientRect().top
+      });
     }
-    // Prefer a visible Photo row that already has image nodes; otherwise keep
-    // the first visible row so the loader can recognize an empty Photo section.
+    // Prefer the smallest detail panel containing the requested OID.
     candidates.sort((a,b) =>
-      ((b.images.length + b.backgrounds.length) - (a.images.length + a.backgrounds.length)) ||
-      (a.top - b.top)
+      (a.scopeTextLength-b.scopeTextLength) ||
+      ((b.images.length+b.backgrounds.length)-(a.images.length+a.backgrounds.length)) ||
+      (a.top-b.top)
     );
-    return candidates.length ? [candidates[0]] : [];
+    return candidates.length?[candidates[0]]:[];
   }
 
   async function proofImageSource(element) {
@@ -933,7 +961,7 @@
   }
 
   async function loadProofPhotosFromSpxPage(targetOid) {
-    const oid = String(targetOid || "").trim();
+    const oid = String(targetOid || "").trim().toUpperCase();
     if (!/^[A-Za-z0-9_-]{6,64}$/.test(oid)) throw new Error("OID format is not valid.");
     const originalHash = String(location.hash || "");
     const targetHash = "/orderDetail/" + encodeURIComponent(oid) +
@@ -941,11 +969,13 @@
     const sameTarget = () => {
       let current = String(location.hash || "");
       try { current = decodeURIComponent(current); } catch (_) {}
-      return current.toLowerCase().includes(oid.toLowerCase()) && /proof_of_onhold/i.test(current);
+      return current.toUpperCase().includes(oid) && /proof_of_onhold/i.test(current);
     };
     let photos = [];
     let routeReady = false;
+    let targetVisible = false;
     let photoSectionFound = false;
+    let photoLabelVisible = false;
     let photoSectionFirstSeenAt = 0;
     let lastScanAt = 0;
     const started = Date.now();
@@ -955,9 +985,10 @@
       while (Date.now() < deadline) {
         routeReady = sameTarget();
         const pageText = String(document.body?.innerText || "");
-        const targetVisible = pageText.toUpperCase().includes(oid.toUpperCase());
-        const rows = routeReady && targetVisible ? findPhotoFieldRows() : [];
-        photoSectionFound = rows.length > 0 || (routeReady && targetVisible && /\bPhoto\s*:/i.test(pageText));
+        targetVisible = pageText.toUpperCase().includes(oid);
+        const rows = routeReady && targetVisible ? findPhotoFieldRows(oid) : [];
+        photoSectionFound = rows.length > 0;
+        photoLabelVisible = routeReady && targetVisible && /\bPhoto\s*:/i.test(pageText);
         if (routeReady && targetVisible && photoSectionFound) {
           if (!photoSectionFirstSeenAt) photoSectionFirstSeenAt = Date.now();
           if (Date.now() - lastScanAt >= 250) {
@@ -965,14 +996,12 @@
             photos = await collectVisibleProofPhotos(rows);
             if (photos.length) break;
           }
-          // Give SPX a short grace period for lazy image URLs, but don't wait
-          // the full route timeout once the correct Photo row is on screen.
+          // Only allow a short lazy-image grace period inside the OID-matched panel.
           if (Date.now() - photoSectionFirstSeenAt >= 2400) break;
         }
         await new Promise(resolve => setTimeout(resolve, 200));
       }
     } finally {
-      // Restore the previous SPX view only if this request still owns the route.
       if (String(location.hash || "") !== originalHash && sameTarget()) {
         location.hash = originalHash;
         await new Promise(resolve => setTimeout(resolve, 120));
@@ -980,16 +1009,22 @@
     }
     return {
       photos,
+      matchedOid:photoSectionFound?oid:"",
       routeReady,
       photoSectionFound,
-      waitedMs: Date.now() - started,
-      message: photos.length
-        ? "Loaded " + photos.length + " real proof photo(s) from the SPX Proof of On Hold page."
+      photoLabelVisible,
+      waitedMs:Date.now()-started,
+      message:photos.length
+        ? "Loaded "+photos.length+" proof photo(s) from the Photo row belonging to "+oid+"."
         : !routeReady
-          ? "SPX did not open the Proof of On Hold page within 9 seconds. Check the SPX tab and retry."
-          : !photoSectionFound
-            ? "SPX opened the OID, but no Photo section appeared within 9 seconds."
-            : "The Photo section was found, but no usable image URL appeared after the 2.4-second image-loading check. Retry after SPX finishes loading."
+          ? "SPX did not open the Proof of On Hold page for "+oid+" within 9 seconds. Check the SPX tab and retry."
+          : !targetVisible
+            ? "SPX opened the route, but the page did not confirm OID "+oid+". No photos were used."
+            : !photoSectionFound && photoLabelVisible
+              ? "SPX shows a Photo section, but it could not be matched to OID "+oid+". Other parcels' photos were not used."
+              : !photoSectionFound
+                ? "No Photo row belonging to OID "+oid+" appeared within 9 seconds."
+                : "The Photo row for "+oid+" was found, but no usable image URL appeared after the 2.4-second image-loading check."
     };
   }
 
@@ -1331,7 +1366,11 @@
       } else if (msg.command === "REPLAY") {
         payload = {ok:true, result: await replay(msg.data.captureId, String(msg.data.oid || ""))};
       } else if (msg.command === "LOAD_POD_PHOTOS") {
-        payload = {ok:true, result: await loadProofPhotosFromSpxPage(String(msg.data.oid || ""))};
+        // Serialize SPA route changes so rapid OID navigation cannot race photo loads.
+        const runPhotoLoad = () => loadProofPhotosFromSpxPage(String(msg.data.oid || ""));
+        const queuedPhotoLoad = podPhotoLoadQueue.then(runPhotoLoad, runPhotoLoad);
+        podPhotoLoadQueue = queuedPhotoLoad.then(() => undefined, () => undefined);
+        payload = {ok:true, result: await queuedPhotoLoad};
       } else if (msg.command === "DIRECT_CHECK") {
         payload = {ok:true, result: await directCheck(String(msg.data.oid || ""))};
       } else if (msg.command === "CLEAR") {

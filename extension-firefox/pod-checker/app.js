@@ -256,7 +256,13 @@ async function openPodEvidence(oid){
  updatePodOidNavigation(modal,normalizedOid);
  const meta=modal.querySelector("#badocPodProofMeta"),photoView=modal.querySelector("#badocPodProofPhotoView"),thumbs=modal.querySelector("#badocPodProofThumbs"),evidence=modal.querySelector("#badocPodProofEvidence");
  const retryButton=modal.querySelector("#badocPodProofRetry");
- let photos=record?.podPhotosSource==="spx-proof-photo-row-v1"?[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8):[];
+ const photoCacheSource="spx-proof-photo-row-v2-oid-bound";
+ let photos=record?.podPhotosSource===photoCacheSource?[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8):[];
+ // Discard v1/unverified cached photos. They may have come from another visible SPX panel.
+ if(record.podPhotosSource!==photoCacheSource){
+  record.podPhotos=[];
+  delete record.podPhotosSource;
+ }
  const fieldLines=podEvidenceFields(record).flatMap(line=>String(line).split(/\s*[;·]\s*/)).filter(Boolean);
  modal.querySelector("#badocPodProofTitle").textContent="POD Proof · "+String(record.oid||"");
  const metaItems=[["OID",record.oid||"—"],["Driver",record.driverName||"Not identified"],["Result",displayResult(record)],["Status",isDelivered(record)?"Delivered":record.deliveryStatus||"Not identified"]];
@@ -276,28 +282,31 @@ async function openPodEvidence(oid){
   retryButton.hidden=true;
   retryButton.disabled=true;
   retryButton.textContent="Loading…";
-  renderPhotos("Loading photos from SPX…");
+  renderPhotos("Loading photos for "+normalizedOid+" from SPX…");
   try{
    const spxTab=await getSpxTab();
    const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v20",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});
    if(modal.dataset.currentOid!==normalizedOid)return;
    if(!response?.ok)throw new Error(response?.error||"SPX could not load the proof-photo page.");
-   photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
+   const result=response.result||{};
+   const matchedOid=String(result.matchedOid||"").trim().toUpperCase();
+   if(matchedOid!==normalizedOid)throw new Error(result.message||"SPX did not confirm that these photos belong to "+normalizedOid+". No photos were displayed.");
+   photos=[...new Set((Array.isArray(result.photos)?result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
    if(photos.length){
     record.podPhotos=photos;
-    record.podPhotosSource="spx-proof-photo-row-v1";
-    try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save SPX proof photos locally:",storageError);}
+    record.podPhotosSource=photoCacheSource;
+    try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save OID-matched SPX proof photos locally:",storageError);}
     renderPhotos("");
     retryButton.hidden=true;
    }else{
     record.podPhotos=[];
     delete record.podPhotosSource;
-    renderPhotos(response.result?.message||"SPX did not return any proof photos for this OID.");
+    renderPhotos(result.message||"SPX did not return proof photos for this OID.");
     retryButton.hidden=false;
    }
   }catch(error){
    if(modal.dataset.currentOid!==normalizedOid)return;
-   renderPhotos("Could not load proof photos: "+String(error?.message||error));
+   renderPhotos("Could not load proof photos for "+normalizedOid+": "+String(error?.message||error));
    retryButton.hidden=false;
   }finally{
    if(modal.dataset.currentOid===normalizedOid){
