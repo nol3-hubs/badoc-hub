@@ -12,8 +12,16 @@ const BRIDGE_VERSION="1";
   (function(){const apply=()=>document.querySelectorAll("[data-required-extension-version]").forEach(el=>{el.textContent=requiredPackageVersion});
     if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply,{once:true});else apply();})();
   function compareVersions(a,b){
-    const aa=String(a||"").split(/[.+-]/).map(x=>/^\d+$/.test(x)?Number(x):x);
-    const bb=String(b||"").split(/[.+-]/).map(x=>/^\d+$/.test(x)?Number(x):x);
+    // Firefox previously used an independent 69.5.x version track. Those
+    // packages are legacy builds, not newer than the unified v4.6 release.
+    // Treat them as pre-unification so the dashboard offers the v4.6 package.
+    const normalizeVersion=value=>{
+      const raw=String(value||"").trim();
+      if(isFirefox&&/^69\.5\.\d+(?:[-+].*)?$/.test(raw))return "0";
+      return raw;
+    };
+    const aa=normalizeVersion(a).split(/[.+-]/).map(x=>/^\d+$/.test(x)?Number(x):x);
+    const bb=normalizeVersion(b).split(/[.+-]/).map(x=>/^\d+$/.test(x)?Number(x):x);
     for(let i=0;i<Math.max(aa.length,bb.length);i++){
       const x=aa[i]??0,y=bb[i]??0;
       if(x===y)continue;
