@@ -176,9 +176,10 @@
       const state=states[index]||{state:"wait"};
       const safeNote=state.note?String(state.note).replace(/[&<>]/g,function(char){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[char];}):(state.state==="wait"?"Waiting to start":state.state==="run"?"Working…":STATE_LABEL[state.state]||"");
       const retryButton=state.state==="fail"
-        ?'<button type="button" class="syncall-retry-btn" data-retry-step="'+index+'"'+(running?' disabled':'')+' style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;align-self:center;margin-left:auto;padding:6px 10px;border:1px solid #fecaca;border-radius:8px;background:#fff1f2;color:#b91c1c;font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer">↻ Retry</button>'
+        ?'<button type="button" class="syncall-retry-btn" data-retry-step="'+index+'"'+(running?' disabled':'')+' style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;margin:0;padding:6px 10px;border:1px solid #fecaca;border-radius:8px;background:#fff1f2;color:#b91c1c;font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer">↻ Retry</button>'
         :'';
-      return '<li class="syncall-step sa-'+state.state+'" data-step="'+(index+1)+'"><span class="sa-ico" aria-hidden="true">'+(ICON[state.state]||"○")+'</span><div class="sa-content"><div class="sa-heading"><strong>'+step.label+'</strong><span class="sa-state-pill">'+(STATE_LABEL[state.state]||"Waiting")+'</span></div><small>'+safeNote+'</small></div>'+retryButton+'</li>';
+      const stateActions='<span class="sa-heading-actions" style="display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;flex:0 0 auto;white-space:nowrap"><span class="sa-state-pill">'+(STATE_LABEL[state.state]||"Waiting")+'</span>'+retryButton+'</span>';
+      return '<li class="syncall-step sa-'+state.state+'" data-step="'+(index+1)+'"><span class="sa-ico" aria-hidden="true">'+(ICON[state.state]||"○")+'</span><div class="sa-content"><div class="sa-heading"><strong>'+step.label+'</strong>'+stateActions+'</div><small>'+safeNote+'</small></div></li>';
     }).join("");
   }
   function lastText(){
