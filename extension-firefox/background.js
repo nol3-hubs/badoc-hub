@@ -468,7 +468,17 @@ function philippineDateKey(value) {
   return part("year") + "-" + part("month") + "-" + part("day");
 }
 
-function filterAssignedTodayExportRows(extracted, todayDate, label, rangeCreatedStartDate, includeCreatedDate = true) {
+function assignedTodayExcludedStatus(value) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw) return "";
+  const tokens = raw.split(/[^a-z0-9]+/).filter(Boolean);
+  const compact = raw.replace(/[^a-z0-9]/g, "");
+  if (raw === "2" || tokens.includes("delivering") || /^(?:lmhub|soc|spx)?delivering$/.test(compact)) return "delivering";
+  if (raw === "4" || tokens.includes("delivered") || /^(?:lmhub|soc|spx)?delivered$/.test(compact)) return "delivered";
+  return "";
+}
+
+function filterAssignedTodayExportRows(extracted, todayDate, label, rangeCreatedStartDate, includeCreatedDate = true, excludeDeliveredStatuses = false) {
   const headers = Array.isArray(extracted?.headers) ? extracted.headers : [];
   const rows = Array.isArray(extracted?.rows) ? extracted.rows : [];
   const stationIndex = findAssignedExportColumn(headers, [
@@ -484,13 +494,18 @@ function filterAssignedTodayExportRows(extracted, todayDate, label, rangeCreated
     "created time", "create time", "order created time", "order create time",
     "ctime", "order time"
   ]) : -1;
+  const statusIndex = excludeDeliveredStatuses ? findAssignedExportColumn(headers, [
+    "current status", "tracking status", "shipment status", "delivery status",
+    "order status", "status name", "tracking status name", "shipment status name", "status"
+  ]) : -1;
   const missing = [];
   if (stationIndex < 0) missing.push("Current Station");
+  if (excludeDeliveredStatuses && statusIndex < 0) missing.push("Status (needed to exclude Delivering and Delivered)");
   if (missing.length) throw new Error(label + " CSV is missing required filter column(s): " + missing.join(", ") + ".");
   const assignedTimeFilterSource = assignedTimeIndex >= 0 ? "CSV column" : "SPX export request";
   const createdDateFilterSource = !includeCreatedDate ? "Not applied" : (createdDateIndex >= 0 ? "CSV column" : "SPX export request");
   const kept = [];
-  const excluded = { otherStation: 0, otherAssignedDate: 0, otherCreatedDate: 0 };
+  const excluded = { otherStation: 0, otherAssignedDate: 0, otherCreatedDate: 0, delivering: 0, delivered: 0 };
   for (const row of rows) {
     const station = String(row[stationIndex] ?? "").trim().toLowerCase().replace(/\\s+/g, " ");
     if (!station.includes("badoc hub")) { excluded.otherStation++; continue; }
@@ -503,9 +518,12 @@ function filterAssignedTodayExportRows(extracted, todayDate, label, rangeCreated
         excluded.otherCreatedDate++; continue;
       }
     }
-    // These Forward/Return files are On-Hold snapshots. Preserve their status
-    // as exported: it may have changed since the parcel was put On-Hold, and
-    // the export record must supersede the older uploaded Parcel Count row.
+    if (excludeDeliveredStatuses) {
+      const excludedStatus = assignedTodayExcludedStatus(row[statusIndex]);
+      if (excludedStatus) { excluded[excludedStatus]++; continue; }
+    }
+    // Preserve all remaining export statuses. The POD/POOH Checker removes
+    // Delivering and Delivered before its OID list is extracted.
     kept.push(row);
   }
   return {
@@ -593,11 +611,11 @@ async function waitForAssignedTodayExportTask(taskId, startSec, job, label, wait
   throw new Error(label+" task "+taskId+" was accepted by SPX but did not become downloadable within "+timeoutMinutes+" minute"+(timeoutMinutes===1?"":"s")+"."+diagnostic+errors+" Open the SPX export task monitor to confirm its state.");
 }
 
-async function runAssignedTodayExportSource({ endpoint, label, range, job, isForward = false, includeCreatedDate = true }) {
+async function runAssignedTodayExportSource({ endpoint, label, range, job, isForward = false, includeCreatedDate = true, excludeDeliveredStatuses = false }) {
   // Match the FMS Order Export dialog: Assigned Time is today's date filter.
   // SPX maps its visible Assigned Time control to pick_up_time; leave On Hold Time unrestricted.
   // Created Date is optional: Planning Board Assigned Today omits it; POD/POOH Checker keeps it.
-  // Request all statuses so the Planning Board can classify the latest exported status.
+  // The POD/POOH Checker additionally excludes Delivering and Delivered statuses.
   const body = {
     bulky_type: "1,0,2",
     ...(includeCreatedDate ? {
@@ -658,7 +676,7 @@ async function runAssignedTodayExportSource({ endpoint, label, range, job, isFor
   const signedUrl = await getSignedDownloadUrl(taskId, completedInfo.source);
   const csv = await downloadCsv(signedUrl);
   const raw = extractAssignedParcelOids(csv.text);
-  const filtered = filterAssignedTodayExportRows(raw, range.todayDate, label, range.createdStartDate, includeCreatedDate);
+  const filtered = filterAssignedTodayExportRows(raw, range.todayDate, label, range.createdStartDate, includeCreatedDate, excludeDeliveredStatuses);
   return {
     taskId,
     rowCount: filtered.rowCount,
@@ -677,6 +695,7 @@ async function exportAssignedParcelsTodayFromSpx(jobOverride = null, options = {
   const range = parcelDeliveryDateRange();
   const job = jobOverride || { kind: "pod-assigned-today", startedAt: Date.now(), cancelled: false };
   const includeCreatedDate = options?.includeCreatedDate !== false;
+  const excludeDeliveredStatuses = ["pod-checker-assigned-today", "pod-assigned-today"].includes(String(job?.kind || ""));
 
   // Keep the two SPX export types separate, then merge their OIDs below.
   // Run sequentially to follow the established SPX export-task handling flow.
@@ -686,7 +705,8 @@ async function exportAssignedParcelsTodayFromSpx(jobOverride = null, options = {
     range,
     job,
     isForward: true,
-    includeCreatedDate
+    includeCreatedDate,
+    excludeDeliveredStatuses
   });
   const returned = await runAssignedTodayExportSource({
     endpoint: PARCEL_RETURN_EXPORT_PATH,
@@ -694,7 +714,8 @@ async function exportAssignedParcelsTodayFromSpx(jobOverride = null, options = {
     range,
     job,
     isForward: false,
-    includeCreatedDate
+    includeCreatedDate,
+    excludeDeliveredStatuses
   });
 
   const onholdByTn = new Map();
@@ -714,6 +735,10 @@ async function exportAssignedParcelsTodayFromSpx(jobOverride = null, options = {
   collectOnholdRows(returned);
   const onholdRows = [...onholdByTn.values()];
   const oids = [...new Set([...forward.oids, ...returned.oids])];
+  const excludedStatusCounts = {
+    delivering: Number(forward.excluded?.delivering || 0) + Number(returned.excluded?.delivering || 0),
+    delivered: Number(forward.excluded?.delivered || 0) + Number(returned.excluded?.delivered || 0)
+  };
   return {
     ok: true,
     todayDate: range.todayDate,
@@ -732,11 +757,12 @@ async function exportAssignedParcelsTodayFromSpx(jobOverride = null, options = {
         createdDateStart: range.createdStartDate,
         createdDateEnd: range.todayDate
       } : {}),
-      excludedStatuses: ["all exported statuses"]
+      excludedStatuses: excludeDeliveredStatuses ? ["Delivering", "Delivered"] : []
     },
     forwardOidCount: forward.oids.length,
     returnOidCount: returned.oids.length,
     duplicateCount: forward.oids.length + returned.oids.length - oids.length,
+    excludedStatusCounts,
     oids,
     onholdRows,
     downloadedData: [
