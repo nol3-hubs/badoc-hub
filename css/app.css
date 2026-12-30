@@ -3980,3 +3980,48 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   #actualScannedByRiders .actual-scan-kpis>.kpi>.num{font-size:25px!important}
   #actualScannedByRiders .actual-scan-kpis>.kpi>.lab{font-size:9px!important}
 }
+
+/* ===== linehaul-mobile-overflow-fix-v1 ===== */
+@media(max-width:700px){
+  #linehaul .section{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+  #linehaul .linehaul-tools{display:flex!important;flex-wrap:wrap!important;gap:8px!important;margin:10px 0 12px!important}
+  #linehaul #syncLinehaulFromSPX{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+  #linehaul .lh-kpi-cards{
+    grid-template-columns:1fr!important;
+    gap:10px!important;
+    margin:12px 0 14px!important;
+    width:100%!important;
+  }
+  #linehaul .lh-kpi-card{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+  #linehaul .lh-arrival-all-control{width:100%!important;box-sizing:border-box!important}
+  #linehaul .lh-task-block{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
+  #linehaul .lh-task-block-header{
+    display:flex!important;
+    flex-wrap:wrap!important;
+    align-items:center!important;
+    gap:7px!important;
+    width:100%!important;
+    min-width:0!important;
+    box-sizing:border-box!important;
+    overflow:hidden!important;
+  }
+  #linehaul .lh-task-block-header>.lh-task-header-total{margin-left:auto!important}
+  #linehaul .lh-task-arrival-header{
+    display:flex!important;
+    flex:1 1 100%!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    margin:4px 0 0!important;
+    padding:7px 9px!important;
+    box-sizing:border-box!important;
+    white-space:normal!important;
+    overflow-wrap:anywhere!important;
+    justify-content:flex-start!important;
+    font-size:10px!important;
+    line-height:1.25!important;
+  }
+  #linehaul .lh-task-arrival-header input[type="checkbox"]{flex:0 0 auto!important}
+  #linehaul .lh-task-kpis{max-width:100%!important;box-sizing:border-box!important}
+  #linehaul .lh-task-town-section{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+}
