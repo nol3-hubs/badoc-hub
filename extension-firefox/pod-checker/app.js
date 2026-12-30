@@ -117,26 +117,95 @@ function appendColoredEvidence(container,line){
  }
  container.append(document.createTextNode(line.slice(last)));
 }
-function evidenceElement(r){
- if(isDelivered(r)&&!(r.podFields||[]).length)return document.createTextNode("PENDING");
- const fields=(r.podFields||[]).map(cleanEvidenceField)
+
+function podEvidenceFields(r){
+ return (Array.isArray(r?.podFields)?r.podFields:[])
+  .map(cleanEvidenceField)
   .map(x=>x.replace(/\bTier\s*:\s*\d+\s*[;·]\s*/i,"").replace(/\bTier\s*:\s*\d+\s*/i,""))
-  .map(x=>x.replace(/\s*[;·]\s*[;·]\s*/g," · ").replace(/^\s*[;·]\s*|\s*[;·]\s*$/g,"").trim()).filter(Boolean);
+  .map(x=>x.replace(/\s*[;·]\s*[;·]\s*/g," · ").replace(/^\s*[;·]\s*|\s*[;·]\s*$/g,"").trim())
+  .filter(Boolean);
+}
+function colorPodEvidenceHtml(line){
+ return esc(line).replace(/(Tier|Quality|Parcel|AWB|Location|Distance|Proof of Recipient|Proof of Contact):\s*(Yes|No)/g,(_,label,value)=>`${label}: <span class="evidence-${value.toLowerCase()}">${value}</span>`);
+}
+function ensurePodEvidenceUiStyles(){
+ if(document.getElementById("badocPodEvidenceStyles"))return;
+ const style=document.createElement("style");
+ style.id="badocPodEvidenceStyles";
+ style.textContent=`
+ .pod-evidence-button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:28px!important;padding:5px 10px!important;border:1px solid #d0d5dd!important;border-radius:7px!important;background:#e9edf3!important;color:#273444!important;font:700 12px/1.2 Arial,sans-serif!important;white-space:nowrap!important;cursor:pointer!important}
+ .pod-evidence-button:hover{background:#dfe4ea!important}
+ .pod-evidence-button [aria-hidden="true"]{font-size:14px!important;line-height:1!important}
+ #badocPodEvidenceModal{position:fixed;inset:0;z-index:12000;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(16,24,40,.5)}
+ #badocPodEvidenceModal.open{display:flex}
+ #badocPodEvidenceModal .pod-evidence-modal-card{display:flex;flex-direction:column;width:min(520px,100%);max-height:min(78vh,680px);overflow:hidden;background:var(--card,#fff);color:var(--text,var(--ink,#202938));border:1px solid var(--line,#dfe4ea);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.22)}
+ #badocPodEvidenceModal .pod-evidence-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line,#dfe4ea);font-weight:800}
+ #badocPodEvidenceModal .pod-evidence-modal-close{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;font-size:22px;line-height:1;cursor:pointer}
+ #badocPodEvidenceModal .pod-evidence-modal-close:hover{background:rgba(127,127,127,.14)}
+ #badocPodEvidenceModal .pod-evidence-modal-body{padding:14px 16px;overflow:auto}
+ #badocPodEvidenceModal .pod-evidence-modal-subtitle{margin:0 0 12px;font-size:12px;color:var(--muted,#667085);overflow-wrap:anywhere}
+ #badocPodEvidenceModal .pod-evidence-modal-content{display:grid;gap:8px}
+ #badocPodEvidenceModal .pod-evidence-modal-line{padding:10px 12px;border:1px solid var(--line,#dfe4ea);border-radius:8px;background:var(--bg,#f8fafc);overflow-wrap:anywhere}
+ #badocPodEvidenceModal .evidence-yes{color:#16803c;font-weight:800}
+ #badocPodEvidenceModal .evidence-no{color:#c62828;font-weight:800}
+ `;
+ document.head.appendChild(style);
+}
+function ensurePodEvidenceModal(){
+ ensurePodEvidenceUiStyles();
+ let modal=document.getElementById("badocPodEvidenceModal");
+ if(modal)return modal;
+ modal=document.createElement("div");
+ modal.id="badocPodEvidenceModal";
+ modal.setAttribute("aria-hidden","true");
+ modal.innerHTML='<section class="pod-evidence-modal-card" role="dialog" aria-modal="true" aria-labelledby="badocPodEvidenceTitle"><header class="pod-evidence-modal-head"><strong id="badocPodEvidenceTitle">📷 POD Evidence</strong><button type="button" class="pod-evidence-modal-close" data-pod-evidence-close aria-label="Close">×</button></header><div class="pod-evidence-modal-body"><p class="pod-evidence-modal-subtitle" id="badocPodEvidenceSubtitle"></p><div class="pod-evidence-modal-content" id="badocPodEvidenceContent"></div></div></section>';
+ modal.addEventListener("click",event=>{
+  if(event.target===modal||event.target.closest?.("[data-pod-evidence-close]")){
+   modal.classList.remove("open");
+   modal.setAttribute("aria-hidden","true");
+  }
+ });
+ document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&modal.classList.contains("open")){
+   modal.classList.remove("open");
+   modal.setAttribute("aria-hidden","true");
+  }
+ });
+ document.body.appendChild(modal);
+ return modal;
+}
+function openPodEvidence(oid){
+ const row=results.find(item=>String(item?.oid??"")===String(oid??""));
+ if(!row)return;
+ const fields=podEvidenceFields(row);
+ if(!fields.length)return;
+ const modal=ensurePodEvidenceModal();
+ modal.querySelector("#badocPodEvidenceSubtitle").textContent="Order "+String(row.oid||"")+" · "+fields.length+" evidence item(s)";
+ modal.querySelector("#badocPodEvidenceContent").innerHTML=fields.map(line=>'<div class="pod-evidence-modal-line">'+colorPodEvidenceHtml(line)+'</div>').join("");
+ modal.classList.add("open");
+ modal.setAttribute("aria-hidden","false");
+ modal.querySelector("[data-pod-evidence-close]")?.focus({preventScroll:true});
+}
+ensurePodEvidenceUiStyles();
+$("results")?.addEventListener("click",event=>{
+ const button=event.target.closest?.(".pod-evidence-button");
+ if(button)openPodEvidence(button.dataset.podEvidenceOid);
+});
+
+function evidenceElement(r){
+ const fields=podEvidenceFields(r);
  if(!fields.length)return document.createTextNode(isDelivered(r)?"PENDING":"Not identified");
- const details=document.createElement("details");
- details.className="pod-evidence-dropdown";
- const summary=document.createElement("summary");
- summary.title="Click to expand POD evidence";
- appendColoredEvidence(summary,fields.join(" · "));
- const body=document.createElement("div");
- body.className="pod-evidence-details";
- for(const line of fields){
-  const row=document.createElement("div");
-  appendColoredEvidence(row,line);
-  body.append(row);
- }
- details.append(summary,body);
- return details;
+ const button=document.createElement("button");
+ button.type="button";
+ button.className="pod-evidence-button";
+ button.dataset.podEvidenceOid=String(r.oid??"");
+ button.setAttribute("aria-label","View POD evidence for order "+String(r.oid??""));
+ button.title="View POD evidence";
+ const icon=document.createElement("span");
+ icon.setAttribute("aria-hidden","true");
+ icon.textContent="📷";
+ button.append(icon,document.createTextNode(" Proof"));
+ return button;
 }
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
