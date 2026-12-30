@@ -244,6 +244,10 @@ try {
   // Dashboard startup performs the shared-cloud reads. Follow the requested
   // operator sequence without running Sync All or a second manual refresh.
   const actualScannedNav=page.locator('button[data-page="actualScannedByRiders"]');
+  // This button sits in the Planning Board submenu, which starts closed.
+  if(!(await actualScannedNav.isVisible())){
+    await withHardDeadline(page.locator("#planningBoardToggle").click(), "expand Planning Board menu");
+  }
   await withHardDeadline(actualScannedNav.click(), "open Actual Scanned by Riders");
   await waitForPageCondition(() => {
     const node=document.getElementById("actualScannedByRiders");
