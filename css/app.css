@@ -4352,3 +4352,13 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
     min-height:88px!important;
   }
 }
+
+
+/* ===== actual-scanned-total-parcels-desktop-layout-v1 ===== */
+/* Keep all seven summary cards visible in one desktop row. */
+@media(min-width:701px){
+  #actualScannedByRiders .actual-scan-kpis{
+    grid-template-columns:repeat(7,minmax(0,1fr))!important;
+    gap:10px!important;
+  }
+}
