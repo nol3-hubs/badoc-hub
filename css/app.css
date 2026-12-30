@@ -165,6 +165,8 @@ html[data-theme="light"] .sync-guide-featured .sync-guide-icon{border-color:#fff
 #podPoohChecker .stat strong{font-size:22px;line-height:1.25;display:block;color:var(--text)}
 #podPoohChecker .tier-stat span{font-weight:700}
 #podPoohChecker .filters{align-items:flex-end;gap:9px;margin:12px 0}
+#podPoohChecker .filters #clearResults{flex:0 0 auto;min-width:125px}
+#podPoohChecker .filters #resetFilters{flex:1 1 145px}
 #podPoohChecker .filters label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted);font-weight:700}
 #podPoohChecker .filters select,#podPoohChecker .dashboard-picker select{min-width:110px;max-width:220px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font-size:12px}
 #podPoohChecker .dashboard-picker{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);display:flex;flex-direction:column;gap:8px}
