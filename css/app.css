@@ -3888,3 +3888,39 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
     line-height:1!important;
   }
 }
+
+/* ===== mobile-viewport-gap-fix-v1 ===== */
+/* Remove excess vertical space above the first page and anchor navigation to the viewport edge. */
+@media(max-width:700px){
+  html,body{min-height:100%!important;height:auto!important}
+  body{padding-top:0!important;padding-bottom:62px!important;margin-top:0!important}
+  .app{min-height:100dvh!important;min-height:100vh!important}
+  .main{padding-top:0!important;margin-top:0!important}
+  .main>.top{
+    min-height:0!important;
+    height:auto!important;
+    margin-top:0!important;
+    padding-top:5px!important;
+    padding-bottom:7px!important;
+  }
+  #mobileBottomNav.mobile-bottom-nav{
+    position:fixed!important;
+    left:0!important;
+    right:0!important;
+    bottom:0!important;
+    width:100%!important;
+    margin:0!important;
+    min-height:58px!important;
+    height:calc(58px + env(safe-area-inset-bottom,0px))!important;
+    max-height:calc(58px + env(safe-area-inset-bottom,0px))!important;
+    padding:4px 7px calc(4px + env(safe-area-inset-bottom,0px))!important;
+    border-radius:0!important;
+    box-sizing:border-box!important;
+    z-index:99999!important;
+  }
+  #mobileBottomNav.mobile-bottom-nav>button{
+    min-height:48px!important;
+    height:48px!important;
+    max-height:48px!important;
+  }
+}
