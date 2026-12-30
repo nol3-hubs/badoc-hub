@@ -1107,9 +1107,24 @@ window.updateOperationProgress=function(){
   });
   const onholdTnKeys=new Set(onholdRows.map(r=>badocOnholdKey(spxTN(r))).filter(Boolean));
   window.__badocOnholdTnKeys=onholdTnKeys;
+  // Current On-Hold = parcels whose actual latest SPX status is explicitly
+  // OnHold / LMHub_OnHold. Total On-Hold retains the existing broader rule.
+  const currentOnholdTnKeys=new Set();
+  onholdRows.forEach(row=>{
+    const key=badocOnholdKey(spxTN(row));
+    if(!key)return;
+    const actualStatus=String(
+      row?.["Status"]||row?.["Parcel Status To"]||row?.["Status To"]||
+      row?.["TO Status"]||row?.["To Status"]||row?.["Status To (Current)"]||""
+    ).trim().toUpperCase().replace(/[\\s_-]+/g,"");
+    if(actualStatus==="ONHOLD"||actualStatus==="LMHUBONHOLD")currentOnholdTnKeys.add(key);
+  });
+  window.__badocCurrentOnholdTnKeys=currentOnholdTnKeys;
+  const currentOnHold=currentOnholdTnKeys.size;
   const onHold=onholdTnKeys.size;
   counts.ONHOLD=onHold;
   setText("opOnHold",onHold);
+  setText("opOnHoldDisplay",currentOnHold+"/"+onHold);
 
   // Hub Performance uses the same unique assigned-rider total shown in
   // Dashboard → Assigned Riders, covering Badoc and Pinili without double-counting.
