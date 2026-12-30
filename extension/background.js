@@ -5909,23 +5909,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       try {
-        bridgePing = await chrome.tabs.sendMessage(tab.id, { target: "pood-page-v19", command: "PING" });
-        if (bridgePing?.ok && String(bridgePing.bridgeVersion || "") === "19") break;
+        bridgePing = await chrome.tabs.sendMessage(tab.id, { target: "pood-page-v20", command: "PING" });
+        if (bridgePing?.ok && String(bridgePing.bridgeVersion || "") === "20") break;
         bridgeError = new Error(bridgePing?.error || (bridgePing?.ok
-          ? "A stale SPX POD receiver answered instead of receiver v19."
+          ? "A stale SPX POD receiver answered instead of receiver v20."
           : "SPX page bridge did not answer its readiness ping."));
       } catch (error) {
         bridgeError = error;
       }
     }
-    if (!bridgePing?.ok || String(bridgePing.bridgeVersion || "") !== "19") {
-      throw new Error(`Could not connect to the SPX POD receiver v19 after automatic recovery. ${bridgeError?.message || "The SPX tab did not return a receiver response."} Check SPX site access and sign-in, then reload the SPX tab once.`);
+    if (!bridgePing?.ok || String(bridgePing.bridgeVersion || "") !== "20") {
+      throw new Error(`Could not connect to the SPX POD receiver v20 after automatic recovery. ${bridgeError?.message || "The SPX tab did not return a receiver response."} Check SPX site access and sign-in, then reload the SPX tab once.`);
     }
 
     // SPX is a SPA. Ask once for bounded route/content readiness.
     let readiness;
     try {
-      readiness = await chrome.tabs.sendMessage(tab.id, { target: "pood-page-v19", command: "WAIT_FMS_READY" });
+      readiness = await chrome.tabs.sendMessage(tab.id, { target: "pood-page-v20", command: "WAIT_FMS_READY" });
     } catch (error) {
       throw new Error(error?.message || "SPX Proof of On Hold page did not respond. Reload SPX and try again.");
     }

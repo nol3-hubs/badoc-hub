@@ -74,14 +74,14 @@ async function pageCommand(command,data={}) {
     tab = await getSpxTab();
   }
   try {
-    return await chrome.tabs.sendMessage(tab.id,{target:"pood-page-v19",command,data});
+    return await chrome.tabs.sendMessage(tab.id,{target:"pood-page-v20",command,data});
   } catch (error) {
     const message = String(error?.message || error || "");
     if (!/no tab with id|receiving end does not exist|could not establish connection|no response from the spx page|cannot connect to the spx tab/i.test(message)) throw error;
     // Recover once if SPX was closed or its content script was disconnected mid-run.
     await ensureSpxReady();
     tab = await getSpxTab();
-    return await chrome.tabs.sendMessage(tab.id,{target:"pood-page-v19",command,data});
+    return await chrome.tabs.sendMessage(tab.id,{target:"pood-page-v20",command,data});
   }
 }
 function esc(x){return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -188,7 +188,7 @@ async function openPodEvidence(oid){
   try{
    // Reuse the SPX tab already prepared by Check OIDs. This does not create or open another tab.
    const spxTab=await getSpxTab();
-   const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v19",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});
+   const response=await chrome.tabs.sendMessage(spxTab.id,{target:"pood-page-v20",command:"LOAD_POD_PHOTOS",data:{oid:normalizedOid}});
    if(!response?.ok)throw new Error(response?.error||"SPX could not load the proof-photo page.");
    photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
    record.podPhotos=photos;

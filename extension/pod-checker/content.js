@@ -35,7 +35,7 @@
   }
 
   function onRuntimeMessage(msg, sender, sendResponse) {
-    if (!msg || msg.target !== "pood-page-v19") return false;
+    if (!msg || msg.target !== "pood-page-v20") return false;
 
     const requestId = `ext-${Date.now()}-${seq++}`;
     let settled = false;
