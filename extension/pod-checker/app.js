@@ -425,6 +425,9 @@ $('onholdToday')?.addEventListener("click", async () => {
     const forwardCount = Number(reply.forwardOidCount || 0);
     const returnCount = Number(reply.returnOidCount || 0);
     const duplicateCount = Number(reply.duplicateCount || 0);
+    const excludedStatusCounts = reply.excludedStatusCounts || {};
+    const excludedDeliveringCount = Number(excludedStatusCounts.delivering || 0);
+    const excludedDeliveredCount = Number(excludedStatusCounts.delivered || 0);
     const assignedTimeUsesSpXRequest = exportFiles.some(source =>
       source.assignedTimeFilterSource === "SPX export request"
     );
@@ -432,12 +435,12 @@ $('onholdToday')?.addEventListener("click", async () => {
       ? "Assigned Time today (applied by SPX where the CSV omits the field)"
       : "Assigned Time today (verified in CSV)";
     if (!oids.length) {
-      setStatus(`No Forward or Return parcels were assigned on ${reply.todayDate || "today"}.`, "good");
+      setStatus(`No eligible Forward or Return parcels remained for ${reply.todayDate || "today"}. Excluded ${excludedDeliveringCount.toLocaleString()} Delivering and ${excludedDeliveredCount.toLocaleString()} Delivered parcel(s).`, "good");
     } else {
       // The dashboard deliberately receives OIDs and compact export metadata,
       // not the full CSV rows. OIDs are the only data required by this checker.
       setStatus(
-        `Loaded ${oids.length.toLocaleString()} unique OID(s) for ${reply.todayDate}: ${forwardCount.toLocaleString()} Forward, ${returnCount.toLocaleString()} Return; ${duplicateCount.toLocaleString()} duplicate(s) removed. Filters: Created Date within the last 14 days, Current Station Badoc Hub, ${assignedTimeDisplay}, excluding Delivering and Delivered. Click Check OIDs to validate them.`,
+        `Loaded ${oids.length.toLocaleString()} unique OID(s) for ${reply.todayDate}: ${forwardCount.toLocaleString()} Forward, ${returnCount.toLocaleString()} Return; ${duplicateCount.toLocaleString()} duplicate(s) removed. Filters: Created Date within the last 14 days, Current Station Badoc Hub, ${assignedTimeDisplay}, excluding Delivering and Delivered (${excludedDeliveringCount.toLocaleString()} Delivering and ${excludedDeliveredCount.toLocaleString()} Delivered removed). Click Check OIDs to validate them.`,
         "good"
       );
     }
