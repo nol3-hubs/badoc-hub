@@ -184,6 +184,11 @@ window.updateOperationProgress=function(){
     return "";
   };
   const todayManilaKey=dateKey(nowManila);
+  // Redeliver and RTS both use the latest deduplicated SPX Forward/Return
+  // export population maintained by the On-Hold / Assigned Today data flow.
+  const onholdExportRows=Array.isArray(window.__badocOnholdExportRows)
+    ?window.__badocOnholdExportRows
+    :(typeof badocLoadOnholdExportRows==="function"?badocLoadOnholdExportRows():[]);
   const postCutoffRedeliverTnKeys=new Set();
 
   // Dispatched is the current unique population in Delivering, Delivered,
@@ -233,18 +238,21 @@ window.updateOperationProgress=function(){
       const key=tnKey(spxTN(row));
       if(key)latestByTn.set(key,row);
     });
-    const exportedStatuses=Array.isArray(window.__badocOnholdExportRows)
-      ?window.__badocOnholdExportRows
-      :(typeof badocLoadOnholdExportRows==="function"?badocLoadOnholdExportRows():[]);
-    exportedStatuses.forEach(row=>{
+    onholdExportRows.forEach(row=>{
       const key=tnKey(spxTN(row));
       if(key)latestByTn.set(key,row);
     });
 
+    // Redeliver membership is determined from the On-Hold / Assigned Today
+    // Forward + Return export only, not from a separate Parcel Count scan.
     // A currently Received / LMHub_Received parcel received after 3 PM
-    // today and with a Pick Up Time dated today is classified as Redeliver,
-    // not Received Today. Pickup Time may be any time today for this bucket.
-    latestByTn.forEach((row,key)=>{
+    // today and with a Pick Up Time dated today is classified as Redeliver.
+    const redeliverSourceByTn=new Map();
+    onholdExportRows.forEach(row=>{
+      const key=tnKey(spxTN(row));
+      if(key)redeliverSourceByTn.set(key,row);
+    });
+    redeliverSourceByTn.forEach((row,key)=>{
       if(!key||isExceptionRow(row))return;
       const currentStatus=statusKey(statusTo(row));
       if(currentStatus!=="RECEIVED"&&currentStatus!=="LMHUBRECEIVED")return;
@@ -450,12 +458,11 @@ window.updateOperationProgress=function(){
   setProgress("Transporting",counts.TRANSPORTING);setProgress("Transported",counts.TRANSPORTED);setProgress("Received",counts.RECEIVED);setProgress("Assigning",counts.ASSIGNING);setProgress("Assigned",counts.ASSIGNED);
   setText("opDelivering",counts.DELIVERING);setText("opDelivered",counts.DELIVERED);setText("opReceivedSummary",counts.RECEIVED);
 
-  // RTS = unique parcels whose current status begins with Return and whose
-  // Pick Up Time is dated today in Philippine time. No 3:00 PM cutoff applies.
-  // Use the live daily rows, not the frozen 3:00 PM volume snapshot, so later
-  // same-day Return status updates remain eligible for the RTS count.
+  // RTS = unique OIDs from the On-Hold / Assigned Today Forward + Return
+  // export whose current status begins with Return and whose Pick Up Time is
+  // dated today in Philippine time. No 3:00 PM cutoff applies.
   const rtsTnKeys=new Set();
-  liveTodayRows.forEach(row=>{
+  onholdExportRows.forEach(row=>{
     if(!row||isExceptionRow(row))return;
     const key=tnKey(spxTN(row));
     if(!key||rtsTnKeys.has(key))return;
@@ -1267,7 +1274,7 @@ window.updateOperationProgress=function(){
   const backlogDetailRows=collectDashboardDetails(backlogSourceRows,(row,key)=>backlogTnKeys.has(key));
   const rtsDetailRows=collectDashboardDetails(liveTodayRows,(row,key)=>rtsTnKeys.has(key));
   const redeliveryDetailRows=collectDashboardDetails(
-    [...liveTodayRows,...todayRows,...(Array.isArray(window.__badocOnholdExportRows)?window.__badocOnholdExportRows:[])],
+    [...onholdExportRows,...todayRows],
     (row,key)=>postCutoffRedeliverTnKeys.has(key)
   );
   const exceptionById=new Map();
