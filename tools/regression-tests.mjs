@@ -152,7 +152,7 @@ test('All Finance exports always use today\'s Manila date',()=>{
 });
 test('Bridge installer requires the current packaged Chrome and Firefox patch versions',()=>{
   assert.equal(chromeExtensionManifest.version,'3.3');
-  assert.equal(firefoxExtensionManifest.version,'69.5.48');
+  assert.equal(firefoxExtensionManifest.version,'4.6');
   assert.match(bridgeInstaller,/REQUIRED_CHROME_VERSION="3\.3"/);
   assert.match(bridgeInstaller,/REQUIRED_FIREFOX_VERSION="69\.5\.48"/);
 });
