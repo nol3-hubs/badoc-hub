@@ -344,6 +344,7 @@ function render(){
   const riders=[...groups.values()].sort((a,b)=>
     a.name.localeCompare(b.name,undefined,{sensitivity:"base"})||a.key.localeCompare(b.key)
   );
+  setNumber("actualScannedTotalParcels",rows.length);
   setNumber("actualScannedParcels",scanned.length);
   setNumber("actualScannedRiders",riders.length);
   setNumber("actualScanned2WH",riders.filter(r=>r.vehicle==="2WH").length);
