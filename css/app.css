@@ -4313,3 +4313,36 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   visibility:visible!important;
   text-shadow:none!important;
 }
+
+
+/* Mobile: give one-word page headings a dedicated row so status controls cannot overlap them. */
+@media(max-width:700px){
+  .main>.top.is-single-word-title{
+    display:flex!important;
+    flex-wrap:wrap!important;
+    align-items:center!important;
+    row-gap:7px!important;
+    column-gap:8px!important;
+  }
+  .main>.top.is-single-word-title>.title{
+    flex:1 0 100%!important;
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+  }
+  .main>.top.is-single-word-title>.title h1{
+    display:block!important;
+    width:100%!important;
+    max-width:100%!important;
+    overflow:visible!important;
+    white-space:nowrap!important;
+    text-overflow:clip!important;
+  }
+  .main>.top.is-single-word-title>.top-header-info{
+    flex:1 1 100%!important;
+    width:100%!important;
+    min-width:0!important;
+    margin-left:0!important;
+    justify-content:flex-start!important;
+  }
+}
