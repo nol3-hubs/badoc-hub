@@ -951,6 +951,7 @@
       if (riderKey && riderKey !== UNATTRIBUTED_RIDER_KEY) actualRiderKeys.add(riderKey);
     });
     const actualRiders = riders.filter(rider => actualRiderKeys.has(rider.key));
+    setNumber("actualScannedTotalParcels", currentRows.length);
     setNumber("actualScannedParcels", currentRows.filter(record => record.hasScanner).length);
     setNumber("actualScannedRiders", actualRiders.length);
     setNumber("actualScanned2WH", actualRiders.filter(rider => rider.vehicle === "2WH").length);
