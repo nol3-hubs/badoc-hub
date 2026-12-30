@@ -3439,7 +3439,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       firstMileCombinedRows=[];
       firstMileVisibleRows=[];
       if(stats)stats.innerHTML=[[0,"Pickup Orders export"],[0,"Orders ETA today"],[0,"Tasks created today"],[0,"Standalone Tasks"],[0,"Accepted Tasks"]].map(([n,l])=>'<div><strong>'+n+'</strong><span>'+l+'</span></div>').join("");
-      if(meta)meta.textContent="Sync Pickup Orders + Tasks to load today's pickup activity.";
+      const notInboundedEl=$("pickupNotInboundedCount"),inboundedEl=$("pickupInboundedCount");
+      if(notInboundedEl)notInboundedEl.textContent="0";
+      if(inboundedEl)inboundedEl.textContent="0";
+      if(meta)meta.textContent="";
       if(table)table.innerHTML='<div class="first-mile-combined-empty">Sync Pickup Orders + Tasks to show today\'s pickup activity.</div>';
       if(downloadBtn)downloadBtn.disabled=true;
       const copyBtn=$("copyFirstMileForSheet");
@@ -3594,6 +3597,11 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       statusCounts.set(key,(statusCounts.get(key)||0)+1);
     });
     const statusCount=(...keys)=>keys.reduce((sum,key)=>sum+(statusCounts.get(key)||0),0);
+    const inboundedPickupCount=statusCount("inbounded");
+    const notInboundedPickupCount=Math.max(0,firstMileCombinedRows.length-inboundedPickupCount);
+    const notInboundedEl=$("pickupNotInboundedCount"),inboundedEl=$("pickupInboundedCount");
+    if(notInboundedEl)notInboundedEl.textContent=notInboundedPickupCount.toLocaleString();
+    if(inboundedEl)inboundedEl.textContent=inboundedPickupCount.toLocaleString();
     const assignedTaskCount=todayTaskRows.filter(task=>["accepted","assigned"].includes(fmNorm(fmTaskStatusRaw(task)))).length;
     if(stats)stats.innerHTML=[
       [allOrderRows.length,"Pickup Orders export"],
@@ -3626,7 +3634,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     firstMileVisibleRows=visibleGroups;
 
     const ambiguousMatchCount=eligibleOrderGroups.filter(group=>group.matchIssue==="ambiguous").length;
-    if(meta)meta.textContent="Showing "+filtered.length.toLocaleString()+" of "+firstMileCombinedRows.length.toLocaleString()+" rows: "+eligibleOrderGroups.length.toLocaleString()+" orders with ETA today and "+taskOnlyRows.length.toLocaleString()+" standalone tasks created today (Philippine time). Pickup Point ID and matching timestamps link the exports; ambiguous task matches remain separate. "+ambiguousMatchCount.toLocaleString()+" ambiguous match(es) were kept separate. Hidden "+excludedCancelledWithoutDisabled.toLocaleString()+" cancelled orders without a matched Disabled task.";
+    if(meta)meta.textContent="";
 
     const copyBtn=$("copyFirstMileForSheet");
     const sheetRowCount=filtered.length;
