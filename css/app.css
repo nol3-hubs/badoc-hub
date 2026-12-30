@@ -4340,3 +4340,24 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
  .main>.top>.top-header-info{flex:0 0 auto!important;justify-content:flex-end!important;flex-wrap:nowrap!important;gap:5px!important;min-width:0!important;margin-left:auto!important;}
  .main>.top .health-details{right:0!important;left:auto!important;top:calc(100% + 7px)!important;}
 }
+
+
+/* ===== phone-desktop-site-readability-v1 ===== */
+/* Chrome Android Desktop site uses a wide virtual viewport. Enlarge that
+   desktop layout only on touch-only devices while keeping it inside the screen. */
+@media (hover:none) and (pointer:coarse) and (min-width:761px) and (max-width:1100px){
+  body{
+    zoom:1.25!important;
+    width:80%!important;
+    min-width:0!important;
+    overflow-x:hidden!important;
+  }
+  .app,.shell,.layout,.main-layout{
+    max-width:100%!important;
+    min-width:0!important;
+  }
+  .main,.content,.page-content{
+    min-width:0!important;
+    max-width:100%!important;
+  }
+}
