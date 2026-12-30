@@ -3598,10 +3598,20 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     });
     const statusCount=(...keys)=>keys.reduce((sum,key)=>sum+(statusCounts.get(key)||0),0);
     const inboundedPickupCount=statusCount("inbounded");
-    const notInboundedPickupCount=Math.max(0,firstMileCombinedRows.length-inboundedPickupCount);
+    const onHoldPickupCount=statusCount("onhold");
+    const cancelledPickupCount=statusCount("cancelled","cancelledafterassigned","canceled","hidden disabled","hiddendisabled");
+    const eligiblePickupTotal=Math.max(0,firstMileCombinedRows.length-onHoldPickupCount-cancelledPickupCount);
+    const pendingPickupCount=Math.max(0,eligiblePickupTotal-inboundedPickupCount);
     const notInboundedEl=$("pickupNotInboundedCount"),inboundedEl=$("pickupInboundedCount");
-    if(notInboundedEl)notInboundedEl.textContent=notInboundedPickupCount.toLocaleString();
-    if(inboundedEl)inboundedEl.textContent=inboundedPickupCount.toLocaleString();
+    const onHoldEl=$("pickupOnHoldCount"),cancelledEl=$("pickupCancelledCount");
+    if(notInboundedEl)notInboundedEl.textContent=pendingPickupCount.toLocaleString();
+    if(inboundedEl)inboundedEl.textContent=inboundedPickupCount.toLocaleString()+" / "+eligiblePickupTotal.toLocaleString();
+    if(onHoldEl)onHoldEl.textContent=onHoldPickupCount.toLocaleString();
+    if(cancelledEl)cancelledEl.textContent=cancelledPickupCount.toLocaleString();
+    const pendingCard=notInboundedEl?.closest(".pickup-inbound-stat");
+    const inboundedCard=inboundedEl?.closest(".pickup-inbound-stat");
+    pendingCard?.classList.toggle("is-clear",pendingPickupCount===0);
+    inboundedCard?.classList.toggle("is-complete",eligiblePickupTotal>0&&inboundedPickupCount===eligiblePickupTotal);
     const assignedTaskCount=todayTaskRows.filter(task=>["accepted","assigned"].includes(fmNorm(fmTaskStatusRaw(task)))).length;
     if(stats)stats.innerHTML=[
       [allOrderRows.length,"Pickup Orders export"],
