@@ -159,6 +159,7 @@ function ensurePodEvidenceUiStyles(){
  #badocPodEvidenceModal .pod-oid-nav-prev{left:clamp(12px,4vw,72px)}
  #badocPodEvidenceModal .pod-oid-nav-next{right:clamp(12px,4vw,72px)}
  #badocPodEvidenceModal .pod-oid-nav-count{position:fixed;top:calc(50% + 48px);z-index:2147483200;min-width:62px;text-align:center;color:#fff;font-size:11px;font-weight:800;text-shadow:0 1px 5px #111}
+ #badocPodEvidenceModal.photo-viewer-open .pod-oid-nav,#badocPodEvidenceModal.photo-viewer-open .pod-oid-nav-count{display:none!important}
  @media(max-width:760px){#badocPodEvidenceModal .pod-oid-nav{width:42px;height:54px;font-size:32px;border-radius:12px}#badocPodEvidenceModal .pod-oid-nav-prev{left:4px}#badocPodEvidenceModal .pod-oid-nav-next{right:4px}}
 
  @media(max-width:680px){#badocPodEvidenceModal .pod-proof-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}#badocPodEvidenceModal .pod-proof-thumb{height:150px}}
@@ -208,8 +209,8 @@ function ensurePodEvidenceModal(){
  const box=document.createElement("div");box.className="pod-proof-lightbox";box.id="badocPodProofLightbox";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Proof photo viewer");
  box.innerHTML='<button type="button" class="pod-proof-lightbox-close" data-photo-close aria-label="Close photo viewer">×</button><button type="button" class="pod-proof-lightbox-prev" data-photo-prev aria-label="Previous photo">‹</button><img class="pod-proof-lightbox-image" id="badocPodProofLightboxImage" alt="Proof photo" title="Click to see next photo"><button type="button" class="pod-proof-lightbox-next" data-photo-next aria-label="Next photo">›</button><div class="pod-proof-lightbox-count" id="badocPodProofLightboxCount"></div>';
  modal.appendChild(box);
- const close=()=>box.classList.remove("open");
- const show=index=>{const photos=modal.__podProofPhotos||[];if(!photos.length)return;modal.__podProofPhotoIndex=(index+photos.length)%photos.length;const i=modal.__podProofPhotoIndex;const img=box.querySelector("#badocPodProofLightboxImage");img.src=photos[i];img.alt="SPX proof photo "+(i+1);box.querySelector("#badocPodProofLightboxCount").textContent=(i+1)+" / "+photos.length;box.classList.add("open");};
+ const close=()=>{box.classList.remove("open");modal.classList.remove("photo-viewer-open");};
+ const show=index=>{const photos=modal.__podProofPhotos||[];if(!photos.length)return;modal.__podProofPhotoIndex=(index+photos.length)%photos.length;const i=modal.__podProofPhotoIndex;const img=box.querySelector("#badocPodProofLightboxImage");img.src=photos[i];img.alt="SPX proof photo "+(i+1);box.querySelector("#badocPodProofLightboxCount").textContent=(i+1)+" / "+photos.length;box.classList.add("open");modal.classList.add("photo-viewer-open");};
  modal.__showPodProofPhoto=show;
  box.querySelector("#badocPodProofLightboxImage").addEventListener("click",()=>show((modal.__podProofPhotoIndex||0)+1));
  box.addEventListener("click",event=>{if(event.target===box||event.target.closest?.("[data-photo-close]"))close();else if(event.target.closest?.("[data-photo-prev]"))show((modal.__podProofPhotoIndex||0)-1);else if(event.target.closest?.("[data-photo-next]"))show((modal.__podProofPhotoIndex||0)+1);});
