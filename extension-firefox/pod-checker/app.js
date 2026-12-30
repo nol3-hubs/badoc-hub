@@ -166,6 +166,8 @@ function safePodPhotoUrl(value){
  try{const url=new URL(raw),host=url.hostname.toLowerCase();if(url.protocol!=="https:"||(host!=="spx.shopee.ph"&&!host.endsWith(".susercontent.com")&&!host.endsWith(".file.susercontent.com")))return "";return url.href;}catch(_){return "";}
 }
 function ensurePodEvidenceModal(){
+ // The modal CSS must be installed before the overlay is attached to the page.
+ ensurePodEvidenceUiStyles();
  let modal=document.getElementById("badocPodEvidenceModal");if(modal)return modal;
  modal=document.createElement("div");modal.id="badocPodEvidenceModal";modal.setAttribute("aria-hidden","true");
  modal.innerHTML='<section class="pod-proof-card" role="dialog" aria-modal="true" aria-labelledby="badocPodProofTitle"><header class="pod-proof-head"><strong id="badocPodProofTitle">POD Proof</strong><button type="button" class="pod-proof-close" data-pod-proof-close aria-label="Close">×</button></header><div class="pod-proof-body"><div class="pod-proof-meta" id="badocPodProofMeta"></div><section class="pod-proof-section"><h4>Proof Photos</h4><div id="badocPodProofPhotoView"></div><div class="pod-proof-thumbs" id="badocPodProofThumbs"></div></section><section class="pod-proof-section"><h4>Evidence Summary</h4><div class="pod-proof-evidence" id="badocPodProofEvidence"></div></section></div></section>';
@@ -174,7 +176,8 @@ function ensurePodEvidenceModal(){
  document.body.appendChild(modal);return modal;
 }
 function openPodEvidence(oid){
- const record=results.find(item=>String(item?.oid??"")===String(oid??""));if(!record)return;
+ const normalizedOid=String(oid??"").trim().toUpperCase();
+ const record=results.find(item=>String(item?.oid??"").trim().toUpperCase()===normalizedOid)||{oid:String(oid??"").trim(),podFields:[],podPhotos:[],checkResult:"UNVERIFIED"};
  const modal=ensurePodEvidenceModal();
  const meta=modal.querySelector("#badocPodProofMeta"),photoView=modal.querySelector("#badocPodProofPhotoView"),thumbs=modal.querySelector("#badocPodProofThumbs"),evidence=modal.querySelector("#badocPodProofEvidence");
  const photos=[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,12);
@@ -203,7 +206,7 @@ function evidenceElement(record){
  const icon=document.createElement("span");icon.setAttribute("aria-hidden","true");icon.textContent="📷";
  button.append(icon,document.createTextNode(" Proof"));return button;
 }
-$("results")?.addEventListener("click",event=>{const button=event.target.closest?.(".pod-evidence-button");if(button){const oid=String(button.dataset.podEvidenceOid||"").trim();if(oid)openPodEvidence(oid);}});
+document.addEventListener("click",event=>{const button=event.target?.closest?.(".pod-evidence-button[data-pod-evidence-oid]");if(!button)return;event.preventDefault();const oid=String(button.dataset.podEvidenceOid||"").trim();if(oid)openPodEvidence(oid);},true);
 
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
