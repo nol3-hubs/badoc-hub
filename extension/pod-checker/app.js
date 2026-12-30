@@ -112,6 +112,19 @@ function podEvidenceFields(r){
   .map(x=>x.replace(/\s*[;·]\s*[;·]\s*/g," · ").replace(/^\s*[;·]\s*|\s*[;·]\s*$/g,"").trim())
   .filter(Boolean);
 }
+async function restorePodPhotoRouteOnClose(expectedOid) {
+  try{
+    const tab=await getSpxTab();
+    await chrome.tabs.sendMessage(tab.id,{
+      target:"pood-page-v20",
+      command:"RESTORE_POD_PHOTO_ROUTE",
+      data:{oid:String(expectedOid||"")}
+    });
+  }catch(error){
+    console.debug("POD photo route restore skipped:",error?.message||error);
+  }
+}
+
 function ensurePodEvidenceUiStyles(){
  if(document.getElementById("badocPodEvidenceStyles"))return;
  const style=document.createElement("style");
@@ -204,8 +217,18 @@ function ensurePodEvidenceModal(){
  modal.__showPodProofPhoto=show;
  box.querySelector("#badocPodProofLightboxImage").addEventListener("click",()=>show((modal.__podProofPhotoIndex||0)+1));
  box.addEventListener("click",event=>{if(event.target===box||event.target.closest?.("[data-photo-close]"))close();else if(event.target.closest?.("[data-photo-prev]"))show((modal.__podProofPhotoIndex||0)-1);else if(event.target.closest?.("[data-photo-next]"))show((modal.__podProofPhotoIndex||0)+1);});
- modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest?.("[data-pod-proof-close]")){close();modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
- document.addEventListener("keydown",event=>{if(box.classList.contains("open")){if(event.key==="Escape"){event.preventDefault();close();}else if(event.key==="ArrowRight"){event.preventDefault();show((modal.__podProofPhotoIndex||0)+1);}else if(event.key==="ArrowLeft"){event.preventDefault();show((modal.__podProofPhotoIndex||0)-1);}return;}if(event.key==="Escape"){modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
+ const closeEvidenceModal=()=>{
+  if(!modal.classList.contains("open"))return;
+  close();
+  const closedOid=String(modal.dataset.currentOid||"");
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden","true");
+  modal.dataset.currentOid="";
+  restorePodPhotoRouteOnClose(closedOid).catch(()=>{});
+ };
+ modal.__closePodEvidence=closeEvidenceModal;
+ modal.addEventListener("click",event=>{if(event.target===modal||event.target.closest?.("[data-pod-proof-close]"))closeEvidenceModal();});
+ document.addEventListener("keydown",event=>{if(box.classList.contains("open")){if(event.key==="Escape"){event.preventDefault();close();}else if(event.key==="ArrowRight"){event.preventDefault();show((modal.__podProofPhotoIndex||0)+1);}else if(event.key==="ArrowLeft"){event.preventDefault();show((modal.__podProofPhotoIndex||0)-1);}return;}if(event.key==="Escape"&&modal.classList.contains("open")){event.preventDefault();closeEvidenceModal();}});
  modal.querySelector("#badocPodProofRetry")?.addEventListener("click",()=>modal.__retryPodProofPhotos?.());
  document.body.appendChild(modal);return modal;
 }

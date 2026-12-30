@@ -5941,16 +5941,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       try {
         bridgePing = await chrome.tabs.sendMessage(tab.id, { target: "pood-page-v20", command: "PING" });
-        if (bridgePing?.ok && String(bridgePing.bridgeVersion || "") === "21") break;
+        if (bridgePing?.ok && String(bridgePing.bridgeVersion || "") === "22") break;
         bridgeError = new Error(bridgePing?.error || (bridgePing?.ok
-          ? "A stale SPX POD receiver answered instead of receiver v21."
+          ? "A stale SPX POD receiver answered instead of receiver v22."
           : "SPX page bridge did not answer its readiness ping."));
       } catch (error) {
         bridgeError = error;
       }
     }
-    if (!bridgePing?.ok || String(bridgePing.bridgeVersion || "") !== "21") {
-      throw new Error(`Could not connect to the SPX POD receiver v21 after automatic recovery. ${bridgeError?.message || "The SPX tab did not return a receiver response."} Check SPX site access and sign-in, then reload the SPX tab once.`);
+    if (!bridgePing?.ok || String(bridgePing.bridgeVersion || "") !== "22") {
+      throw new Error(`Could not connect to the SPX POD receiver v22 after automatic recovery. ${bridgeError?.message || "The SPX tab did not return a receiver response."} Check SPX site access and sign-in, then reload the SPX tab once.`);
     }
 
     // SPX is a SPA. Ask once for bounded route/content readiness.

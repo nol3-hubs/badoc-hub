@@ -3,7 +3,7 @@
   // SPX tab. Remove the previous listeners first so extension reloads cannot
   // leave a stale isolated-world receiver behind.
   // Remove previous isolated-world relays so only the newest protocol handles requests.
-  for (const staleKey of ["__POOD_CHECKER_CONTENT_RUNTIME_V19__", "__POOD_CHECKER_CONTENT_RUNTIME_V20__"]) {
+  for (const staleKey of ["__POOD_CHECKER_CONTENT_RUNTIME_V19__", "__POOD_CHECKER_CONTENT_RUNTIME_V20__", "__POOD_CHECKER_CONTENT_RUNTIME_V21__"]) {
     try {
       const staleRuntime = window[staleKey];
       if (staleRuntime) {
@@ -14,7 +14,7 @@
       delete window[staleKey];
     } catch (_) {}
   }
-  const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V21__";
+  const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V22__";
   const previous = window[INSTALL_KEY];
   if (previous) {
     try { window.removeEventListener("message", previous.onWindowMessage); } catch (_) {}
@@ -29,7 +29,7 @@
 
   function onWindowMessage(event) {
     if (event.source !== window || event.origin !== location.origin || !event.data ||
-        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V21") return;
+        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V22") return;
     const data = event.data;
     if (!data.requestId || !pending.has(data.requestId)) return;
     const item = pending.get(data.requestId);
@@ -66,7 +66,7 @@
     pending.set(requestId, { timer, finish });
     try {
       window.postMessage({
-        source: "POOD_CHECKER_EXTENSION_V21",
+        source: "POOD_CHECKER_EXTENSION_V22",
         requestId,
         command: msg.command,
         data: msg.data || {}

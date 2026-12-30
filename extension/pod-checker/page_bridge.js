@@ -1,20 +1,20 @@
 
 (() => {
-  const SOURCE = "POOD_CHECKER_PAGE_BRIDGE_V21";
-  const COMMAND_SOURCE = "POOD_CHECKER_EXTENSION_V21";
+  const SOURCE = "POOD_CHECKER_PAGE_BRIDGE_V22";
+  const COMMAND_SOURCE = "POOD_CHECKER_EXTENSION_V22";
 
   // Install a lightweight receiver for both the health check and FMS readiness
   // before fetch/XHR instrumentation. This must remain available even if the
   // heavier SPX instrumentation is already installed, stale, or fails to start.
   // Remove previous readiness listeners after an extension update.
-  for (const staleKey of ["__POOD_CHECKER_PING_LISTENER_V19__", "__POOD_CHECKER_PING_LISTENER_V20__"]) {
+  for (const staleKey of ["__POOD_CHECKER_PING_LISTENER_V19__", "__POOD_CHECKER_PING_LISTENER_V20__", "__POOD_CHECKER_PING_LISTENER_V21__"]) {
     try {
       const stalePing = window[staleKey];
       if (stalePing) window.removeEventListener("message", stalePing);
       delete window[staleKey];
     } catch (_) {}
   }
-  const PING_LISTENER_KEY = "__POOD_CHECKER_PING_LISTENER_V21__";
+  const PING_LISTENER_KEY = "__POOD_CHECKER_PING_LISTENER_V22__";
   try {
     const previousPingListener = window[PING_LISTENER_KEY];
     if (previousPingListener) window.removeEventListener("message", previousPingListener);
@@ -39,7 +39,7 @@
     if (msg.command === "PING") {
       sendBridgeReply(msg.requestId, {
         ok: true,
-        bridgeVersion: "21",
+        bridgeVersion: "22",
         route: String(location.hash || ""),
         title: String(document.title || ""),
         bodyLength: String(document.body?.textContent || "").trim().length,
@@ -108,9 +108,10 @@
   // If the full bridge is already present, keep its existing API handlers but
   // still refresh the health-check listener above (important after extension
   // reloads, when an SPX tab can remain open).
-  if (window.__POOD_CHECKER_BRIDGE_INSTALLED_V21__) return;
+  if (window.__POOD_CHECKER_BRIDGE_INSTALLED_V22__) return;
   const captures = [];
   let podPhotoLoadQueue = Promise.resolve();
+  let podPhotoRouteSession = null;
   let targetOids = [];
   let nextId = 1;
   const MAX_CAPTURE = 80;
@@ -962,72 +963,71 @@
     return found;
   }
 
+  function waitForOidPhotoRow(targetOid, isTargetRoute, timeoutMs) {
+    return new Promise(resolve => {
+      let finished=false,observer=null,fallbackTimer=null,deadlineTimer=null,debounceTimer=null;
+      const cleanup=()=>{if(observer)observer.disconnect();if(fallbackTimer)clearInterval(fallbackTimer);if(deadlineTimer)clearTimeout(deadlineTimer);if(debounceTimer)clearTimeout(debounceTimer);};
+      const finish=rows=>{if(finished)return;finished=true;cleanup();resolve(rows||[]);};
+      const scan=()=>{if(finished||!isTargetRoute())return;const rows=findPhotoFieldRows(targetOid);if(rows.length)finish(rows);};
+      const scheduleScan=()=>{if(finished||debounceTimer)return;debounceTimer=setTimeout(()=>{debounceTimer=null;scan();},120);};
+      try{if(typeof MutationObserver!=="undefined"&&document.body){observer=new MutationObserver(scheduleScan);observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["src","data-src","data-original","data-lazy-src","style","class","hidden","aria-hidden"]});}}catch(_){observer=null;}
+      fallbackTimer=setInterval(scan,500);deadlineTimer=setTimeout(()=>finish([]),Math.max(0,timeoutMs));scan();
+    });
+  }
+
+  function waitForPhotoRowPhotos(rows, timeoutMs=1800) {
+    const roots=(rows||[]).flatMap(row=>row.valueSiblings||[]).filter(Boolean);
+    if(!roots.length||typeof MutationObserver==="undefined")return new Promise(resolve=>setTimeout(async()=>resolve(await collectVisibleProofPhotos(rows)),Math.min(timeoutMs,350)));
+    return new Promise(resolve=>{
+      let finished=false,checking=false,observer=null,timer=null,debounce=null;
+      const finish=photos=>{if(finished)return;finished=true;if(observer)observer.disconnect();if(timer)clearTimeout(timer);if(debounce)clearTimeout(debounce);resolve(photos||[]);};
+      const inspect=async()=>{if(finished||checking)return;checking=true;const photos=await collectVisibleProofPhotos(rows);checking=false;if(photos.length)finish(photos);};
+      try{observer=new MutationObserver(()=>{if(finished||debounce)return;debounce=setTimeout(()=>{debounce=null;inspect();},90);});for(const root of roots)observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:["src","data-src","data-original","data-lazy-src","style","class"]});}catch(_){finish([]);return;}
+      timer=setTimeout(()=>finish([]),Math.max(0,timeoutMs));inspect();
+    });
+  }
+
   async function loadProofPhotosFromSpxPage(targetOid) {
-    const oid = String(targetOid || "").trim().toUpperCase();
-    if (!/^[A-Za-z0-9_-]{6,64}$/.test(oid)) throw new Error("OID format is not valid.");
-    const originalHash = String(location.hash || "");
-    const targetHash = "/orderDetail/" + encodeURIComponent(oid) +
-      "/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB";
-    const sameTarget = () => {
-      let current = String(location.hash || "");
-      try { current = decodeURIComponent(current); } catch (_) {}
-      return current.toUpperCase().includes(oid) && /proof_of_onhold/i.test(current);
-    };
-    let photos = [];
-    let routeReady = false;
-    let targetVisible = false;
-    let photoSectionFound = false;
-    let photoLabelVisible = false;
-    let photoSectionFirstSeenAt = 0;
-    let lastScanAt = 0;
-    const started = Date.now();
-    const deadline = started + 9000;
-    try {
-      if (!sameTarget()) location.hash = targetHash;
-      while (Date.now() < deadline) {
-        routeReady = sameTarget();
-        const pageText = String(document.body?.innerText || "");
-        targetVisible = pageText.toUpperCase().includes(oid);
-        const rows = routeReady && targetVisible ? findPhotoFieldRows(oid) : [];
-        photoSectionFound = rows.length > 0;
-        photoLabelVisible = routeReady && targetVisible && /\bPhoto\s*:/i.test(pageText);
-        if (routeReady && targetVisible && photoSectionFound) {
-          if (!photoSectionFirstSeenAt) photoSectionFirstSeenAt = Date.now();
-          if (Date.now() - lastScanAt >= 250) {
-            lastScanAt = Date.now();
-            photos = await collectVisibleProofPhotos(rows);
-            if (photos.length) break;
-          }
-          // Only allow a short lazy-image grace period inside the OID-matched panel.
-          if (Date.now() - photoSectionFirstSeenAt >= 2400) break;
-        }
-        await new Promise(resolve => setTimeout(resolve, 200));
-      }
-    } finally {
-      if (String(location.hash || "") !== originalHash && sameTarget()) {
-        location.hash = originalHash;
-        await new Promise(resolve => setTimeout(resolve, 120));
-      }
-    }
-    return {
-      photos,
-      matchedOid:photoSectionFound?oid:"",
-      routeReady,
-      photoSectionFound,
-      photoLabelVisible,
-      waitedMs:Date.now()-started,
-      message:photos.length
-        ? "Loaded "+photos.length+" proof photo(s) from the Photo row belonging to "+oid+"."
-        : !routeReady
-          ? "SPX did not open the Proof of On Hold page for "+oid+" within 9 seconds. Check the SPX tab and retry."
-          : !targetVisible
-            ? "SPX opened the route, but the page did not confirm OID "+oid+". No photos were used."
-            : !photoSectionFound && photoLabelVisible
-              ? "SPX shows a Photo section, but it could not be matched to OID "+oid+". Other parcels' photos were not used."
-              : !photoSectionFound
-                ? "No Photo row belonging to OID "+oid+" appeared within 9 seconds."
-                : "The Photo row for "+oid+" was found, but no usable image URL appeared after the 2.4-second image-loading check."
-    };
+    const oid=String(targetOid||"").trim().toUpperCase();
+    if(!/^[A-Za-z0-9_-]{6,64}$/.test(oid))throw new Error("OID format is not valid.");
+    const targetHash="/orderDetail/"+encodeURIComponent(oid)+"/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB";
+    const routeContainsOid=value=>{let current=String(value||"");try{current=decodeURIComponent(current);}catch(_){}return current.toUpperCase().includes(oid)&&/proof_of_onhold/i.test(current);};
+    const sameTarget=()=>routeContainsOid(location.hash||"");
+    const currentHash=String(location.hash||"");
+    if(podPhotoRouteSession?.lastOid){let current=currentHash;try{current=decodeURIComponent(current);}catch(_){}if(!/proof_of_onhold/i.test(current)||!current.toUpperCase().includes(String(podPhotoRouteSession.lastOid).toUpperCase()))podPhotoRouteSession=null;}
+    if(!podPhotoRouteSession)podPhotoRouteSession={originalHash:currentHash,lastOid:""};
+    const routeSession=podPhotoRouteSession;
+    let photos=[],routeReady=false,targetVisible=false,photoSectionFound=false,photoLabelVisible=false;
+    const started=Date.now(),deadline=started+9000;
+    if(!sameTarget())location.hash=targetHash;
+    routeReady=sameTarget();
+    const rows=routeReady?await waitForOidPhotoRow(oid,sameTarget,Math.max(0,deadline-Date.now())):[];
+    routeReady=sameTarget();photoSectionFound=rows.length>0;
+    const pageText=String(document.body?.innerText||"");
+    targetVisible=photoSectionFound||pageText.toUpperCase().includes(oid);
+    photoLabelVisible=routeReady&&targetVisible&&/\bPhoto\s*:/i.test(pageText);
+    if(routeReady)routeSession.lastOid=oid;
+    if(photoSectionFound){photos=await collectVisibleProofPhotos(rows);if(!photos.length)photos=await waitForPhotoRowPhotos(rows,1800);}
+    return {photos,matchedOid:photoSectionFound?oid:"",routeReady,targetVisible,photoSectionFound,photoLabelVisible,routeKeptOpen:true,waitedMs:Date.now()-started,
+      message:photos.length?"Loaded "+photos.length+" proof photo(s) from the Photo row belonging to "+oid+"."
+      :!routeReady?"SPX did not open the Proof of On Hold page for "+oid+". Check the SPX tab and retry."
+      :!targetVisible?"SPX opened the route, but the page did not confirm OID "+oid+". No photos were used."
+      :!photoSectionFound&&photoLabelVisible?"SPX shows a Photo section, but it could not be matched to OID "+oid+". Other parcels' photos were not used."
+      :!photoSectionFound?"No Photo row belonging to OID "+oid+" appeared before the wait limit."
+      :"The Photo row for "+oid+" was found, but no usable image URL appeared. Retry after SPX finishes loading."};
+  }
+
+  async function restorePodPhotoRoute(expectedOid="") {
+    const session=podPhotoRouteSession;podPhotoRouteSession=null;
+    if(!session)return {restored:false,message:"No POD photo route session is active."};
+    const oid=String(session.lastOid||"").toUpperCase(),expected=String(expectedOid||"").trim().toUpperCase();
+    if(expected&&oid&&expected!==oid)return {restored:false,skipped:true,message:"A newer OID is active; SPX route was left untouched."};
+    let current=String(location.hash||"");try{current=decodeURIComponent(current);}catch(_){}
+    const stillOnSessionRoute=oid&&/proof_of_onhold/i.test(current)&&current.toUpperCase().includes(oid);
+    if(!stillOnSessionRoute)return {restored:false,skipped:true,message:"SPX route changed outside the POD viewer; current page was left untouched."};
+    const originalHash=String(session.originalHash||"");
+    if(String(location.hash||"")!==originalHash){location.hash=originalHash;await new Promise(resolve=>setTimeout(resolve,80));}
+    return {restored:true,route:originalHash};
   }
 
   const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
@@ -1321,7 +1321,7 @@
       if (msg.command === "PING") {
         payload = {
           ok: true,
-          bridgeVersion: "21",
+          bridgeVersion: "22",
           route: String(location.hash || ""),
           title: String(document.title || ""),
           bodyLength: String(document.body?.innerText || "").trim().length
@@ -1368,11 +1368,16 @@
       } else if (msg.command === "REPLAY") {
         payload = {ok:true, result: await replay(msg.data.captureId, String(msg.data.oid || ""))};
       } else if (msg.command === "LOAD_POD_PHOTOS") {
-        // Serialize SPA route changes so rapid OID navigation cannot race photo loads.
         const runPhotoLoad = () => loadProofPhotosFromSpxPage(String(msg.data.oid || ""));
         const queuedPhotoLoad = podPhotoLoadQueue.then(runPhotoLoad, runPhotoLoad);
         podPhotoLoadQueue = queuedPhotoLoad.then(() => undefined, () => undefined);
         payload = {ok:true, result: await queuedPhotoLoad};
+      } else if (msg.command === "RESTORE_POD_PHOTO_ROUTE") {
+        const expectedOid = String(msg.data?.oid || "");
+        const runRestore = () => restorePodPhotoRoute(expectedOid);
+        const queuedRestore = podPhotoLoadQueue.then(runRestore, runRestore);
+        podPhotoLoadQueue = queuedRestore.then(() => undefined, () => undefined);
+        payload = {ok:true, result: await queuedRestore};
       } else if (msg.command === "DIRECT_CHECK") {
         payload = {ok:true, result: await directCheck(String(msg.data.oid || ""))};
       } else if (msg.command === "CLEAR") {
@@ -1387,6 +1392,6 @@
     window.postMessage({source:SOURCE, requestId:msg.requestId, payload}, location.origin);
   });
 
-  window.__POOD_CHECKER_BRIDGE_INSTALLED_V21__ = true;
-  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"21"}}, location.origin);
+  window.__POOD_CHECKER_BRIDGE_INSTALLED_V22__ = true;
+  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"22"}}, location.origin);
 })();
