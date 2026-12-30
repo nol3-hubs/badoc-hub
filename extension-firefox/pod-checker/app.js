@@ -118,6 +118,7 @@ function appendColoredEvidence(container,line){
  container.append(document.createTextNode(line.slice(last)));
 }
 
+
 function podEvidenceFields(r){
  return (Array.isArray(r?.podFields)?r.podFields:[])
   .map(cleanEvidenceField)
@@ -125,7 +126,6 @@ function podEvidenceFields(r){
   .map(x=>x.replace(/\s*[;·]\s*[;·]\s*/g," · ").replace(/^\s*[;·]\s*|\s*[;·]\s*$/g,"").trim())
   .filter(Boolean);
 }
-
 function ensurePodEvidenceUiStyles(){
  if(document.getElementById("badocPodEvidenceStyles"))return;
  const style=document.createElement("style");
@@ -162,21 +162,6 @@ function evidenceElement(r){
  return link;
 }
 
-function evidenceElement(r){
- const fields=podEvidenceFields(r);
- if(!fields.length)return document.createTextNode(isDelivered(r)?"PENDING":"Not identified");
- const button=document.createElement("button");
- button.type="button";
- button.className="pod-evidence-button";
- button.dataset.podEvidenceOid=String(r.oid??"");
- button.setAttribute("aria-label","View POD evidence for order "+String(r.oid??""));
- button.title="View POD evidence";
- const icon=document.createElement("span");
- icon.setAttribute("aria-hidden","true");
- icon.textContent="📷";
- button.append(icon,document.createTextNode(" Proof"));
- return button;
-}
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
   const data=await chrome.storage.local.get(["podAppOids","podAppResults"]);
