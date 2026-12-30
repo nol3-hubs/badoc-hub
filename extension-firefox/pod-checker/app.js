@@ -147,10 +147,11 @@ function ensurePodEvidenceUiStyles(){
  #badocPodEvidenceModal strong{font-size:13px;overflow-wrap:anywhere}
  #badocPodEvidenceModal .pod-proof-section{margin-top:14px}
  #badocPodEvidenceModal .pod-proof-section h4{margin:0 0 9px;font-size:13px;font-weight:800}
- #badocPodEvidenceModal .pod-proof-main-image{display:block;max-width:100%;max-height:56vh;object-fit:contain;margin:auto;border-radius:8px;background:#eef1f5}
- #badocPodEvidenceModal .pod-proof-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
- #badocPodEvidenceModal .pod-proof-thumb{width:78px;height:68px;padding:3px;border:1px solid var(--line,#dfe4ea);border-radius:7px;background:var(--panel,#f7f9fc);cursor:pointer}
- #badocPodEvidenceModal .pod-proof-thumb img{width:100%;height:100%;object-fit:contain}
+ #badocPodEvidenceModal #badocPodProofPhotoView{display:none!important}
+ #badocPodEvidenceModal .pod-proof-thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:2px}
+ #badocPodEvidenceModal .pod-proof-thumb{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;height:168px;margin:0;padding:6px;border:1px solid var(--line,#dfe4ea);border-radius:9px;background:var(--panel,#f7f9fc);overflow:hidden}
+ #badocPodEvidenceModal .pod-proof-thumb img{display:block;width:100%;height:100%;object-fit:contain}
+ @media(max-width:680px){#badocPodEvidenceModal .pod-proof-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}#badocPodEvidenceModal .pod-proof-thumb{height:150px}}
  #badocPodEvidenceModal .pod-proof-no-photos{margin:0;padding:12px;border:1px dashed var(--line,#dfe4ea);border-radius:8px;color:var(--muted,#667085);font-size:13px}
  #badocPodEvidenceModal .pod-proof-evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
  #badocPodEvidenceModal .pod-proof-evidence-item strong.yes{color:#16803c}
@@ -187,11 +188,11 @@ async function openPodEvidence(oid){
  const metaItems=[["OID",record.oid||"—"],["Driver",record.driverName||"Not identified"],["Result",displayResult(record)],["Status",isDelivered(record)?"Delivered":record.deliveryStatus||"Not identified"]];
  meta.innerHTML=metaItems.map(([label,value])=>'<div class="pod-proof-meta-item"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>').join("");
  const renderPhotos=(emptyMessage)=>{
-  photoView.innerHTML=photos.length?'<img class="pod-proof-main-image" id="badocPodProofMainImage" src="'+esc(photos[0])+'" alt="SPX proof photo 1">':'<p class="pod-proof-no-photos">'+esc(emptyMessage||"No SPX proof photos are available for this OID.")+'</p>';
-  thumbs.innerHTML=photos.slice(1).map((url,index)=>'<button type="button" class="pod-proof-thumb" data-pod-thumb="'+(index+1)+'" title="Show photo '+(index+2)+'"><img src="'+esc(url)+'" alt="Proof photo '+(index+2)+'"></button>').join("");
+  // No hero image: every proof image is shown directly in the larger gallery.
+  photoView.innerHTML="";
+  thumbs.innerHTML=photos.length?photos.map((url,index)=>'<div class="pod-proof-thumb" title="Proof photo '+(index+1)+'"><img src="'+esc(url)+'" alt="SPX proof photo '+(index+1)+'" loading="lazy"></div>').join(""):'<p class="pod-proof-no-photos">'+esc(emptyMessage||"No SPX proof photos are available for this OID.")+'</p>';
  };
  renderPhotos("Loading the actual Photo section from SPX…");
- thumbs.onclick=event=>{const button=event.target.closest?.("[data-pod-thumb]");if(!button)return;const index=Number(button.dataset.podThumb),image=modal.querySelector("#badocPodProofMainImage");if(image&&photos[index]){image.src=photos[index];image.alt="SPX proof photo "+(index+1);}};
  evidence.innerHTML=fieldLines.length?fieldLines.map(line=>{
   const match=line.match(/^\s*([^:]+):\s*(.*)$/);if(!match)return '<div class="pod-proof-evidence-item"><strong>'+esc(line)+'</strong></div>';
   const value=String(match[2]||"").trim(),tone=/^(yes|pass|passed|true)$/i.test(value)?"yes":/^(no|fail|failed|false)$/i.test(value)?"no":"";
@@ -207,7 +208,7 @@ async function openPodEvidence(oid){
    photos=[...new Set((Array.isArray(response.result?.photos)?response.result.photos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
    record.podPhotos=photos;
    try{await chrome.storage.local.set({podAppResults:results});}catch(storageError){console.warn("Could not save SPX proof photos locally:",storageError);}
-   renderPhotos(photos.length? "" : (response.result?.message||"SPX did not return any proof photos for this OID."));
+   renderPhotos(photos.length ? "" : (response.result?.message||"SPX did not return any proof photos for this OID."));
   }catch(error){
    renderPhotos("Could not load proof photos from the existing SPX session: "+String(error?.message||error));
   }
