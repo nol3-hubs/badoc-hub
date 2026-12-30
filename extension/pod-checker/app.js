@@ -104,6 +104,7 @@ function cleanEvidenceField(raw){
  return line.replace(/^\s*[;·,]\s*|\s*[;·,]\s*$/g,"").trim();
 }
 
+
 function podEvidenceFields(r){
  return (Array.isArray(r?.podFields)?r.podFields:[])
   .map(cleanEvidenceField)
@@ -111,7 +112,6 @@ function podEvidenceFields(r){
   .map(x=>x.replace(/\s*[;·]\s*[;·]\s*/g," · ").replace(/^\s*[;·]\s*|\s*[;·]\s*$/g,"").trim())
   .filter(Boolean);
 }
-
 function ensurePodEvidenceUiStyles(){
  if(document.getElementById("badocPodEvidenceStyles"))return;
  const style=document.createElement("style");
@@ -128,7 +128,7 @@ function proofOfOnHoldUrl(oid){
  return "https://spx.shopee.ph/#/orderDetail/"+encodeURIComponent(actualOid)+"/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB";
 }
 ensurePodEvidenceUiStyles();
-
+ 
 function evidenceHtml(r){
  const fields=podEvidenceFields(r);
  if(!fields.length)return isDelivered(r)?"PENDING":"Not identified";
@@ -138,11 +138,6 @@ function evidenceHtml(r){
  return `<a class="pod-evidence-button" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="Open Proof of On Hold for order ${esc(oid)}" title="Open SPX Proof of On Hold"><span aria-hidden="true">📷</span> Proof</a>`;
 }
 
-function evidenceHtml(r){
- const fields=podEvidenceFields(r);
- if(!fields.length)return isDelivered(r)?"PENDING":"Not identified";
- return `<button type="button" class="pod-evidence-button" data-pod-evidence-oid="${esc(r.oid)}" aria-label="View POD evidence for order ${esc(r.oid)}" title="View POD evidence"><span aria-hidden="true">📷</span> Proof</button>`;
-}
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
   const data=await chrome.storage.local.get(["podAppOids","podAppResults"]);
