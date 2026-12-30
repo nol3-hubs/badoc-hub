@@ -4300,3 +4300,16 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   -webkit-background-clip:border-box!important;
   background-clip:border-box!important;
 }
+
+/* Keep Actual Scanned KPI values visible in both dashboard themes. */
+#actualScannedByRiders .actual-scan-kpis>.kpi>.num{
+  color:var(--c-168cff-accent)!important;
+  -webkit-text-fill-color:var(--c-168cff-accent)!important;
+  background:none!important;
+  background-image:none!important;
+  -webkit-background-clip:border-box!important;
+  background-clip:border-box!important;
+  opacity:1!important;
+  visibility:visible!important;
+  text-shadow:none!important;
+}
