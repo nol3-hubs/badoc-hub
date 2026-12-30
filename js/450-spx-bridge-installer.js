@@ -323,73 +323,27 @@ const BRIDGE_VERSION="1";
     if(!el){
       el=document.createElement("div");
       el.id="badocExtensionVersionStatus";
-      el.setAttribute("role","status");
-      el.style.cssText="display:inline-flex;align-items:center;gap:7px;margin-left:10px;padding:7px 11px;border:1px solid var(--line,#334155);border-radius:10px;font-size:11px;font-weight:700;line-height:1.4;width:max-content;max-width:min(460px,calc(100vw - 32px));min-width:0;white-space:nowrap;overflow:hidden;text-overflow:clip;vertical-align:middle;flex:0 1 auto;box-sizing:border-box";
       el.setAttribute("role","button");
       el.tabIndex=0;
-      el.setAttribute("aria-label","Extension status. Click to open extension update options.");
-      el.style.cursor="pointer";
+      el.setAttribute("aria-label","Extension version. Click to open extension update options.");
+      el.style.cssText="display:inline-flex;align-items:center;justify-content:center;margin-left:10px;padding:7px 11px;border:1px solid var(--line,#334155);border-radius:10px;font-size:11px;font-weight:700;line-height:1.4;width:auto;min-width:54px;max-width:82px;white-space:nowrap;overflow:hidden;text-overflow:clip;vertical-align:middle;flex:0 0 auto;box-sizing:border-box;cursor:pointer";
       el.addEventListener("click",()=>{if(!isAndroid)openBridgeInstaller();});
       el.addEventListener("keydown",event=>{
         if(event.key!=="Enter"&&event.key!==" ")return;
         event.preventDefault();
         if(!isAndroid)openBridgeInstaller();
       });
-      el.addEventListener("mouseenter",()=>{const track=el.querySelector(".badoc-extension-status-track");if(track)track.style.animationPlayState="paused";});
-      el.addEventListener("mouseleave",()=>{const track=el.querySelector(".badoc-extension-status-track");if(track)track.style.animationPlayState="running";});
       const anchor=document.getElementById("top-header-info")||document.querySelector(".top .top-header-info");
       if(anchor)anchor.appendChild(el);
       else document.body.appendChild(el);
     }
-    const colors={checking:["#64748b","#94a3b8"],ok:["#065f46","#34d399"],outdated:["#7f1d1d","#f87171"],missing:["#7c2d12","#fb923c"],cloud:["#164e63","#67e8f9"]};
+    const colors={checking:["#7c2d12","#fb923c"],ok:["#065f46","#34d399"],outdated:["#7f1d1d","#f87171"],missing:["#7f1d1d","#f87171"],disconnected:["#7f1d1d","#f87171"],cloud:["#164e63","#67e8f9"]};
     const pair=colors[state]||colors.missing;
     el.style.background=pair[0]+"22";
     el.style.borderColor=pair[1]+"88";
     el.style.color=pair[1];
-    let spinner=el.querySelector(".badoc-extension-check-spinner");
-    if(state==="checking"){
-      if(!spinner){
-        spinner=document.createElement("span");
-        spinner.className="badoc-extension-check-spinner";
-        spinner.setAttribute("aria-hidden","true");
-        spinner.textContent="";
-        spinner.style.cssText="display:inline-block;width:12px;height:12px;flex:0 0 12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;box-sizing:border-box;animation:badocExtensionCheckSpin .65s linear infinite";
-        el.insertBefore(spinner,el.firstChild);
-      }
-    }else if(spinner){spinner.remove();}
-    const fullMessage=state==="cloud"?String(message||""):String(message||"").startsWith("Extension")?String(message):"Extension "+String(message||"");
-    let track=el.querySelector(".badoc-extension-status-track");
-    if(!track){
-      track=document.createElement("span");
-      track.className="badoc-extension-status-track";
-      track.style.cssText="display:inline-block;white-space:nowrap;will-change:transform";
-      if(spinner)el.replaceChildren(spinner);
-      else el.textContent="";
-      el.appendChild(track);
-    }
-    track.style.animation="none";
-    const compactVersion=state==="cloud"?"Cloud":installedPackageVersion?"v"+installedPackageVersion:state==="checking"?"Checking":"v—";
-    track.textContent=compactVersion;
-    requestAnimationFrame(()=>{
-      const available=Math.max(0,el.clientWidth-22);
-      const textWidth=track.scrollWidth;
-      if(textWidth>available){
-        track.textContent=fullMessage+"　 •　 "+fullMessage+"　 •　 ";
-        const duration=Math.max(9,Math.min(28,(textWidth*2)/42));
-        track.style.animation="badocExtensionStatusMarquee "+duration+"s linear infinite";
-      }else{
-        track.textContent=fullMessage;
-        track.style.animation="none";
-        track.style.transform="none";
-      }
-    });
-    if(!document.getElementById("badocExtensionStatusMarqueeStyle")){
-      const style=document.createElement("style");
-      style.id="badocExtensionStatusMarqueeStyle";
-      style.textContent="@keyframes badocExtensionStatusMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}@keyframes badocExtensionCheckSpin{to{transform:rotate(360deg)}}#badocExtensionVersionStatus:hover .badoc-extension-status-track{animation-play-state:paused!important}";
-      document.head.appendChild(style);
-    }
-    el.title=isAndroid?"Android cloud-only mode; desktop extension checks are disabled.":"Detected extension version: "+(installedPackageVersion||"unknown")+" · Required: "+requiredPackageVersion+" · Click to open update options";
+    el.textContent=installedPackageVersion?"v"+installedPackageVersion:"v—";
+    el.title="Extension version: "+(installedPackageVersion||"not detected")+" · Required: "+requiredPackageVersion+" · Click to open update options";
   }
   function checkBridgeInstalled(timeout=BRIDGE_CHECK_TIMEOUT){
     if(isAndroid){
