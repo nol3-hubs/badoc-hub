@@ -855,7 +855,8 @@
         if (!labelChild) continue;
         // SPX separates the Photo: label and its value cell. Read only sibling
         // value cells, not the surrounding detail card or other page images.
-        const valueSiblings = children.filter(child => child !== labelChild);
+        const adjacentValue = labelChild.nextElementSibling;
+        const valueSiblings = adjacentValue ? [adjacentValue] : [];
         const visible = node => {
           const rect = node.getBoundingClientRect();
           if (rect.width < 24 || rect.height < 24) return false;
@@ -877,7 +878,7 @@
     }
     // SPX can retain multiple record panels in its SPA. Pick one complete
     // visible Photo value row instead of combining unrelated image groups.
-    candidates.sort((a,b)=>(b.images.length+b.backgrounds.length)-(a.images.length+a.backgrounds.length)||a.top-b.top);
+    candidates.sort((a,b)=>a.top-b.top);
     return candidates.length ? [candidates[0]] : [];
   }
 

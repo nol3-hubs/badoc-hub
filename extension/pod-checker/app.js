@@ -138,6 +138,15 @@ function ensurePodEvidenceUiStyles(){
  #badocPodEvidenceModal .pod-proof-thumb{display:block;min-width:0;width:100%;height:168px;margin:0;padding:6px;border:1px solid var(--line,#dfe4ea);border-radius:9px;background:var(--panel,#f7f9fc);overflow:hidden;cursor:zoom-in}
  #badocPodEvidenceModal .pod-proof-thumb:focus-visible{outline:3px solid #2785ee;outline-offset:2px}
  #badocPodEvidenceModal .pod-proof-thumb img{display:block;width:100%;height:100%;object-fit:contain}
+
+ #badocPodEvidenceModal .pod-oid-nav{position:fixed;top:50%;z-index:2147483200;display:flex;align-items:center;justify-content:center;width:62px;height:76px;transform:translateY(-50%);border:1px solid rgba(255,255,255,.72);border-radius:16px;background:rgba(27,40,58,.88);color:#fff;font-size:44px;line-height:1;box-shadow:0 8px 24px rgba(0,0,0,.24);cursor:pointer;user-select:none}
+ #badocPodEvidenceModal .pod-oid-nav:hover:not(:disabled){background:#1769d2}
+ #badocPodEvidenceModal .pod-oid-nav:disabled{opacity:.28;cursor:not-allowed}
+ #badocPodEvidenceModal .pod-oid-nav-prev{left:clamp(12px,4vw,72px)}
+ #badocPodEvidenceModal .pod-oid-nav-next{right:clamp(12px,4vw,72px)}
+ #badocPodEvidenceModal .pod-oid-nav-count{position:fixed;top:calc(50% + 48px);z-index:2147483200;min-width:62px;text-align:center;color:#fff;font-size:11px;font-weight:800;text-shadow:0 1px 5px #111}
+ @media(max-width:760px){#badocPodEvidenceModal .pod-oid-nav{width:42px;height:54px;font-size:32px;border-radius:12px}#badocPodEvidenceModal .pod-oid-nav-prev{left:4px}#badocPodEvidenceModal .pod-oid-nav-next{right:4px}}
+
  @media(max-width:680px){#badocPodEvidenceModal .pod-proof-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}#badocPodEvidenceModal .pod-proof-thumb{height:150px}}
 
  #badocPodEvidenceModal .pod-proof-lightbox{display:none;position:fixed;inset:0;z-index:2147483100;align-items:center;justify-content:center;padding:54px 74px;background:rgba(4,9,18,.94)}
@@ -171,6 +180,17 @@ function ensurePodEvidenceModal(){
  let modal=document.getElementById("badocPodEvidenceModal");if(modal)return modal;
  modal=document.createElement("div");modal.id="badocPodEvidenceModal";modal.setAttribute("aria-hidden","true");
  modal.innerHTML='<section class="pod-proof-card" role="dialog" aria-modal="true" aria-labelledby="badocPodProofTitle"><header class="pod-proof-head"><strong id="badocPodProofTitle">POD Proof</strong><button type="button" class="pod-proof-close" data-pod-proof-close aria-label="Close">×</button></header><div class="pod-proof-body"><div class="pod-proof-meta" id="badocPodProofMeta"></div><section class="pod-proof-section"><h4>Proof Photos</h4><div id="badocPodProofPhotoView"></div><div class="pod-proof-thumbs" id="badocPodProofThumbs"></div></section><section class="pod-proof-section"><h4>Evidence Summary</h4><div class="pod-proof-evidence" id="badocPodProofEvidence"></div></section></div></section>';
+ const previousOidButton=document.createElement("button");
+ previousOidButton.type="button";previousOidButton.className="pod-oid-nav pod-oid-nav-prev";
+ previousOidButton.textContent="‹";previousOidButton.title="Previous OID";previousOidButton.setAttribute("aria-label","Previous OID");
+ previousOidButton.addEventListener("click",()=>navigatePodEvidence(-1));
+ const nextOidButton=document.createElement("button");
+ nextOidButton.type="button";nextOidButton.className="pod-oid-nav pod-oid-nav-next";
+ nextOidButton.textContent="›";nextOidButton.title="Next OID";nextOidButton.setAttribute("aria-label","Next OID");
+ nextOidButton.addEventListener("click",()=>navigatePodEvidence(1));
+ const oidNavCount=document.createElement("div");oidNavCount.className="pod-oid-nav-count";oidNavCount.id="badocPodOidNavCount";
+ modal.append(previousOidButton,nextOidButton,oidNavCount);
+ 
  const box=document.createElement("div");box.className="pod-proof-lightbox";box.id="badocPodProofLightbox";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Proof photo viewer");
  box.innerHTML='<button type="button" class="pod-proof-lightbox-close" data-photo-close aria-label="Close photo viewer">×</button><button type="button" class="pod-proof-lightbox-prev" data-photo-prev aria-label="Previous photo">‹</button><img class="pod-proof-lightbox-image" id="badocPodProofLightboxImage" alt="Proof photo" title="Click to see next photo"><button type="button" class="pod-proof-lightbox-next" data-photo-next aria-label="Next photo">›</button><div class="pod-proof-lightbox-count" id="badocPodProofLightboxCount"></div>';
  modal.appendChild(box);
@@ -183,10 +203,38 @@ function ensurePodEvidenceModal(){
  document.addEventListener("keydown",event=>{if(box.classList.contains("open")){if(event.key==="Escape"){event.preventDefault();close();}else if(event.key==="ArrowRight"){event.preventDefault();show((modal.__podProofPhotoIndex||0)+1);}else if(event.key==="ArrowLeft"){event.preventDefault();show((modal.__podProofPhotoIndex||0)-1);}return;}if(event.key==="Escape"){modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}});
  document.body.appendChild(modal);return modal;
 }
+
+function getPodOidNavigationRows(){
+ const visible=filteredResults();
+ return visible.length?visible:results;
+}
+function updatePodOidNavigation(modal,oid){
+ const rows=getPodOidNavigationRows();
+ const index=rows.findIndex(item=>String(item?.oid||"").trim().toUpperCase()===String(oid||"").trim().toUpperCase());
+ const prev=modal.querySelector(".pod-oid-nav-prev"),next=modal.querySelector(".pod-oid-nav-next");
+ if(prev)prev.disabled=index<=0;
+ if(next)next.disabled=index<0||index>=rows.length-1;
+ const count=modal.querySelector("#badocPodOidNavCount");
+ if(count)count.textContent=index>=0?(index+1)+" / "+rows.length:"";
+ if(prev)prev.title=index>0?"Previous OID: "+String(rows[index-1].oid||""):"No previous OID";
+ if(next)next.title=index>=0&&index<rows.length-1?"Next OID: "+String(rows[index+1].oid||""):"No next OID";
+}
+function navigatePodEvidence(direction){
+ const modal=document.getElementById("badocPodEvidenceModal");
+ if(!modal)return;
+ const rows=getPodOidNavigationRows();
+ const current=String(modal.dataset.currentOid||"").trim().toUpperCase();
+ const index=rows.findIndex(item=>String(item?.oid||"").trim().toUpperCase()===current);
+ const target=index>=0?rows[index+direction]:null;
+ if(target?.oid)openPodEvidence(target.oid);
+}
+
 async function openPodEvidence(oid){
  const normalizedOid=String(oid??"").trim().toUpperCase();
  const record=results.find(item=>String(item?.oid??"").trim().toUpperCase()===normalizedOid)||{oid:String(oid??"").trim(),podFields:[],podPhotos:[],checkResult:"UNVERIFIED"};
  const modal=ensurePodEvidenceModal();
+ modal.dataset.currentOid=normalizedOid;
+ updatePodOidNavigation(modal,normalizedOid);
  const meta=modal.querySelector("#badocPodProofMeta"),photoView=modal.querySelector("#badocPodProofPhotoView"),thumbs=modal.querySelector("#badocPodProofThumbs"),evidence=modal.querySelector("#badocPodProofEvidence");
  let photos=[...new Set((Array.isArray(record.podPhotos)?record.podPhotos:[]).map(safePodPhotoUrl).filter(Boolean))].slice(0,8);
  const fieldLines=podEvidenceFields(record).flatMap(line=>String(line).split(/\s*[;·]\s*/)).filter(Boolean);
