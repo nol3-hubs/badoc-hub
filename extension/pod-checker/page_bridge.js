@@ -841,41 +841,49 @@
   }
 
   function findPhotoFieldRows() {
-    const rows = [];
-    const seenRows = new Set();
+    const candidates = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let textNode;
     while ((textNode = walker.nextNode())) {
-      if (!/^photo\\s*:\\s*$/i.test(String(textNode.nodeValue || "").trim())) continue;
-      let ancestor = textNode.parentElement;
-      // Stop at the nearest compact row that contains both the Photo: label
-      // and its thumbnails. Never fall back to the whole page.
+      if (!/^photo\s*:\s*$/i.test(String(textNode.nodeValue || "").trim())) continue;
+      const labelElement = textNode.parentElement;
+      if (!labelElement) continue;
+      let ancestor = labelElement;
       for (let depth = 0; ancestor && depth < 8; depth++, ancestor = ancestor.parentElement) {
-        const text = String(ancestor.innerText || ancestor.textContent || "").replace(/\\s+/g, " ").trim();
-        if (text.length > 1200) break;
-        const images = Array.from(ancestor.querySelectorAll("img")).filter(img => {
-          const rect = img.getBoundingClientRect();
-          const style = getComputedStyle(img);
-          return rect.width >= 24 && rect.height >= 24 &&
-            style.display !== "none" && style.visibility !== "hidden";
-        });
-        const hasBackground = ancestor.querySelector("[style*='background-image']");
-        if (images.length || hasBackground) {
-          if (!seenRows.has(ancestor)) {
-            seenRows.add(ancestor);
-            rows.push({ root: ancestor, images });
+        const children = Array.from(ancestor.children || []);
+        const labelChild = children.find(child => child === labelElement || child.contains(labelElement));
+        if (!labelChild) continue;
+        // SPX separates the Photo: label and its value cell. Read only sibling
+        // value cells, not the surrounding detail card or other page images.
+        const valueSiblings = children.filter(child => child !== labelChild);
+        const visible = node => {
+          const rect = node.getBoundingClientRect();
+          if (rect.width < 24 || rect.height < 24) return false;
+          for (let p = node; p && p !== ancestor.parentElement; p = p.parentElement) {
+            const style = getComputedStyle(p);
+            if (style.display === "none" || style.visibility === "hidden" ||
+                p.hasAttribute("hidden") || p.getAttribute("aria-hidden") === "true") return false;
           }
+          return true;
+        };
+        const images = valueSiblings.flatMap(root => Array.from(root.querySelectorAll("img")).filter(visible));
+        const backgrounds = valueSiblings.flatMap(root =>
+          Array.from(root.querySelectorAll("[style*='background-image']")).filter(visible));
+        if (images.length || backgrounds.length) {
+          candidates.push({images,backgrounds,top:ancestor.getBoundingClientRect().top});
           break;
         }
       }
     }
-    return rows;
+    // SPX can retain multiple record panels in its SPA. Pick one complete
+    // visible Photo value row instead of combining unrelated image groups.
+    candidates.sort((a,b)=>(b.images.length+b.backgrounds.length)-(a.images.length+a.backgrounds.length)||a.top-b.top);
+    return candidates.length ? [candidates[0]] : [];
   }
 
   async function proofImageSource(element) {
-    const raw = element.currentSrc || element.src ||
-      element.getAttribute?.("data-src") || element.getAttribute?.("data-original") ||
-      element.getAttribute?.("data-lazy-src") || "";
+    const raw = element.currentSrc || element.src || element.getAttribute?.("data-src") ||
+      element.getAttribute?.("data-original") || element.getAttribute?.("data-lazy-src") || "";
     if (!raw) return "";
     if (String(raw).startsWith("blob:")) {
       try {
@@ -897,27 +905,14 @@
 
   async function collectVisibleProofPhotos() {
     const found = [], seen = new Set();
-    const addUrl = url => {
-      if (url && !seen.has(url) && found.length < 8) {
-        seen.add(url);
-        found.push(url);
-      }
-    };
+    const add = url => { if (url && !seen.has(url) && found.length < 8) { seen.add(url); found.push(url); } };
     for (const row of findPhotoFieldRows()) {
-      for (const img of row.images) {
+      for (const img of row.images) { if (found.length >= 8) break; add(await proofImageSource(img)); }
+      for (const element of row.backgrounds) {
         if (found.length >= 8) break;
-        addUrl(await proofImageSource(img));
+        const match = (getComputedStyle(element).backgroundImage || "").match(/url\(["']?(.*?)["']?\)/i);
+        if (match?.[1]) add(trustedProofPhotoUrl(match[1]));
       }
-      if (found.length < 8) {
-        const backgrounds = Array.from(row.root.querySelectorAll("[style*='background-image']"));
-        for (const element of backgrounds) {
-          if (found.length >= 8) break;
-          const css = getComputedStyle(element).backgroundImage || "";
-          const match = css.match(/url\\(["']?(.*?)["']?\\)/i);
-          if (match?.[1]) addUrl(trustedProofPhotoUrl(match[1]));
-        }
-      }
-      if (found.length >= 8) break;
     }
     return found;
   }
