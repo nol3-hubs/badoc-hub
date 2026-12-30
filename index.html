@@ -391,6 +391,10 @@
       <article class="first-mile-flow-card tasks" hidden aria-hidden="true"><h3>First Mile Tasks</h3><p>Rider pickup assignments and task progress</p><div class="first-mile-filters"><span>All task statuses · including Inbounded</span><span>Driver: All · Pickup Point: All</span></div><div class="hint" id="firstMileTasksStatus">Not synced yet</div><div class="first-mile-result" id="firstMileTasksResult">No export stored on this device.</div><button class="btn" id="downloadFirstMileTasks" type="button" disabled>Download Tasks CSV</button></article>
       <div class="first-mile-flow-arrow" hidden aria-hidden="true"><span>↓</span><small>Combine order and task information</small></div>
       <article class="first-mile-flow-card dashboard">
+        <div class="pickup-inbound-summary" aria-live="polite" aria-label="Pickup inbound status">
+          <div class="pickup-inbound-summary-value"><strong id="pickupNotInboundedCount">0</strong><span>/</span><strong id="pickupInboundedCount">0</strong></div>
+          <div class="pickup-inbound-summary-labels"><span>NOT INBOUNDED</span><span>INBOUNDED</span></div>
+        </div>
         <div class="first-mile-combined-toolbar pickup-combined-toolbar">
           <div class="pickup-combined-controls">
             <input id="firstMileCombinedSearch" type="search" placeholder="Search pickup point, order, seller, rider…" autocomplete="off">
