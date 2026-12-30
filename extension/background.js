@@ -5825,7 +5825,49 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.action !== "OPEN_SPX_PORTAL") return false;
+  if (message.action === "OPEN_POD_PROOF") {
+    (async () => {
+      const oid = String(message.oid || "").trim();
+      if (!/^(?:PH|SPEPH)[A-Z0-9]{8,}$/i.test(oid)) {
+        throw new Error("The selected row does not contain a valid OID.");
+      }
+      const proofUrl = `${SPX_ORIGIN}/#/orderDetail/${encodeURIComponent(oid)}/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB`;
+      const hostWindowId = Number.isInteger(sender?.tab?.windowId) ? sender.tab.windowId : null;
+      const spxTabs = await chrome.tabs.query({ url: `${SPX_ORIGIN}/*` });
+      const routeToken = `/orderDetail/${encodeURIComponent(oid)}/proof_of_onhold`;
+      const exactTab = spxTabs.find(tab =>
+        (!hostWindowId || tab.windowId === hostWindowId) &&
+        String(tab.url || "").includes(routeToken)
+      );
+
+      let tab = null;
+      let reused = false;
+      if (exactTab?.id) {
+        tab = await chrome.tabs.update(exactTab.id, { active: true });
+        reused = true;
+      } else {
+        const localSpxTab = spxTabs
+          .filter(candidate => hostWindowId && candidate.windowId === hostWindowId)
+          .sort((a, b) => Number(!!b.active) - Number(!!a.active) || (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+        if (localSpxTab?.id) {
+          tab = await chrome.tabs.update(localSpxTab.id, { url: proofUrl, active: true });
+          reused = true;
+        } else {
+          const createOptions = { url: proofUrl, active: true };
+          if (hostWindowId !== null) createOptions.windowId = hostWindowId;
+          tab = await chrome.tabs.create(createOptions);
+        }
+      }
+      if (!tab?.id) throw new Error("The browser could not open the SPX Proof of On Hold tab.");
+      sendResponse({ ok: true, oid, url: proofUrl, tabId: tab.id, reused });
+    })().catch(error => {
+      console.error("POD Checker could not open the selected SPX proof:", error);
+      sendResponse({ ok: false, error: error?.message || String(error) });
+    });
+    return true;
+  }
+
+    if (message.action !== "OPEN_SPX_PORTAL") return false;
 
   (async () => {
     const proofOfOnHoldUrl = "https://spx.shopee.ph/#/orderDetail/PROOF_OF_ONHOLD/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB";
