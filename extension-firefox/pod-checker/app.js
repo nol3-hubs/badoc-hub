@@ -143,24 +143,48 @@ function proofOfOnHoldUrl(oid){
 }
 ensurePodEvidenceUiStyles();
 
+
 function evidenceElement(r){
  const fields=podEvidenceFields(r);
  if(!fields.length)return document.createTextNode(isDelivered(r)?"PENDING":"Not identified");
  const oid=String(r.oid??"").trim();
  if(!oid)return document.createTextNode("Not identified");
- const link=document.createElement("a");
- link.className="pod-evidence-button";
- link.href=proofOfOnHoldUrl(oid);
- link.target="_blank";
- link.rel="noopener noreferrer";
- link.setAttribute("aria-label","Open Proof of On Hold for order "+oid);
- link.title="Open SPX Proof of On Hold";
+ const button=document.createElement("button");
+ button.type="button";
+ button.className="pod-evidence-button";
+ button.dataset.podEvidenceOid=oid;
+ button.setAttribute("aria-label","Open Proof of On Hold for order "+oid);
+ button.title="Open SPX Proof of On Hold";
  const icon=document.createElement("span");
  icon.setAttribute("aria-hidden","true");
  icon.textContent="📷";
- link.append(icon,document.createTextNode(" Proof"));
- return link;
+ button.append(icon,document.createTextNode(" Proof"));
+ return button;
 }
+
+$("results")?.addEventListener("click",async event=>{
+ const button=event.target.closest?.(".pod-evidence-button");
+ if(!button||button.disabled)return;
+ const oid=String(button.dataset.podEvidenceOid||"").trim();
+ if(!oid)return;
+ button.disabled=true;
+ const previousLabel=button.textContent;
+ button.textContent="Opening…";
+ try{
+  const response=await chrome.runtime.sendMessage({
+   target:"POD_CHECKER_BACKGROUND",
+   action:"OPEN_POD_PROOF",
+   oid
+  });
+  if(!response?.ok)throw new Error(response?.error||"The SPX proof page could not be opened.");
+  setStatus("Opened SPX Proof of On Hold for "+oid+".","good");
+ }catch(error){
+  setStatus("Could not open Proof of On Hold: "+(error?.message||String(error)),"error");
+ }finally{
+  button.disabled=false;
+  button.textContent=previousLabel||"📷 Proof";
+ }
+});
 
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
