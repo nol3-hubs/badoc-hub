@@ -4220,9 +4220,9 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   letter-spacing:.045em!important;
 }
 #firstMile .pickup-inbound-stat.pending strong{color:#f59e0b!important}
-#firstMile .pickup-inbound-stat.pending.is-clear strong{color:#22c55e!important}
+#firstMile .pickup-inbound-stat.pending.is-clear strong{color:#86efac!important}
 #firstMile .pickup-inbound-stat.inbounded strong{color:#f59e0b!important}
-#firstMile .pickup-inbound-stat.inbounded.is-complete strong{color:#22c55e!important}
+#firstMile .pickup-inbound-stat.inbounded.is-complete strong{color:#86efac!important}
 #firstMile .pickup-inbound-stat.onhold strong{color:#f59e0b!important}
 #firstMile .pickup-inbound-stat.cancelled strong{color:#ef4444!important}
 @media(max-width:700px){
