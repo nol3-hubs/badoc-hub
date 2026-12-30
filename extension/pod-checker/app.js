@@ -129,14 +129,38 @@ function proofOfOnHoldUrl(oid){
 }
 ensurePodEvidenceUiStyles();
  
+ 
 function evidenceHtml(r){
  const fields=podEvidenceFields(r);
  if(!fields.length)return isDelivered(r)?"PENDING":"Not identified";
  const oid=String(r.oid??"").trim();
  if(!oid)return "Not identified";
- const href=proofOfOnHoldUrl(oid);
- return `<a class="pod-evidence-button" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="Open Proof of On Hold for order ${esc(oid)}" title="Open SPX Proof of On Hold"><span aria-hidden="true">📷</span> Proof</a>`;
+ return `<button type="button" class="pod-evidence-button" data-pod-evidence-oid="${esc(oid)}" aria-label="Open Proof of On Hold for order ${esc(oid)}" title="Open SPX Proof of On Hold"><span aria-hidden="true">📷</span> Proof</button>`;
 }
+
+$("results")?.addEventListener("click",async event=>{
+ const button=event.target.closest?.(".pod-evidence-button");
+ if(!button||button.disabled)return;
+ const oid=String(button.dataset.podEvidenceOid||"").trim();
+ if(!oid)return;
+ button.disabled=true;
+ const previousLabel=button.textContent;
+ button.textContent="Opening…";
+ try{
+  const response=await chrome.runtime.sendMessage({
+   target:"POD_CHECKER_BACKGROUND",
+   action:"OPEN_POD_PROOF",
+   oid
+  });
+  if(!response?.ok)throw new Error(response?.error||"The SPX proof page could not be opened.");
+  setStatus("Opened SPX Proof of On Hold for "+oid+".","good");
+ }catch(error){
+  setStatus("Could not open Proof of On Hold: "+(error?.message||String(error)),"error");
+ }finally{
+  button.disabled=false;
+  button.textContent=previousLabel||"📷 Proof";
+ }
+});
 
 function evidenceText(r){if(isDelivered(r)&&!(r.podFields||[]).length)return "PENDING";const lines=(r.podFields||[]).map(cleanEvidenceField).filter(Boolean);return lines.length?[...new Set(lines)].join("\n"):(isDelivered(r)?"PENDING":"Not identified");}
 async function loadSaved() {
