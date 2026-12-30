@@ -819,7 +819,144 @@
     return urls;
   }
 
-  const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
+
+  function trustedProofPhotoUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    if (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(raw)) return raw;
+    try {
+      const url = new URL(raw, location.href);
+      const host = url.hostname.toLowerCase();
+      const trusted = host === "spx.shopee.ph" || host.endsWith(".shopee.ph") ||
+        host.endsWith(".susercontent.com") || host.endsWith(".shopeemobile.com");
+      if (url.protocol !== "https:" || !trusted) return "";
+      return url.href;
+    } catch (_) { return ""; }
+  }
+
+  function isProofPhotoElement(element) {
+    let node = element;
+    for (let depth = 0; node && depth < 7; depth++, node = node.parentElement) {
+      const text = String(node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
+      const className = typeof node.className === "string" ? node.className : "";
+      if (/(photo|proof|evidence|attachment)/i.test(className)) return true;
+      if (text.length > 0 && text.length < 500 && /\bPhoto\s*:/i.test(text)) return true;
+    }
+    return false;
+  }
+
+  async function proofImageSource(element) {
+    const raw = element.currentSrc || element.src ||
+      element.getAttribute?.("data-src") || element.getAttribute?.("data-original") || "";
+    if (!raw) return "";
+    if (String(raw).startsWith("blob:")) {
+      try {
+        const response = await originalFetch(raw);
+        if (!response.ok) return "";
+        const blob = await response.blob();
+        if (!blob.type.startsWith("image/") || blob.size > 2 * 1024 * 1024) return "";
+        const dataUrl = await new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(blob);
+        });
+        return trustedProofPhotoUrl(dataUrl);
+      } catch (_) { return ""; }
+    }
+    return trustedProofPhotoUrl(raw);
+  }
+
+  async function collectVisibleProofPhotos() {
+    const found = [], seen = new Set();
+    const add = async element => {
+      if (!element || found.length >= 8) return;
+      const url = await proofImageSource(element);
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        found.push(url);
+      }
+    };
+    const images = Array.from(document.querySelectorAll("img"));
+    const photoImages = images.filter(img => isProofPhotoElement(img));
+    const fallbackImages = images.filter(img => {
+      const rect = img.getBoundingClientRect();
+      const width = Math.max(Number(img.naturalWidth || 0), Number(img.width || 0), rect.width || 0);
+      const height = Math.max(Number(img.naturalHeight || 0), Number(img.height || 0), rect.height || 0);
+      return width >= 48 && height >= 48;
+    });
+    const hasPhotoLabel = /\bPhoto\s*:/i.test(String(document.body?.innerText || ""));
+    const candidates = photoImages.length ? photoImages : (hasPhotoLabel ? fallbackImages : []);
+    for (const img of candidates) await add(img);
+
+    if (found.length < 8) {
+      const backgrounds = Array.from(document.querySelectorAll("[style*='background-image']"))
+        .filter(el => isProofPhotoElement(el));
+      for (const element of backgrounds) {
+        if (found.length >= 8) break;
+        const css = getComputedStyle(element).backgroundImage || "";
+        const match = css.match(/url\(["']?(.*?)["']?\)/i);
+        if (!match?.[1]) continue;
+        const url = trustedProofPhotoUrl(match[1]);
+        if (url && !seen.has(url)) { seen.add(url); found.push(url); }
+      }
+    }
+    return found;
+  }
+
+  async function loadProofPhotosFromSpxPage(targetOid) {
+    const oid = String(targetOid || "").trim();
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(oid)) throw new Error("OID format is not valid.");
+    const originalHash = String(location.hash || "");
+    const targetHash = "/orderDetail/" + encodeURIComponent(oid) +
+      "/proof_of_onhold?originUrl=%2ForderTracking&module=am_hubDeliveryManagement&stationType=AM_HUB";
+    const sameTarget = () => {
+      let current = String(location.hash || "");
+      try { current = decodeURIComponent(current); } catch (_) {}
+      return current.toLowerCase().includes(oid.toLowerCase()) && /proof_of_onhold/i.test(current);
+    };
+    let photos = [];
+    let routeReady = false;
+    let photoSectionFound = false;
+    const started = Date.now();
+    try {
+      if (!sameTarget()) location.hash = targetHash;
+      const deadline = Date.now() + 24000;
+      while (Date.now() < deadline) {
+        routeReady = sameTarget();
+        const pageText = String(document.body?.innerText || "");
+        photoSectionFound = /\bPhoto\s*:/i.test(pageText);
+        if (routeReady && pageText.toUpperCase().includes(oid.toUpperCase())) {
+          photos = await collectVisibleProofPhotos();
+          if (photos.length) break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 450));
+      }
+    } finally {
+      if (String(location.hash || "") !== originalHash && !sameTarget()) {
+        // The route may already have changed because the SPX SPA redirected.
+      } else if (String(location.hash || "") !== originalHash) {
+        location.hash = originalHash;
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    }
+    return {
+      photos,
+      routeReady,
+      photoSectionFound,
+      waitedMs: Date.now() - started,
+      message: photos.length
+        ? "Loaded " + photos.length + " real proof photo(s) from the SPX Proof of On Hold page."
+        : routeReady
+          ? (photoSectionFound
+            ? "SPX loaded the Photo section, but the photo thumbnails did not expose usable image URLs."
+            : "SPX opened the Proof of On Hold page, but no Photo section was detected for this OID.")
+          : "SPX did not finish opening the Proof of On Hold page for this OID."
+    };
+  }
+
+
+    const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
 
   async function directCheck(targetOid) {
     targetOid = String(targetOid || "").trim();
@@ -1156,6 +1293,8 @@
         payload = {ok:true, captures: captures.slice(0,60).map(requestSummary)};
       } else if (msg.command === "REPLAY") {
         payload = {ok:true, result: await replay(msg.data.captureId, String(msg.data.oid || ""))};
+      } else if (msg.command === "LOAD_POD_PHOTOS") {
+        payload = {ok:true, result: await loadProofPhotosFromSpxPage(String(msg.data.oid || ""))};
       } else if (msg.command === "DIRECT_CHECK") {
         payload = {ok:true, result: await directCheck(String(msg.data.oid || ""))};
       } else if (msg.command === "CLEAR") {
