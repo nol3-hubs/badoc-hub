@@ -774,31 +774,50 @@
     if (!raw) return "";
     try {
       const url = new URL(raw, location.origin), host = url.hostname.toLowerCase();
-      if (url.protocol !== "https:" || (host !== "spx.shopee.ph" && !host.endsWith(".susercontent.com") && !host.endsWith(".file.susercontent.com"))) return "";
+      const allowedHost = host === "spx.shopee.ph" || host === "shopee.ph" ||
+        host.endsWith(".shopee.ph") || host.endsWith(".susercontent.com");
+      if (url.protocol !== "https:" || !allowedHost) return "";
       return url.href;
     } catch (_) { return ""; }
   }
-  // Preserve actual SPX proof-photo URLs from POD/ePOD responses. No AI processing.
+  // SPX may return proof photos as URL strings or arrays such as photo_list.
+  // Walk those arrays as well as nested photo/image objects; no AI processing.
   function extractPodPhotoUrls(source) {
     const urls = [], seen = new Set();
-    const contextKey = /(pod|proof|recipient|delivery|evidence|signature|photo|image|media|attachment)/i;
-    const photoKey = /(photo|image|picture|attachment|media|file|proof.?url|photo.?url|image.?url)/i;
-    function visit(node, context = false, depth = 0) {
-      if (depth > 12 || node == null || urls.length >= 12) return;
-      if (Array.isArray(node)) { node.slice(0,80).forEach(item => visit(item,context,depth+1)); return; }
+    const photoContextKey = /(photo|image|picture|attachment|media|evidence|proof)/i;
+    const urlKey = /(url|uri|path|src|file)/i;
+    const add = value => {
+      const url = safePodPhotoUrl(value);
+      if (url && !seen.has(url) && urls.length < 12) {
+        seen.add(url);
+        urls.push(url);
+      }
+    };
+    function visit(node, photoContext = false, depth = 0) {
+      if (depth > 14 || node == null || urls.length >= 12) return;
+      if (typeof node === "string") {
+        if (photoContext && /^(https?:\/\/|\/\/|\/|file\/)/i.test(node.trim())) add(node);
+        return;
+      }
+      if (Array.isArray(node)) {
+        node.slice(0,100).forEach(item => visit(item,photoContext,depth+1));
+        return;
+      }
       if (typeof node !== "object") return;
       for (const [key,value] of Object.entries(node)) {
         if (urls.length >= 12) break;
-        const next = context || contextKey.test(key);
-        if (typeof value === "string" && next && (photoKey.test(key) || value.trim().toLowerCase().startsWith("https://"))) {
-          const url = safePodPhotoUrl(value);
-          if (url && !seen.has(url)) { seen.add(url); urls.push(url); }
-        } else if (value && typeof value === "object") visit(value,next,depth+1);
+        const nextPhotoContext = photoContext || photoContextKey.test(key);
+        if (typeof value === "string" && nextPhotoContext &&
+            (urlKey.test(key) || /^(https?:\/\/|\/\/|\/|file\/)/i.test(value.trim()))) {
+          add(value);
+        } else if (value && typeof value === "object") {
+          visit(value,nextPhotoContext,depth+1);
+        }
       }
     }
-    visit(source); return urls;
+    visit(source);
+    return urls;
   }
-
 
   const EPOOH_VALIDATION_PATH = "/spx_delivery/admin/order_settings/epooh/validation_result";
 
