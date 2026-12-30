@@ -2,17 +2,19 @@
   // Re-injection is expected when the background worker repairs an already-open
   // SPX tab. Remove the previous listeners first so extension reloads cannot
   // leave a stale isolated-world receiver behind.
-  // Remove the previous isolated-world runtime receiver so it cannot race the V20 response.
-  try {
-    const staleRuntime = window["__POOD_CHECKER_CONTENT_RUNTIME_V19__"];
-    if (staleRuntime) {
-      window.removeEventListener("message", staleRuntime.onWindowMessage);
-      chrome.runtime.onMessage.removeListener(staleRuntime.onRuntimeMessage);
-      for (const item of staleRuntime.pending?.values?.() || []) clearTimeout(item.timer);
-    }
-    delete window["__POOD_CHECKER_CONTENT_RUNTIME_V19__"];
-  } catch (_) {}
-    const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V20__";
+  // Remove previous isolated-world relays so only the newest protocol handles requests.
+  for (const staleKey of ["__POOD_CHECKER_CONTENT_RUNTIME_V19__", "__POOD_CHECKER_CONTENT_RUNTIME_V20__"]) {
+    try {
+      const staleRuntime = window[staleKey];
+      if (staleRuntime) {
+        window.removeEventListener("message", staleRuntime.onWindowMessage);
+        chrome.runtime.onMessage.removeListener(staleRuntime.onRuntimeMessage);
+        for (const item of staleRuntime.pending?.values?.() || []) clearTimeout(item.timer);
+      }
+      delete window[staleKey];
+    } catch (_) {}
+  }
+  const INSTALL_KEY = "__POOD_CHECKER_CONTENT_RUNTIME_V21__";
   const previous = window[INSTALL_KEY];
   if (previous) {
     try { window.removeEventListener("message", previous.onWindowMessage); } catch (_) {}
@@ -27,7 +29,7 @@
 
   function onWindowMessage(event) {
     if (event.source !== window || event.origin !== location.origin || !event.data ||
-        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V20") return;
+        event.data.source !== "POOD_CHECKER_PAGE_BRIDGE_V21") return;
     const data = event.data;
     if (!data.requestId || !pending.has(data.requestId)) return;
     const item = pending.get(data.requestId);
@@ -64,7 +66,7 @@
     pending.set(requestId, { timer, finish });
     try {
       window.postMessage({
-        source: "POOD_CHECKER_EXTENSION_V20",
+        source: "POOD_CHECKER_EXTENSION_V21",
         requestId,
         command: msg.command,
         data: msg.data || {}

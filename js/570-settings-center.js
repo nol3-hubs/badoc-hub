@@ -56,7 +56,7 @@
   function refreshAppInfo(){
     const version=document.querySelector('meta[name="badoc-app-version"]')?.content||"Unknown";
     const firefox=/Firefox\//i.test(navigator.userAgent||"");
-    const required=firefox?"Firefox 4.3":"Chrome 4.3";
+    const required=firefox?"Firefox 4.4":"Chrome 4.4";
     const bridgeText=text("#badocExtensionVersionStatus","");
     let detected="Not detected";try{if(window.__badocSpxBridgeReady?.())detected=bridgeText||"Connected";else if(bridgeText)detected=bridgeText;}catch(e){}
     if($("settingsDashboardVersion"))$("settingsDashboardVersion").textContent=version;
