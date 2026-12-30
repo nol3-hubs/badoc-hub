@@ -1,7 +1,7 @@
 (function(){
 const BRIDGE_VERSION="1";
   const BRIDGE_CHECK_TIMEOUT=5000;
-  const REQUIRED_CHROME_VERSION="3.3.8";
+  const REQUIRED_CHROME_VERSION="3.3.9";
   const REQUIRED_FIREFOX_VERSION="69.5.48";
   let installedPackageVersion="";
   const isFirefox=/Firefox\//i.test(navigator.userAgent);
