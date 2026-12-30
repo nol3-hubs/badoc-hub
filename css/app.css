@@ -4059,6 +4059,7 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   }
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(9),
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(1),
+  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(5),
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(8),
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(10){
     display:grid!important;
@@ -4070,10 +4071,12 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
   }
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(9){grid-row:1!important}
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(1){grid-row:2!important}
-  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(8){grid-row:3!important}
-  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(10){grid-row:4!important;border-bottom:0!important}
+  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(5){grid-row:3!important}
+  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(8){grid-row:4!important}
+  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(10){grid-row:5!important;border-bottom:0!important}
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(9)::before{content:"ASSIGNED RIDER"!important}
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(1)::before{content:"ORDER NUMBER"!important}
+  #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(5)::before{content:"SELLER TOWN"!important}
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(8)::before{content:"STATUS"!important}
   #firstMile .first-mile-combined-table>table>tbody>tr:not(.fm-virtual-spacer)>td:nth-child(10)::before{content:"PROOF"!important}
 }
