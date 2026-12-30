@@ -1187,20 +1187,6 @@
 
 <script src="js/590-dashboard-backlogs-visibility.js?v=5855f333" id="dashboard-backlogs-visibility" defer></script>
 
-<script id="mobile-single-word-heading-layout">
-(function(){
-  function updateSingleWordHeading(){
-    var title=document.getElementById('pageTitle');
-    var top=title&&title.closest('.top');
-    if(!title||!top)return;
-    var words=(title.textContent||'').trim().split(/\\s+/).filter(Boolean);
-    top.classList.toggle('is-single-word-title',words.length===1);
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateSingleWordHeading,{once:true});
-  else updateSingleWordHeading();
-  var title=document.getElementById('pageTitle');
-  if(title&&window.MutationObserver){new MutationObserver(updateSingleWordHeading).observe(title,{childList:true,characterData:true,subtree:true});}
-})();
-</script>
+
 </body>
 </html>
