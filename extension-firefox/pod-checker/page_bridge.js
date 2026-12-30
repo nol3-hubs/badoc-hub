@@ -1099,7 +1099,7 @@
         oid: targetOid, httpStatus: 200, deliveryStatus: "Delivered", driverName,
         podResult: epodScore ? "SPX ePOD Score" : "Tier pending from SPX",
         podFields: fields,
-        podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
+        podPhotos: [],
         checkResult: tier,
         checkReason: epodTier ? `SPX recipient_info returned epod_tier ${epodScore?.epod_tier}.` :
           "Delivered status confirmed; SPX has not returned epod_score.epod_tier yet.",
@@ -1113,7 +1113,7 @@
       return {
         oid: targetOid, httpStatus: 200, deliveryStatus: onHoldReason,
         driverName, podResult: "Skipped — not Delivered", podFields: [],
-        podPhotos: extractPodPhotoUrls([trackingJson, recipientJson]),
+        podPhotos: [],
         checkResult: "SKIPPED", checkReason: `POD validation skipped because SPX status is ${trackingStatus}.`,
         endpoint: "/api/fleet_order/order/detail/tracking_info", note: "POD validation was not requested."
       };
@@ -1142,7 +1142,7 @@
             deliveryStatus: onHoldReason !== "Not identified" ? onHoldReason : (validation.deliveryStatus || "Not identified"),
             driverName, podResult: validation.podResult || "SPX automated validation",
             podFields: validation.podFields || [],
-            podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
+            podPhotos: [],
             checkResult: validation.checkResult, checkReason: validation.checkReason,
             endpoint: EPOOH_VALIDATION_PATH, responseType: "JSON",
             note: "Result evaluated from SPX automated_validation_expr and returned validation tags."
@@ -1154,7 +1154,7 @@
             deliveryStatus: onHoldReason !== "Not identified" ? onHoldReason : (validation.deliveryStatus || "Not identified"),
             driverName, podResult: validation.podResult || "SPX automated validation",
             podFields: validation.podFields || [],
-            podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
+            podPhotos: [],
             checkResult: "UNVERIFIED", checkReason: validation.checkReason || "SPX has not calculated a validation result yet.",
             endpoint: EPOOH_VALIDATION_PATH, responseType: "JSON",
             note: "Validation response received, but its formula/tags were not sufficient to determine a result."
@@ -1167,7 +1167,7 @@
     return {
       oid: targetOid, httpStatus: 200, deliveryStatus: onHoldReason, driverName,
       podResult: "Could not identify SPX delivery status or validation", podFields: [],
-      podPhotos: extractPodPhotoUrls([trackingJson, recipientJson, validationJson]),
+      podPhotos: [],
       checkResult: "UNVERIFIED", checkReason: "SPX status could not be identified and its validation response was unavailable.",
       endpoint: EPOOH_VALIDATION_PATH, note: "Status/validation unavailable from SPX."
     };
