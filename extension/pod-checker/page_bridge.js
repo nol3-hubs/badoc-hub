@@ -1,12 +1,18 @@
 
 (() => {
-  const SOURCE = "POOD_CHECKER_PAGE_BRIDGE_V19";
-  const COMMAND_SOURCE = "POOD_CHECKER_EXTENSION_V19";
+  const SOURCE = "POOD_CHECKER_PAGE_BRIDGE_V20";
+  const COMMAND_SOURCE = "POOD_CHECKER_EXTENSION_V20";
 
   // Install a lightweight receiver for both the health check and FMS readiness
   // before fetch/XHR instrumentation. This must remain available even if the
   // heavier SPX instrumentation is already installed, stale, or fails to start.
-  const PING_LISTENER_KEY = "__POOD_CHECKER_PING_LISTENER_V19__";
+  // Remove the previous receiver's early health listener after an extension update.
+  try {
+    const stalePing = window["__POOD_CHECKER_PING_LISTENER_V19__"];
+    if (stalePing) window.removeEventListener("message", stalePing);
+    delete window["__POOD_CHECKER_PING_LISTENER_V19__"];
+  } catch (_) {}
+    const PING_LISTENER_KEY = "__POOD_CHECKER_PING_LISTENER_V20__";
   try {
     const previousPingListener = window[PING_LISTENER_KEY];
     if (previousPingListener) window.removeEventListener("message", previousPingListener);
@@ -31,7 +37,7 @@
     if (msg.command === "PING") {
       sendBridgeReply(msg.requestId, {
         ok: true,
-        bridgeVersion: "19",
+        bridgeVersion: "20",
         route: String(location.hash || ""),
         title: String(document.title || ""),
         bodyLength: String(document.body?.textContent || "").trim().length,
@@ -100,7 +106,7 @@
   // If the full bridge is already present, keep its existing API handlers but
   // still refresh the health-check listener above (important after extension
   // reloads, when an SPX tab can remain open).
-  if (window.__POOD_CHECKER_BRIDGE_INSTALLED_V19__) return;
+  if (window.__POOD_CHECKER_BRIDGE_INSTALLED_V20__) return;
   const captures = [];
   let targetOids = [];
   let nextId = 1;
@@ -926,7 +932,7 @@
         routeReady = sameTarget();
         const pageText = String(document.body?.innerText || "");
         photoSectionFound = /\bPhoto\s*:/i.test(pageText);
-        if (routeReady && pageText.toUpperCase().includes(oid.toUpperCase())) {
+        if (routeReady && (pageText.toUpperCase().includes(oid.toUpperCase()) || photoSectionFound)) {
           photos = await collectVisibleProofPhotos();
           if (photos.length) break;
         }
@@ -1247,7 +1253,7 @@
       if (msg.command === "PING") {
         payload = {
           ok: true,
-          bridgeVersion: "19",
+          bridgeVersion: "20",
           route: String(location.hash || ""),
           title: String(document.title || ""),
           bodyLength: String(document.body?.innerText || "").trim().length
@@ -1309,6 +1315,6 @@
     window.postMessage({source:SOURCE, requestId:msg.requestId, payload}, location.origin);
   });
 
-  window.__POOD_CHECKER_BRIDGE_INSTALLED_V19__ = true;
-  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"19"}}, location.origin);
+  window.__POOD_CHECKER_BRIDGE_INSTALLED_V20__ = true;
+  window.postMessage({source:SOURCE, type:"READY", payload:{ok:true, bridgeVersion:"20"}}, location.origin);
 })();
