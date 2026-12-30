@@ -274,31 +274,35 @@
       }
       window.__badocSyncAllInProgress=false;
       modalKeys.forEach(key=>{window[key]=saved[key]});
-      running=false;
     }
 
-    const wasCancelled=cancelled;
-    if(!wasCancelled&&typeof window.__badocSharedPullNow==="function"){
+    if(!cancelled&&typeof window.__badocSharedPullNow==="function"){
       try{
         await Promise.race([
           window.__badocSharedPullNow(),
           new Promise((_,reject)=>setTimeout(()=>reject(new Error("Final shared cloud refresh timed out after 90 seconds. Check the Firebase connection and retry.")),90000))
         ]);
-        const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
-        if(allSyncStepsSucceeded){
-          window.__badocSyncAllSnapshotReadyAt=Date.now();
-          window.updateOperationProgress?.();
-          window.__badocSyncAllSnapshotReadyAt=0;
-          states[0]=ok("Shared cloud data refreshed after retry; dashboard recalculated.");
-        }else{
-          window.updateOperationProgress?.();
+        if(!cancelled){
+          const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
+          if(allSyncStepsSucceeded){
+            window.__badocSyncAllSnapshotReadyAt=Date.now();
+            try{window.updateOperationProgress?.()}
+            finally{window.__badocSyncAllSnapshotReadyAt=0}
+            states[0]=ok("Shared cloud data refreshed after retry; dashboard recalculated.");
+          }else{
+            window.updateOperationProgress?.();
+          }
         }
       }catch(error){
-        console.warn("Sync All final shared cloud refresh after retry failed:",error);
-        states[0]=fail("Final shared cloud refresh failed: "+(error&&error.message||"Unknown error"));
+        if(!cancelled){
+          console.warn("Sync All final shared cloud refresh after retry failed:",error);
+          states[0]=fail("Final shared cloud refresh failed: "+(error&&error.message||"Unknown error"));
+        }
       }
     }
 
+    const wasCancelled=cancelled;
+    running=false;
     const nOk=states.filter(state=>state.state==="ok").length;
     const nSkip=states.filter(state=>state.state==="skip").length;
     const nFail=states.filter(state=>state.state==="fail").length;
