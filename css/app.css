@@ -4267,3 +4267,36 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
     text-align:center!important;
   }
 }
+
+
+/* ===== actual-scanned-kpi-remove-global-overlay-v1 ===== */
+/* The global KPI theme adds layered gradients and border-image effects.
+   Keep this page's six cards on the normal solid dashboard card surface. */
+#actualScannedByRiders .actual-scan-kpis>.kpi{
+  position:relative!important;
+  isolation:isolate!important;
+  overflow:hidden!important;
+  background:var(--c-111923-bg)!important;
+  background-image:none!important;
+  border:1px solid var(--c-25384a-border)!important;
+  border-image:none!important;
+  outline:0!important;
+  box-shadow:inset 0 1px 0 var(--c-ffffff0e-shadow)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+#actualScannedByRiders .actual-scan-kpis>.kpi::before,
+#actualScannedByRiders .actual-scan-kpis>.kpi::after{
+  content:none!important;
+  display:none!important;
+  background:none!important;
+  box-shadow:none!important;
+}
+#actualScannedByRiders .actual-scan-kpis>.kpi>.num,
+#actualScannedByRiders .actual-scan-kpis>.kpi>.lab{
+  position:relative!important;
+  z-index:1!important;
+  background:none!important;
+  -webkit-background-clip:border-box!important;
+  background-clip:border-box!important;
+}
