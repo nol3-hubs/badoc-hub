@@ -888,6 +888,8 @@
   }
   window.__badocCheckEodReadiness=checkEodReadiness;
   async function requireEodReadiness(date,onProgress){
+    // Test mode (GitHub simple save): record the check results but do not block.
+    if(window.__BADOC_SKIP_EOD_CHECKS===true)return await checkEodReadiness(date);
     const startedAt=Date.now();
     const maxWaitMs=8*60*1000;
     const pollIntervalMs=2500;
@@ -1197,7 +1199,7 @@
       await saveCfrSummary(summary);
 
       const status=await window.__badocEodStatus(date);
-      if(!status||status.exists!==true||status.captureId!==captureId){
+      if(window.__BADOC_SKIP_EOD_CHECKS!==true&&(!status||status.exists!==true||status.captureId!==captureId)){
         throw new Error("The Daily History and CFR files were written, but their shared EOD capture could not be verified for "+date+".");
       }
       snapshot.__saved=true;
