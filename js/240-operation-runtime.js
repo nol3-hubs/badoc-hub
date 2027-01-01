@@ -581,25 +581,60 @@ window.updateOperationProgress=function(){
   };
   // SOC_LHTransported is part of the CFR1 TOTAL when it is at CAGAYAN DC;
   // it is NOT a scanned status.
-  // A Pick Up Time only counts as scanned when its calendar date is TODAY
-  // in Philippine time. Yesterday's (or older) pickup timestamps must remain
-  // unscanned even when the SPX status still says LMHub_Received.
-  // SOC_LHTransported-before-4AM Rule B always remains unscanned.
-  const cfr1PickupIsToday=r=>{
-    const value=cfr1PickUpTime(r);
-    if(!value)return false;
-    const parsed=cfr1ParseTime(value);
-    if(!parsed)return false;
-    const parts=new Intl.DateTimeFormat("en-CA",{
-      timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"
-    }).formatToParts(parsed);
-    const p={};parts.forEach(x=>{if(x.type!=="literal")p[x.type]=x.value;});
-    return p.year+"-"+p.month+"-"+p.day===cfr1DateKey;
+  // CFR1 Scanned is determined ONLY by the actual Pick Up Time:
+  // same Manila calendar date and at or before 7:00:00 AM. A later DELIVERED,
+  // DELIVERING, or ONHOLD status must never promote a late/missing scan time.
+  const cfr1PickupAtOrBeforeSeven=r=>{
+    const raw=cfr1PickUpTime(r);
+    if(!raw)return false;
+    let parts=null;
+    // SPX commonly supplies timezone-less Manila-local timestamps. Parse those
+    // components explicitly so the result does not depend on the device timezone.
+    const localIso=raw.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})[ T](\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?\\s*(AM|PM)?$/i);
+    const localUs=raw.match(/^(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{2,4}),?\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(AM|PM)?$/i);
+    if(localIso||localUs){
+      const m=localIso||localUs;
+      let year,month,day,hour,minute,second;
+      if(localIso){
+        year=Number(m[1]);month=Number(m[2]);day=Number(m[3]);
+        hour=Number(m[4]);minute=Number(m[5]);second=Number(m[6]||0);
+      }else{
+        year=Number(m[3]);if(year<100)year+=2000;
+        month=Number(m[1]);day=Number(m[2]);
+        hour=Number(m[4]);minute=Number(m[5]);second=Number(m[6]||0);
+      }
+      const meridiem=String(localIso?m[7]:m[7]||"").toUpperCase();
+      if(meridiem){
+        if(hour<1||hour>12)return false;
+        if(meridiem==="AM"&&hour===12)hour=0;
+        else if(meridiem==="PM"&&hour<12)hour+=12;
+      }
+      const check=new Date(Date.UTC(year,month-1,day));
+      if(check.getUTCFullYear()!==year||check.getUTCMonth()!==month-1||check.getUTCDate()!==day||
+         hour<0||hour>23||minute<0||minute>59||second<0||second>59)return false;
+      parts={
+        dateKey:year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0"),
+        seconds:hour*3600+minute*60+second
+      };
+    }else{
+      // Explicitly zoned timestamps are converted to Manila before comparison.
+      const parsed=cfr1ParseTime(raw);
+      if(!parsed)return false;
+      const formatted=new Intl.DateTimeFormat("en-CA",{
+        timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit",
+        hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+      }).formatToParts(parsed);
+      const p={};formatted.forEach(x=>{if(x.type!=="literal")p[x.type]=x.value;});
+      parts={
+        dateKey:p.year+"-"+p.month+"-"+p.day,
+        seconds:Number(p.hour)*3600+Number(p.minute)*60+Number(p.second)
+      };
+    }
+    return parts.dateKey===cfr1DateKey&&parts.seconds<=7*60*60;
   };
   const cfr1IsScannedStatus=r=>{
     if(r?.ruleBUnscanned===true)return false;
-    const statusScanned=["DELIVERING","LMHUB DELIVERING","DELIVERED","LMHUB DELIVERED","ONHOLD","ON HOLD","LMHUB ONHOLD","LMHUB ON HOLD"].includes(cfr1Status(r));
-    return statusScanned || cfr1PickupIsToday(r);
+    return cfr1PickupAtOrBeforeSeven(r);
   };
 
   // CFR1 ledger is memory-only on this device; shared persistence is cloud-only.
@@ -926,10 +961,10 @@ window.updateOperationProgress=function(){
     cfr1FreezeLedger();
   }
 
-  // Second pass: the 7:00 AM freeze locks ONLY the eligible parcel ID set
-  // (the daily CFR1 total membership). Statuses remain live after 7:00 AM:
-  // later SPX imports must update each admitted parcel's current status and
-  // its SCANNED / UNSCANNED classification without adding new parcel IDs.
+  // Second pass: the 7:00 AM freeze locks the eligible parcel ID set
+  // (the daily CFR1 total membership). Latest status details remain live,
+  // but SCANNED / UNSCANNED is determined only by Pick Up Time at/before
+  // 7:00 AM Manila time. Later status changes cannot override that cutoff.
   let cfr1LiveStatusRefreshMatches=0;
   const cfr1LiveStatusRefreshSamples=[];
   Object.keys(cfr1Ledger.records).forEach(key=>{
