@@ -590,8 +590,8 @@ window.updateOperationProgress=function(){
     let parts=null;
     // SPX commonly supplies timezone-less Manila-local timestamps. Parse those
     // components explicitly so the result does not depend on the device timezone.
-    const localIso=raw.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})[ T](\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?\\s*(AM|PM)?$/i);
-    const localUs=raw.match(/^(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{2,4}),?\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(AM|PM)?$/i);
+    const localIso=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(AM|PM)?$/i);
+    const localUs=raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
     if(localIso||localUs){
       const m=localIso||localUs;
       let year,month,day,hour,minute,second;
@@ -603,7 +603,7 @@ window.updateOperationProgress=function(){
         month=Number(m[1]);day=Number(m[2]);
         hour=Number(m[4]);minute=Number(m[5]);second=Number(m[6]||0);
       }
-      const meridiem=String(localIso?m[7]:m[7]||"").toUpperCase();
+      const meridiem=String(m[7]||"").toUpperCase();
       if(meridiem){
         if(hour<1||hour>12)return false;
         if(meridiem==="AM"&&hour===12)hour=0;
