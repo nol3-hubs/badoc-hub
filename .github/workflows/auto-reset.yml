@@ -1,80 +1,32 @@
-name: Badoc Hub 11 PM EOD save + operational reset (Manila)
-
+name: EOD simple save and clear (test)
 on:
-  schedule:
-    # Start a standby runner at 6:07 PM Manila. The script holds it until 11 PM,
-    # so GitHub's delayed cron dispatch has several hours of buffer.
-    # Extra early starts: GitHub has been dispatching hours late. A run that starts
-    # from 6 PM Manila waits for 11 PM; an earlier one exits without changes.
-    - cron: '17 1 * * *'   # 9:17 AM Manila
-    - cron: '17 3 * * *'   # 11:17 AM Manila
-    - cron: '17 5 * * *'   # 1:17 PM Manila
-    - cron: '17 7 * * *'   # 3:17 PM Manila
-    - cron: '17 9 * * *'   # 5:17 PM Manila
-    - cron: '7 10 * * *'   # 6:07 PM Manila — early standby; dashboard sequence begins at 11 PM
-    - cron: '0 15 * * *'   # 11:00 PM Manila — fallback primary EOD save + operational reset
-    - cron: '25 15 * * *'  # 11:25 PM Manila — retry
-    - cron: '45 15 * * *'  # 11:45 PM Manila — retry
-    - cron: '55 15 * * *'  # 11:55 PM Manila — final pre-midnight retry
-    - cron: '7 16 * * *'   # 12:07 AM Manila — recovery
-    - cron: '23 16 * * *'  # 12:23 AM Manila — recovery
-    - cron: '53 16 * * *'  # 12:53 AM Manila — recovery
-    - cron: '10 17 * * *'  # 1:10 AM Manila — last scheduled EOD retry
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preflight = check only (default). eod-reset = save verified EOD and clear before the 2 AM Manila hard cutoff. recover-reset = confirmed recovery inside the same 11 PM–2 AM window; clear must start by 1:30 AM.'
+        description: 'save = store EOD records only. save-clear = save then wipe; if the save fails, wipe at 1 AM.'
+        required: true
         type: choice
-        default: preflight
-        options:
-          - preflight
-          - eod-reset
-          - recover-reset
-      confirm:
-        description: 'Type RESET to allow recover-reset. Ignored by other modes.'
-        type: string
-        required: false
-        default: ''
-
-permissions:
-  contents: read
-
+        default: save
+        options: [save, save-clear]
 concurrency:
-  group: badoc-hub-github-cloud-reset
+  group: eod-simple
   cancel-in-progress: false
-
 jobs:
-  cloud-save-reset:
+  run:
     runs-on: ubuntu-latest
-    timeout-minutes: 420
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Validate automation JavaScript
-        run: |
-          node --check tools/auto-reset.mjs
-          node --check js/360-daily-operational-reset.js
-          node --check js/410-cloud-daily-history.js
       - name: Install Playwright Chromium
         run: |
           npm init -y >/dev/null
           npm i playwright@1.49.0
           npx playwright install --with-deps chromium
-      - name: Refresh shared cloud, save and verify EOD, then clear operational sources
-        run: node tools/auto-reset.mjs
+      - name: Run
+        run: node tools/simple-reset.mjs
         env:
           APP_URL: https://nol3-hubs.github.io/badoc-hub/
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_SCHEDULE_CRON: ${{ github.event.schedule }}
           MODE: ${{ github.event.inputs.mode }}
-          CONFIRM: ${{ github.event.inputs.confirm }}
-      - name: Explain preflight-only manual runs
-        if: always() && github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'preflight'
-        run: |
-          {
-            echo "## Manual preflight only"
-            echo "This run refreshes and checks shared cloud data. It does **not** save an EOD snapshot or reset daily data."
-            echo "A green check on a manual run is not proof that EOD was saved."
-          } >> "$GITHUB_STEP_SUMMARY"
