@@ -69,7 +69,9 @@ if (clearNow) {
   await page.locator('button[data-page="settings"]').click();
   await page.locator('#clearData').click();
   await page.locator('#badocOpClose', { hasText: 'Clear All Data' }).click({ timeout: 30000 });
-  await page.waitForFunction(() => /Clear All Data (Successful|Incomplete)/.test(document.getElementById('badocOpTitle')?.textContent || ''), null, { timeout: 300000, polling: 1000 });
+  // Do not use waitForFunction here: the site's Content Security Policy blocks it.
+  await page.locator('#badocOpTitle', { hasText: /Clear All Data (Successful|Incomplete)/ }).waitFor({ timeout: 300000 });
+  await page.waitForTimeout(30000);   // let queued cloud writes finish before closing
   const title = await page.locator('#badocOpTitle').textContent();
   console.log(title);
   if (!title.includes('Successful')) process.exitCode = 1;
