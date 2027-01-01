@@ -2077,7 +2077,7 @@ test('Pickup Sync Now removes the 3:59 AM slot and coalesces missed runs into on
 test('CFR1 scanned classification uses Pick Up Time and enforces the 7 AM Manila cutoff',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const start=runtime.indexOf('const cfr1PickUpTime=r=>');
-  const end=runtime.indexOf('\\n\\n  // CFR1 ledger is memory-only',start);
+  const end=runtime.indexOf('\n\n  // CFR1 ledger is memory-only',start);
   assert.notEqual(start,-1,'CFR1 pickup-time parser exists');
   assert.notEqual(end,-1,'CFR1 scan classification block boundary exists');
   const sandbox={
@@ -2086,7 +2086,7 @@ test('CFR1 scanned classification uses Pick Up Time and enforces the 7 AM Manila
     cfr1ParseTime:value=>new Date(value)
   };
   vm.createContext(sandbox);
-  vm.runInContext(runtime.slice(start,end)+'\\nthis.isScanned=cfr1IsScannedStatus;',sandbox);
+  vm.runInContext(runtime.slice(start,end)+'\nthis.isScanned=cfr1IsScannedStatus;',sandbox);
   const scanned=row=>sandbox.isScanned(row);
   assert.equal(scanned({Status:'DELIVERED','Pick Up Time':'2027-01-01 06:59:59'}),true);
   assert.equal(scanned({Status:'DELIVERED','Pick Up Time':'2027-01-01 07:00:00'}),true);
