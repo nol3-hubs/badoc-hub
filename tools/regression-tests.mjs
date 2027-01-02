@@ -1381,6 +1381,37 @@ test('Pickup task Accepted status is displayed as Assigned, including standalone
   assert.match(core,/\[assignedTaskCount,\"Assigned Tasks\"\]/);
 });
 
+test('Pickup Orders with SPX status Created are unassigned and trigger the existing alert system',()=>{
+  const riderStart=core.indexOf('function fmAssignedRiderDisplay(group)');
+  const riderEnd=core.indexOf('function fmOrderId(row)',riderStart);
+  assert.notEqual(riderStart,-1);assert.notEqual(riderEnd,-1);
+  const rider=core.slice(riderStart,riderEnd);
+  assert.match(rider,/if\(order&&fmNorm\(fmPickupOrderStatus\(order\)\)==="created"\)return "Unassigned"/);
+
+  const statusStart=core.indexOf('function fmCombinedPickupStatus(group)');
+  const statusEnd=core.indexOf('function fmOrderLinksHtml(group)',statusStart);
+  assert.notEqual(statusStart,-1);assert.notEqual(statusEnd,-1);
+  const status=core.slice(statusStart,statusEnd);
+  assert.match(status,/if\(fmNorm\(fmPickupOrderStatus\(order\)\)==="created"\)return "Unassigned"/);
+
+  const matchStart=core.indexOf('const orderGroups=orderRows.map(order=>{');
+  const matchEnd=core.indexOf('// Preserve the existing order-cancellation rule',matchStart);
+  assert.notEqual(matchStart,-1);assert.notEqual(matchEnd,-1);
+  const matching=core.slice(matchStart,matchEnd);
+  assert.match(matching,/const orderStatusKey=fmNorm\(fmPickupOrderStatus\(order\)\)/);
+  assert.match(matching,/if\(orderStatusKey==="created"\)\{\s*candidates=\[\]/);
+  assert.match(matching,/unassigned:"unassigned"/);
+
+  // Created orders enter the same existing new-unassigned detection path,
+  // which reuses the configured sound and browser-notification preferences.
+  assert.match(core,/\.filter\(g=>fmAssignedRiderDisplay\(g\)==="Unassigned"\)/);
+  assert.match(core,/if\(added\)startAlarm\(added\)/);
+  assert.match(core,/if\(soundEnabled\)beep\(\)/);
+  assert.match(core,/new Notification\("New Unassigned Pickup Detected!"/);
+  assert.match(core,/const SOUND_PREF_KEY="badoc_first_mile_sound_enabled_v1"/);
+  assert.match(core,/const BROWSER_NOTIF_PREF_KEY="badoc_first_mile_browser_notifications_enabled_v1"/);
+});
+
 test('Standalone pickup tasks explicitly show when no matching order exists',()=>{
   assert.match(core,/group\?\.taskOnly\?\'<span class=\"fm-no-matching-order\">No matching order<\/span>\':\"—\"/);
 });
