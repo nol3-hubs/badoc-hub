@@ -674,18 +674,12 @@
     const riderBelow=groups.filter(g=>clean(g.rider)&&n(g.successRate)<90).length,townBelow=towns.filter(t=>clean(t.town)&&n(t.successRate)<90).length;
     const sr=n(m.successRate);
     const cfr=n(m.cfr1Total);
-    const leaderboardRows=Array.isArray(s.eodLeaderboard)?s.eodLeaderboard:[];
-    const leaderboardScanned=leaderboardRows.reduce((sum,r)=>sum+n(r.scanned),0);
-    const leaderboardDelivered=leaderboardRows.reduce((sum,r)=>sum+n(r.delivered),0);
-    const deliveryPerformance=m.deliveryPerformance!=null?n(m.deliveryPerformance):(leaderboardScanned?leaderboardDelivered/leaderboardScanned*100:0);
-    const deliveryClass=deliveryPerformance>=95?"sr-good":deliveryPerformance>=90?"sr-warn":"sr-low";
     const cards=[
       card("Total volume",fmt(m.totalVolume),delta(m.totalVolume,prev&&prev.totalVolume)),
       card("Delivered",fmt(m.delivered),delta(m.delivered,prev&&prev.delivered),"is-good"),
       card("On hold",fmt(m.onHold),delta(m.onHold,prev&&prev.onHold,true),"is-warn"),
       card("Backlogs",m.backlogs==null?"—":fmt(m.backlogs),null,"is-warn"),
       card("Success rate",fmt1(sr)+"%",delta(sr,prev&&prev.successRate),"sr-"+(srClass(sr)||"none")),
-      card("Delivery performance",fmt1(deliveryPerformance)+"%",delta(deliveryPerformance,prev&&prev.deliveryPerformance),deliveryClass),
       card("Redeliver",fmt(m.redelivery),delta(m.redelivery,prev&&prev.redelivery,true)),
       card("RTS",fmt(m.rts),delta(m.rts,prev&&prev.rts,true))
     ].join("");
