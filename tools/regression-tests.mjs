@@ -623,7 +623,8 @@ test('3 PM snapshot capture waits for Sync All and Assigned Today readiness and 
   assert.ok(capture.includes('replaceCapturedAt:replaceVolumeSnapshotCapturedAt'));
   assert.ok(core.includes('window.__badocOnholdExportsLoaded=false'));
   assert.ok(core.includes('window.__badocOnholdExportsLoaded=true'));
-  assert.ok(syncAll.includes('window.__badocSyncAllSnapshotReadyAt=Date.now()'));
+  assert.ok(syncAll.includes('markCfr1FullSyncReady()'));
+  assert.ok(syncAll.includes('window.__badocSyncAllSnapshotReadyAt=readyAt'));
   assert.ok(syncAll.includes('startedAt,ok:nOk,skip:nSkip,fail:nFail'));
   assert.ok(cloud.includes('existingCapture!==expectedOldCapture'));
   assert.ok(cloud.includes('delete payloadData.replaceCapturedAt'));
