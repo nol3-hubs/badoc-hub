@@ -1104,7 +1104,7 @@ test('daily reset targets the next Manila day at the 11 PM cutoff',()=>{
 test('Pickup yesterday EOD summary popup appears once per Manila day per browser',()=>{
   const popup=readFileSync(resolve(root,'js/600-yesterday-summary.js'),'utf8');
   const index=readFileSync(resolve(root,'index.html'),'utf8');
-  assert.match(index,/js\/600-yesterday-summary\.js\\?v=/,'dashboard loads the yesterday summary popup');
+  assert.match(index,/js\/600-yesterday-summary\.js\?v=/,'dashboard loads the yesterday summary popup');
   assert.match(popup,/if\(window\.__BADOC_GITHUB_AUTOMATION_HOLD_RESET===true\)return/,'popup is suppressed during automated save and clear');
   assert.match(popup,/const KEY='badoc_yesterday_summary_seen'/,'popup uses a per-browser local-storage key');
   assert.match(popup,/localStorage\.getItem\(KEY\)===day\(0\)/,'popup checks whether it has already appeared today in Manila time');
