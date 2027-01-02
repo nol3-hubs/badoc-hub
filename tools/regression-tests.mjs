@@ -1744,6 +1744,21 @@ test('CFR1 permits one-time post-reset Rule A recovery after a fully successful 
 });
 
 
+test('CFR1 cloud sync ignores an older Manila-date ledger instead of replacing today\'s rebuilt membership',()=>{
+  const cloud=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
+  const start=cloud.indexOf('  function isCurrentManilaDayLedger(');
+  const end=cloud.indexOf('\n  async function downloadLedger()',start);
+  assert.notEqual(start,-1);assert.notEqual(end,-1);
+  const helperContext={};vm.createContext(helperContext);
+  vm.runInContext(cloud.slice(start,end)+';globalThis.isCurrentDay=isCurrentManilaDayLedger;',helperContext);
+  assert.equal(helperContext.isCurrentDay({date:'2027-01-02',records:{a:{}}},'2027-01-02'),true);
+  assert.equal(helperContext.isCurrentDay({date:'2027-01-01',records:{a:{}}},'2027-01-02'),false);
+  assert.equal(helperContext.isCurrentDay({date:'',records:{a:{}}},'2027-01-02'),false);
+  assert.match(cloud,/if\(!isCurrentManilaDayLedger\(state\.ledger,today\)\)\{/,'old cloud dates are rejected before hydration');
+  assert.match(cloud,/Ignoring stale CFR1 cloud ledger dated/,'the ignored stale ledger is visible in diagnostics');
+  assert.match(cloud,/window\.__badocCfr1AwaitingFullSyncGeneration=generation/,'a stale ledger still leaves the current generation awaiting a full Sync All');
+});
+
 test('CFR1 cloud sync defers pre-reset device ledgers and only hydrates reset generation before post-reset rebuild',()=>{
   const cloud=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
   assert.match(cloud,/window\.__badocCfr1ResetObservedAt=Date\.now\(\)/);
