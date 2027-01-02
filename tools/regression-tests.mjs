@@ -1111,6 +1111,13 @@ test('Pickup yesterday EOD summary popup appears once per Manila day per browser
   assert.match(popup,/localStorage\.setItem\(KEY,day\(0\)\)/,'popup records that it has appeared for today');
   assert.match(popup,/__badocLoadDailyHistorySnapshot\(date\)/,'popup reads the saved Daily History snapshot');
   assert.match(popup,/const date=day\(1\)/,'popup displays the previous Manila calendar day');
+  assert.doesNotMatch(popup,/\['Redeliver',/,'Redeliver is not shown in the popup');
+  assert.doesNotMatch(popup,/\['RTS',/,'RTS is not shown in the popup');
+  const pctStart=popup.indexOf('  const pct=');
+  const pctEnd=popup.indexOf('  function show(',pctStart);
+  const formatPct=vm.runInNewContext(popup.slice(pctStart,pctEnd)+'; pct');
+  assert.equal(formatPct('93.35664335664336%'),'93.36%');
+  assert.equal(formatPct('97.05882352941177'),'97.06%');
 });
 
 test('daily Pickup baseline retention keeps the just-closed date and prunes older Orders/Tasks files',()=>{
