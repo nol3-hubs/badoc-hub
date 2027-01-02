@@ -1392,7 +1392,7 @@ test('Pickup Orders with SPX status Created are unassigned and trigger the exist
   const statusEnd=core.indexOf('function fmOrderLinksHtml(group)',statusStart);
   assert.notEqual(statusStart,-1);assert.notEqual(statusEnd,-1);
   const status=core.slice(statusStart,statusEnd);
-  assert.match(status,/if\(fmNorm\(fmPickupOrderStatus\(order\)\)==="created"\)return "Unassigned"/);
+  assert.match(status,/if\(fmNorm\(fmPickupOrderStatus\(order\)\)==="created"\)return fmPickupOrderStatus\(order\)\|\|"Created"/);
 
   const matchStart=core.indexOf('const orderGroups=orderRows.map(order=>{');
   const matchEnd=core.indexOf('// Preserve the existing order-cancellation rule',matchStart);
