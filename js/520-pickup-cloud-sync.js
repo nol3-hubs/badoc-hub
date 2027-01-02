@@ -36,8 +36,9 @@
     orders:"badoc_first_mile_orders_baseline_v1",
     tasks:"badoc_first_mile_tasks_baseline_v1"
   };
+  const BASELINE_PREFIX="current/pickup-baselines";
   const baselineDate=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const baselinePath=(kind,date)=>"current/pickup-baselines/"+date+"-"+kind+".json";
+  const baselinePath=(kind,date)=>BASELINE_PREFIX+"/"+date+"-"+kind+".json";
   function readLocalBaseline(kind){
     try{const value=JSON.parse(localStorage.getItem(BASELINE_LOCAL_KEYS[kind])||"null");return value&&value.date?value:null;}catch(_){return null;}
   }
@@ -135,6 +136,43 @@
     return client;
   }
   function storage(){return cloudClient().storage.from(BUCKET);}
+  function pickupBaselinePathsToDelete(entries,retainFromDate){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(retainFromDate||"")))throw Error("Invalid Pickup baseline retention date.");
+    return (Array.isArray(entries)?entries:[]).reduce((paths,item)=>{
+      const name=String(item?.name||"");
+      const match=/^(\d{4}-\d{2}-\d{2})-(orders|tasks)\.json$/.exec(name);
+      if(match&&match[1]<retainFromDate)paths.push(BASELINE_PREFIX+"/"+name);
+      return paths;
+    },[]);
+  }
+  async function pruneCloudBaselines(retainFromDate){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(retainFromDate||"")))throw Error("Invalid Pickup baseline retention date.");
+    if(!started){
+      const deadline=Date.now()+12000;
+      while(!started&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(!started)throw Error("Pickup cloud is not ready; baseline cleanup was not started.");
+    const paths=[];
+    const limit=1000;
+    let offset=0;
+    while(true){
+      const result=await storage().list(BASELINE_PREFIX,{limit,offset,sortBy:{column:"name",order:"asc"}});
+      if(result?.error)throw Error(result.error.message||"Pickup baseline list failed.");
+      const entries=Array.isArray(result?.data)?result.data:[];
+      paths.push(...pickupBaselinePathsToDelete(entries,retainFromDate));
+      if(entries.length<limit)break;
+      offset+=entries.length;
+    }
+    let deletedCount=0;
+    for(let i=0;i<paths.length;i+=100){
+      const batch=paths.slice(i,i+100);
+      const result=await storage().remove(batch);
+      if(result?.error)throw Error(result.error.message||"Pickup baseline delete failed.");
+      deletedCount+=batch.length;
+    }
+    return {ok:true,deletedCount:deletedCount,retainFromDate:retainFromDate};
+  }
+  window.__badocPickupPruneBaselines=pruneCloudBaselines;
   function status(message,tone){
     const el=document.getElementById("firstMileCloudSyncStatus");
     if(el){
