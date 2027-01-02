@@ -1744,7 +1744,7 @@ test('CFR1 permits one-time post-reset Rule A recovery after a fully successful 
 });
 
 
-test('CFR1 cloud sync ignores an older Manila-date ledger instead of replacing today\'s rebuilt membership',()=>{
+test('CFR1 full post-reset rebuild ignores an older Manila-date cloud ledger',()=>{
   const cloud=readFileSync(resolve(root,'js/200-cfr1-cloud-sync.js'),'utf8');
   const start=cloud.indexOf('  function isCurrentManilaDayLedger(');
   const end=cloud.indexOf('\n  async function downloadLedger()',start);
