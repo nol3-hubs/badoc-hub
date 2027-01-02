@@ -8,7 +8,12 @@
   const seen=()=>{try{return localStorage.getItem(KEY)===day(0)}catch(e){return false}};
   const el=(tag,css,text)=>{const n=document.createElement(tag);n.style.cssText=css;if(text!==undefined)n.textContent=text;return n};
   const num=v=>v===undefined||v===null||v===''?'—':Number(v).toLocaleString();
-  const pct=v=>v===undefined||v===null||v===''?'—':String(v).replace('%','')+'%';
+  const pct=v=>{
+    if(v===undefined||v===null||v==='')return '—';
+    const raw=String(v).trim().replace(/%$/,'');
+    const value=Number(raw);
+    return Number.isFinite(value)?Number(value.toFixed(2))+'%':raw+'%';
+  };
 
   function show(date,s){
     const m=s.metrics||{};
@@ -17,7 +22,7 @@
     box.appendChild(el('div','opacity:.65;margin-bottom:12px',new Date(date+'T00:00:00+08:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'Asia/Manila'})));
     const grid=el('div','display:grid;grid-template-columns:1fr 1fr;gap:8px');
     [['Total volume',num(m.totalVolume)],['Delivered',num(m.delivered)],['On hold',num(m.onHold)],['Success rate',pct(m.successRate)],
-     ['Delivery performance',pct(m.deliveryPerformance)],['Redeliver',num(m.redelivery)],['RTS',num(m.rts)]].forEach(([label,value])=>{
+     ['Delivery performance',pct(m.deliveryPerformance)]].forEach(([label,value])=>{
       const card=el('div','border:1px solid #8884;border-radius:10px;padding:8px');
       card.append(el('div','opacity:.65;font-size:12px',label),el('div','font-size:20px;font-weight:700',value));
       grid.appendChild(card);
