@@ -61,6 +61,7 @@
     catch(e){console.warn("Daily reset completed locally, but its local marker could not be saved:",e);return false}
   }
 
+  // Keep the just-closed operational date because Copy for Sheet reads that date's baseline.
   async function pruneOldPickupBaselines(resetDay){
     const retainFromDate=shiftDay(resetDay,-1);
     try{
