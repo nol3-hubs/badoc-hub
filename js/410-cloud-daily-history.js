@@ -154,7 +154,9 @@
     const onHold=allStatus.hold;
     const statusDen=allStatus.received+allStatus.delivered+allStatus.delivering+allStatus.hold;
     // EOD totals mirror Dashboard operational cards after the live refresh above.
-    const dashboardDispatched=readDashboardCount("opDispatched",0);
+    // Total Volume is the full qualifying daily population, not Dispatched.
+    const dashboardTotalVolume=readDashboardCount("opTodayVolume",0);
+    const dashboardBacklogs=readDashboardCount("opBacklogs",0);
     const dashboardSuccessRate=readDashboardPercent("opSuccessRate",0);
     const riderGroups=layoutSnapshot();
 
@@ -218,7 +220,6 @@
       clean(a.name).localeCompare(clean(b.name),undefined,{sensitivity:"base"})
     ).map((r,index)=>({rank:index+1,service:r.vehicle,name:r.name,scanned:r.scanned,delivered:r.delivered,delivering:r.delivering,
         onHold:r.onHold,successRate:pct(r.delivered,r.scanned)}));
-    const historyDispatched=dashboardDispatched;
     const historyDelivered=allStatus.delivered;
     const historyOnhold=allStatus.hold;
     const historyRedelivery=readDashboardCount("opRedelivery",0);
@@ -290,7 +291,8 @@
         cfr1:"Current CFR1 ledger and scanned/unscanned details, including source Received Time and first Scanned Time"
       },
       metrics:{
-        totalVolume:historyDispatched,
+        totalVolume:dashboardTotalVolume,
+        backlogs:dashboardBacklogs,
         delivered:historyDelivered,
         onHold:historyOnhold,
         redelivery:historyRedelivery,
@@ -428,7 +430,7 @@
       if(snapshot.captureId&&clean(verified.captureId)!==clean(snapshot.captureId)){
         throw new Error("Daily History capture ID verification failed for "+snapshot.date+".");
       }
-      ["totalVolume","delivered","onHold","redelivery","rts","successRate","deliveryPerformance","totalRiders","cfr1Total","cfr1Scanned"].forEach(key=>{
+      ["totalVolume","backlogs","delivered","onHold","redelivery","rts","successRate","deliveryPerformance","totalRiders","cfr1Total","cfr1Scanned"].forEach(key=>{
         if(Number(verified.metrics[key]||0)!==Number(snapshot.metrics[key]||0)){
           throw new Error("Daily History blob verification mismatch for "+snapshot.date+" ("+key+").");
         }
@@ -681,6 +683,7 @@
       card("Total volume",fmt(m.totalVolume),delta(m.totalVolume,prev&&prev.totalVolume)),
       card("Delivered",fmt(m.delivered),delta(m.delivered,prev&&prev.delivered),"is-good"),
       card("On hold",fmt(m.onHold),delta(m.onHold,prev&&prev.onHold,true),"is-warn"),
+      card("Backlogs",m.backlogs==null?"—":fmt(m.backlogs),null,"is-warn"),
       card("Success rate",fmt1(sr)+"%",delta(sr,prev&&prev.successRate),"sr-"+(srClass(sr)||"none")),
       card("Delivery performance",fmt1(deliveryPerformance)+"%",delta(deliveryPerformance,prev&&prev.deliveryPerformance),deliveryClass),
       card("Redeliver",fmt(m.redelivery),delta(m.redelivery,prev&&prev.redelivery,true)),
@@ -924,6 +927,7 @@
       totalVolume:Number(m.totalVolume)||0,
       delivered:Number(m.delivered)||0,
       onHold:Number(m.onHold)||0,
+      backlogs:Number(m.backlogs)||0,
       cfr1Total:Number(m.cfr1Total)||0,
       cfr1Scanned:Number(m.cfr1Scanned)||0,
       cfr1Unscanned:Number(m.cfr1Unscanned)||0,
@@ -1601,6 +1605,7 @@
             {label:"Total Volume",value:preview.totalVolume.toLocaleString()},
             {label:"Delivered",value:preview.delivered.toLocaleString()},
             {label:"On Hold",value:preview.onHold.toLocaleString()},
+            {label:"Backlogs",value:preview.backlogs.toLocaleString()},
             {label:"CFR1 Total",value:preview.cfr1Total.toLocaleString()},
             {label:"CFR1 Scanned",value:preview.cfr1Scanned.toLocaleString()},
             {label:"CFR1 Unscanned",value:preview.cfr1Unscanned.toLocaleString()}
