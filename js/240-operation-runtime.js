@@ -47,8 +47,9 @@ window.__badocCfr1CanRebuildAfterFullSync=badocCfr1CanRebuildAfterFullSync;
 function badocCfr1NormalizeTown(value){
   const key=String(value??"").trim().replace(/[_-]+/g," ").replace(/\s+/g," ").toUpperCase();
   // SPX's Alay-Nangbabaan spelling has one fewer "A" than the configured
-  // town list. Treat both as the same configured Alay 15-B town.
-  if(/^ALAY NANGBABAA+N \\(ALAY 15 B\\)$/.test(key))return "ALAY NANGBABAAN (ALAY 15 B)";
+  // town list. Canonicalize both spellings to one town key.
+  const compact=key.replace(/[^A-Z0-9]/g,"");
+  if(compact==="ALAYNANGBABAANALAY15B"||compact==="ALAYNANGBABAAANALAY15B")return "ALAY NANGBABAAN (ALAY 15 B)";
   return key;
 }
 window.__badocCfr1NormalizeTown=badocCfr1NormalizeTown;
