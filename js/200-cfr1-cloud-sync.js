@@ -145,7 +145,11 @@
     const state=await window.BadocCloud.readCfr1LedgerState();
     const generation=Number(state?.resetGeneration||0);
     const previousGeneration=Number(window.__badocCfr1ResetGeneration||0);
-    if(generation!==previousGeneration)window.__badocCfr1ResetObservedAt=Date.now();
+    if(generation!==previousGeneration){
+      window.__badocCfr1ResetObservedAt=Date.now();
+      window.__badocCfr1LastFullSyncReadyAt=0;
+      window.__badocCfr1LastFullSyncResetGeneration=-1;
+    }
     window.__badocCfr1ResetGeneration=generation;
     window.__badocCfr1ResetPending=state?.resetPending===true;
     if(window.__badocCfr1ResetPending){
@@ -322,6 +326,8 @@
         // Its returned generation is the transaction result, not a cached read.
         window.__badocCfr1ResetGeneration=Number(lease.resetGeneration||0);
         window.__badocCfr1ResetObservedAt=Date.now();
+        window.__badocCfr1LastFullSyncReadyAt=0;
+        window.__badocCfr1LastFullSyncResetGeneration=-1;
         window.__badocCfr1AwaitingFullSyncGeneration=window.__badocCfr1ResetGeneration;
 
         // Remove the legacy object as a migration cleanup. The compact RTDB
