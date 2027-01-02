@@ -172,6 +172,7 @@
       await markCloudReset(client,resetDay);
       assertBeforeResetCutoff(resetDay,"shared reset marker verification");
       const persisted=rememberLocalReset(resetDay);
+      await pruneOldPickupBaselines(resetDay);
       setResetStatus("done",{method:"settings-clear-all-data",operationalDate:operationalDate,localMarkerPersisted:persisted});
       return {result:result,resetDay:resetDay,operationalDate:operationalDate,markerVerified:true,localMarkerPersisted:persisted};
     }finally{
