@@ -4362,3 +4362,18 @@ html[data-theme="light"] .side > .sidebar-footer #themeToggleBtn .theme-switch-t
     gap:10px!important;
   }
 }
+
+
+/* ===== daily-history-single-row-summary-cards-v1 ===== */
+/* Keep the seven EOD summary cards on one row. On narrower screens the row
+   remains single-line and can be scrolled horizontally instead of wrapping. */
+#dailyHistory .dh2-cards:not(.dh2-cards-3){
+  grid-template-columns:repeat(7,minmax(0,1fr))!important;
+}
+@media(max-width:1200px){
+  #dailyHistory .dh2-cards:not(.dh2-cards-3){
+    grid-template-columns:repeat(7,minmax(145px,1fr))!important;
+    overflow-x:auto!important;
+    padding-bottom:4px!important;
+  }
+}
