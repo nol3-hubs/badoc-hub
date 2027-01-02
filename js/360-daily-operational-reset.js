@@ -14,6 +14,7 @@
   "use strict";
   const RESET_MARKER_PATH="current/.badoc-daily-reset.json";
   const RESET_MARKER_LOCAL="badoc_daily_reset_marker_v1";
+  const BASELINE_PRUNE_LOCAL="badoc_pickup_baseline_prune_reset_day_v1";
   const RESET_LOCK_TTL_MS=15*60*1000;
   const RESET_LOCK_RENEW_MS=60*1000;
   let busy=false;
@@ -58,6 +59,24 @@
     window.__badocDailyResetLocalDone=today;
     try{localStorage.setItem(RESET_MARKER_LOCAL,today);return true}
     catch(e){console.warn("Daily reset completed locally, but its local marker could not be saved:",e);return false}
+  }
+
+  async function pruneOldPickupBaselines(resetDay){
+    const retainFromDate=shiftDay(resetDay,-1);
+    try{
+      if(localStorage.getItem(BASELINE_PRUNE_LOCAL)===resetDay)return {ok:true,skipped:true,retainFromDate:retainFromDate};
+    }catch(e){}
+    try{
+      if(typeof window.__badocPickupPruneBaselines!=="function")throw Error("Pickup baseline cloud cleanup is unavailable.");
+      const result=await window.__badocPickupPruneBaselines(retainFromDate);
+      if(!result||result.ok!==true)throw Error("Pickup baseline cloud cleanup was not verified.");
+      localStorage.setItem(BASELINE_PRUNE_LOCAL,resetDay);
+      console.log("BADOC Pickup baselines retained from",retainFromDate,"; deleted",Number(result.deletedCount||0),"older file(s).");
+      return result;
+    }catch(error){
+      console.warn("BADOC Pickup baseline cleanup is pending and will retry:",error);
+      return {ok:false,retainFromDate:retainFromDate,error:String(error&&error.message||error)};
+    }
   }
 
   function cloudClient(){
@@ -294,6 +313,7 @@
     await syncExceptionsFromCloud({silent:true});
     assertBeforeResetCutoff(resetDay,"local reset completion");
     const persisted=rememberLocalReset(resetDay);
+    await pruneOldPickupBaselines(resetDay);
     setResetStatus("already-done");
     if(persisted){try{window.location.reload()}catch(e){}}
     return true;
@@ -315,6 +335,7 @@
       }
       const localMarker=localResetDate();
       if(!force&&(localMarker===today||window.__badocDailyResetLocalDone===today)){
+        await pruneOldPickupBaselines(today);
         setResetStatus("already-done");
         return;
       }
@@ -490,6 +511,7 @@
       });
       if(!resetWindowOpen(today,__badocTime.manilaDate()))throw Error("2:00 AM Manila hard cutoff passed before the full operational clear completed; reset was not reported as done");
       const persisted=rememberLocalReset(today);
+      await pruneOldPickupBaselines(today);
       console.log("BADOC daily upload/linehaul/exemption/CFR1 reset completed for",today);
       setResetStatus("done");
       if(persisted){try{window.location.reload()}catch(e){}}
