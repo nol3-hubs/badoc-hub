@@ -3233,9 +3233,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const matchedTask=fmLatestTask(group);
       const taskStatus=matchedTask?fmTaskStatusRaw(matchedTask):"";
       if(group.matchIssue==="ambiguous")return "Ambiguous Task Match";
-      // Without a unique exact task match, retain the SPX Pickup Order
-      // status instead of inheriting a status from an unrelated task.
-      return taskStatus?fmTaskStatusLabel(taskStatus):fmOrderSheetStatus(group?.eligibleOrders?.[0]||{})||"No Task Match";
+      return taskStatus?fmTaskStatusLabel(taskStatus):"No Task Match";
     }
     const order=group?.eligibleOrders?.[0]||null;
     const latest=fmLatestTask(group);
@@ -3466,8 +3464,6 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     const taskRows=Array.isArray(tasksData?.rows)?tasksData.rows.filter(fmIsBadocPickupTask):[];
     const todayTaskRows=taskRows.filter(task=>fmTaskCreateDate(task)===today);
 
-    // Build both indexes, but never use Pickup Point ID by itself to
-    // associate an order. The timestamp fallback below must also match.
     const tasksByPickupPoint=new Map();
     const tasksByPickupTaskNumber=new Map();
     taskRows.forEach(task=>{
@@ -3487,39 +3483,45 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const pickupPointId=fmPickupPointId(order)||"";
       const pointKey=fmNorm(pickupPointId);
       const orderTaskNumber=fmPickupTaskNumber(order);
-      const hasTaskNumber=fmHasPickupTaskNumber(orderTaskNumber);
-      const assignedTimeMs=fmDateTimeMs(fmPickupOrderAssignedTime(order));
       let candidates=[];
       let matchIssue="";
 
-      if(hasTaskNumber){
-        // Primary match: exact task number plus the same Pickup Point ID.
+      if(fmHasPickupTaskNumber(orderTaskNumber)){
+        // Primary match: task number. A different pickup point is never
+        // accepted, even when the task number happens to exist elsewhere.
         candidates=(tasksByPickupTaskNumber.get(fmNorm(orderTaskNumber))||[]).filter(task=>{
           const taskPointKey=fmNorm(fmPickupPointId(task));
           return !!pointKey&&!!taskPointKey&&taskPointKey===pointKey;
         });
-        // Duplicate task-number rows may be narrowed by assignment/create time.
-        if(candidates.length>1&&Number.isFinite(assignedTimeMs)){
+        // Duplicate task-number rows may be narrowed by the same 2-second
+        // timestamp window, but the timestamp never overrides the task ID.
+        if(candidates.length>1&&Number.isFinite(fmDateTimeMs(fmPickupOrderAssignedTime(order)))){
+          const assignedTimeMs=fmDateTimeMs(fmPickupOrderAssignedTime(order));
           const timeMatches=candidates.filter(task=>{
             const taskTimeMs=fmDateTimeMs(fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i));
             return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
           });
           if(timeMatches.length)candidates=timeMatches;
         }
-      }else if(pointKey&&Number.isFinite(assignedTimeMs)){
-        // Safe fallback for exports whose Pickup Task Number is "/":
-        // require the same Pickup Point ID AND a task Create Time within
-        // 2 seconds of the order's Assigned Time. Never pick the latest task
-        // merely because it belongs to the same seller/service point.
-        candidates=(tasksByPickupPoint.get(pointKey)||[]).filter(task=>{
-          const taskTimeMs=fmDateTimeMs(fmValue(task,["Create Time","Task Create Time","Created Time","create_time","ctime"],/^createtime$|^taskcreatetime$|^ctime$/i));
-          return Number.isFinite(taskTimeMs)&&Math.abs(taskTimeMs-assignedTimeMs)<=2000;
-        });
+      }else if(pointKey){
+        // Fallback: when the order has no usable Pickup Task Number, use the
+        // exact Pickup Point ID. The latest task with a real driver name is
+        // selected below, preserving the previous Pickup matching behavior.
+        candidates=tasksByPickupPoint.get(pointKey)||[];
       }
 
-      // A task is associated only when this produces one unambiguous candidate.
-      if(candidates.length>1)matchIssue="ambiguous";
-      const matchedTasks=candidates.length===1?candidates:[];
+      // Exact task-number matches must remain unique. For point-ID fallback,
+      // multiple historical tasks are expected; use the latest task that has
+      // a valid driver name instead of rejecting the order as ambiguous.
+      const pointIdFallback=!fmHasPickupTaskNumber(orderTaskNumber);
+      let matchedTasks=[];
+      if(pointIdFallback){
+        const namedCandidates=candidates.filter(task=>fmTaskDriverName(task));
+        const latestPointTask=fmLatestTask({tasks:namedCandidates.length?namedCandidates:candidates});
+        if(latestPointTask)matchedTasks=[latestPointTask];
+      }else if(candidates.length===1){
+        matchedTasks=candidates;
+      }
       const matchedTask=matchedTasks[0]||null;
       const taskDisabled=!!matchedTask&&fmIsDisabledPickupTask(matchedTask);
       return {
