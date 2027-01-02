@@ -18,6 +18,13 @@
     if(/cloud|shared/.test(value))return "cloud";
     return "";
   }
+  function markCfr1FullSyncReady(){
+    const readyAt=Date.now();
+    window.__badocSyncAllSnapshotReadyAt=readyAt;
+    window.__badocCfr1LastFullSyncReadyAt=readyAt;
+    window.__badocCfr1LastFullSyncResetGeneration=Number(window.__badocCfr1ResetGeneration||0);
+    return readyAt;
+  }
   function captureOperationFinish(title,message,details,type){
     const stepId=operationStepId(title);
     if(!stepId)return;
@@ -286,7 +293,7 @@
         if(!cancelled){
           const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
           if(allSyncStepsSucceeded){
-            window.__badocSyncAllSnapshotReadyAt=Date.now();
+            markCfr1FullSyncReady();
             try{window.updateOperationProgress?.()}
             finally{window.__badocSyncAllSnapshotReadyAt=0}
             states[0]=ok("Shared cloud data refreshed after retry; dashboard recalculated.");
@@ -435,7 +442,7 @@
         // post-reset CFR1 membership rebuild and capture/repair the 3 PM snapshot.
         const allSyncStepsSucceeded=states.every(state=>state?.state==="ok");
         if(allSyncStepsSucceeded){
-          window.__badocSyncAllSnapshotReadyAt=Date.now();
+          markCfr1FullSyncReady();
           window.updateOperationProgress?.();
           window.__badocSyncAllSnapshotReadyAt=0;
           states[0]=ok("Shared cloud data refreshed after all uploads; dashboard recalculated.");
