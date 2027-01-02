@@ -659,6 +659,10 @@ test('EOD save uses Dashboard Today Volume and Backlogs in the EOD cards and sna
   assert.match(history,/card\("Backlogs",m\.backlogs==null\?"—":fmt\(m\.backlogs\)/,'the EOD Data summary includes a Backlogs card');
   assert.match(history,/\["totalVolume","backlogs","delivered"/,'read-back verification includes Backlogs');
   assert.match(history,/backlogs:Number\(m\.backlogs\)\|\|0/,'Capture Now preview includes Backlogs');
+  assert.doesNotMatch(history,/card\("Delivery performance"/,'Delivery Performance is removed from the EOD summary cards');
+  const css=readFileSync(resolve(root,'css/app.css'),'utf8');
+  assert.match(css,/#dailyHistory \.dh2-cards:not\(\.dh2-cards-3\)\{\s*grid-template-columns:repeat\(7,minmax\(0,1fr\)\)!important/,'EOD summary cards use a seven-column single row');
+  assert.match(css,/@media\(max-width:1200px\)[\s\S]*?#dailyHistory \.dh2-cards:not\(\.dh2-cards-3\)[\s\S]*?overflow-x:auto!important/,'smaller screens keep one row with horizontal scrolling');
   assert.match(history,/\{label:"Backlogs",value:preview\.backlogs\.toLocaleString\(\)\}/,'Capture Now review displays Backlogs');
   assert.match(popup,/\['Total volume',num\(m\.totalVolume\)\]/,'the Yesterday popup displays the corrected saved Total Volume metric');
 });
