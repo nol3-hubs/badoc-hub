@@ -1408,7 +1408,7 @@ test('Pickup Orders with SPX status Created are unassigned and trigger the exist
   assert.match(core,/if\(added\)startAlarm\(added\)/);
   assert.match(core,/if\(soundEnabled\)beep\(\)/);
   assert.match(core,/new Notification\("New Unassigned Pickup Detected!"/);
-  assert.match(core,/const SOUND_PREF_KEY="badoc_first_mile_sound_enabled_v1"/);
+  assert.match(core,/const SOUND_PREF_KEY="badoc_first_mile_alarm_sound_enabled_v1"/);
   assert.match(core,/const BROWSER_NOTIF_PREF_KEY="badoc_first_mile_browser_notifications_enabled_v1"/);
 });
 
