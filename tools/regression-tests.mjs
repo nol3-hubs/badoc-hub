@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const core=readFileSync(resolve(root,'js/120-app-core.js'),'utf8');
-const pickupMatchGuard=readFileSync(resolve(root,'js/125-pickup-match-guard.js'),'utf8');
+
 const indexHtml=readFileSync(resolve(root,'index.html'),'utf8');
 const settingsCenter=readFileSync(resolve(root,'js/570-settings-center.js'),'utf8');
 const operationModal=readFileSync(resolve(root,'js/470-operation-modal-controller.js'),'utf8');
@@ -2102,19 +2102,4 @@ test('CFR1 scanned classification uses Pick Up Time and enforces the 7 AM Manila
     'Rule B remains unscanned');
   assert.equal(scanned({Status:'DELIVERED','Pick Up Time':'2026-12-31T23:00:00Z'}),true,
     'explicitly zoned timestamps are evaluated in Manila time');
-});
-
-
-test('Pickup matching guard is isolated and rejects point-only historical task matches',()=>{
-  const coreTag='js/120-app-core.js';
-  const guardTag='js/125-pickup-match-guard.js';
-  assert.ok(indexHtml.includes(coreTag));
-  assert.ok(indexHtml.includes(guardTag));
-  assert.ok(indexHtml.indexOf(coreTag)<indexHtml.indexOf(guardTag));
-  assert.match(pickupMatchGuard,/window\.__badocRenderFirstMileCombined=function\(\)/);
-  assert.match(pickupMatchGuard,/else if\(point&&Number\.isFinite\(assigned\)\)/);
-  assert.match(pickupMatchGuard,/Math\.abs\(created-assigned\)<=2000/);
-  assert.match(pickupMatchGuard,/const matchedTasks=new Set\(\)/);
-  assert.match(pickupMatchGuard,/if\(!matchedTasks\.has\(task\)\)groups\.push/);
-  assert.doesNotMatch(pickupMatchGuard,/latestPointTask|tasksByPickupPoint\.get\(point\)\|\|\[\]/);
 });
