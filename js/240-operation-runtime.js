@@ -34,6 +34,26 @@ function badocCfr1MayRestoreFrozenMember({frozen,batchTime,frozenAt,fullSyncRebu
 }
 window.__badocCfr1MayRestoreFrozenMember=badocCfr1MayRestoreFrozenMember;
 
+function badocCfr1CanRebuildAfterFullSync({resetGeneration,resetObservedAt,readyAt,readyGeneration,dashboardRows}={}){
+  const generation=Number(resetGeneration)||0;
+  return generation>0&&
+    Number(resetObservedAt)>0&&
+    Number(readyAt)>Number(resetObservedAt)&&
+    Number(readyGeneration)===generation&&
+    Number(dashboardRows)>0;
+}
+window.__badocCfr1CanRebuildAfterFullSync=badocCfr1CanRebuildAfterFullSync;
+
+function badocCfr1NormalizeTown(value){
+  const key=String(value??"").trim().replace(/[_-]+/g," ").replace(/\\s+/g," ").toUpperCase();
+  // SPX's Alay-Nangbabaan spelling has one fewer "A" than the configured
+  // town list. Treat both as the same configured Alay 15-B town.
+  if(/^ALAY NANGBABAA+N \\(ALAY 15 B\\)$/.test(key))return "ALAY NANGBABAAN (ALAY 15 B)";
+  return key;
+}
+window.__badocCfr1NormalizeTown=badocCfr1NormalizeTown;
+
+
 window.__badocSetVolumeForecastSourceRows=function(rows,meta={}) {
   if(!Array.isArray(rows))throw new Error("Volume Forecast source must be an array of SPX rows.");
   const sourceRows=rows.filter(row=>row&&typeof row==="object");
@@ -706,13 +726,13 @@ window.updateOperationProgress=function(){
   const cfr1AllowedTowns=new Set([
     ...(Array.isArray(towns?.badoc)?towns.badoc:[]),
     ...(Array.isArray(towns?.pinili)?towns.pinili:[])
-  ].map(v=>norm(v)).filter(Boolean));
+  ].map(badocCfr1NormalizeTown).filter(Boolean));
 
   const cfr1TownOf=r=>{
     const direct=r?.["Town Name"] ?? r?.["Town"] ?? r?.["town"];
-    if(direct!==undefined && direct!==null && String(direct).trim()!=="") return norm(direct);
+    if(direct!==undefined && direct!==null && String(direct).trim()!=="") return badocCfr1NormalizeTown(direct);
     const entry=Object.entries(r||{}).find(([k,v])=>/^(town name|town)$/i.test(String(k).trim())&&String(v??"").trim()!=="");
-    return norm(entry?.[1]??"");
+    return badocCfr1NormalizeTown(entry?.[1]??"");
   };
 
   // Preserve first-upload time for CFR1 eligibility, but use the source batch
@@ -750,10 +770,15 @@ window.updateOperationProgress=function(){
   ];
   const cfr1CloudResetGeneration=Number(window.__badocCfr1ResetGeneration||0);
   const cfr1ResetObservedAt=Number(window.__badocCfr1ResetObservedAt||0);
-  const cfr1SyncAllReadyAt=Number(window.__badocSyncAllSnapshotReadyAt||0);
-  const cfr1FreshFullSyncAfterReset=cfr1CloudResetGeneration>0&&cfr1ResetObservedAt>0&&
-    cfr1SyncAllReadyAt>cfr1ResetObservedAt&&
-    window.__badocOnholdExportsLoaded===true&&cfr1BatchRows.length>0&&cfr1DashboardRows.length>0;
+  const cfr1SyncAllReadyAt=Number(window.__badocCfr1LastFullSyncReadyAt||0);
+  const cfr1SyncAllReadyGeneration=Number(window.__badocCfr1LastFullSyncResetGeneration??-1);
+  const cfr1FreshFullSyncAfterReset=badocCfr1CanRebuildAfterFullSync({
+    resetGeneration:cfr1CloudResetGeneration,
+    resetObservedAt:cfr1ResetObservedAt,
+    readyAt:cfr1SyncAllReadyAt,
+    readyGeneration:cfr1SyncAllReadyGeneration,
+    dashboardRows:cfr1DashboardRows.length
+  });
   const cfr1AwaitingFreshFullSync=Number(window.__badocCfr1AwaitingFullSyncGeneration??-1)===cfr1CloudResetGeneration&&!cfr1FreshFullSyncAfterReset;
   if(cfr1FreshFullSyncAfterReset)window.__badocCfr1AwaitingFullSyncGeneration=-1;
   // Only a completed full Sync All after the shared reset may discard this
@@ -765,9 +790,7 @@ window.updateOperationProgress=function(){
   const cfr1ResetGeneration=Number(cfr1Ledger._resetGeneration??window.__badocCfr1ResetGeneration??0);
   const cfr1FullSyncRebuildReady=cfr1FreshFullSyncAfterReset&&
     cfr1ResetGeneration>0&&
-    Number(cfr1Ledger._fullSyncRebuildGeneration??-1)!==cfr1ResetGeneration&&
-    window.__badocOnholdExportsLoaded===true&&
-    cfr1BatchRows.length>0&&cfr1DashboardRows.length>0;
+    Number(cfr1Ledger._fullSyncRebuildGeneration??-1)!==cfr1ResetGeneration;
   const cfr1RuleACandidateKeys=new Set(),cfr1RuleBCandidateKeys=new Set();
   const cfr1FrozenBatchBlockedKeys=new Set(),cfr1FullSyncRebuiltKeys=new Set();
   const latestByKey=new Map();
@@ -1073,6 +1096,12 @@ window.updateOperationProgress=function(){
     date:cfr1DateKey,
     ledgerRecords:Object.keys(cfr1Ledger.records||{}).length,
     resetGeneration:cfr1ResetGeneration,
+    resetObservedAt:cfr1ResetObservedAt,
+    fullSyncReadyAt:cfr1SyncAllReadyAt,
+    fullSyncReadyGeneration:cfr1SyncAllReadyGeneration,
+    fullSyncAfterReset:cfr1FreshFullSyncAfterReset,
+    awaitingFullSync:cfr1AwaitingFreshFullSync,
+    onholdExportsLoaded:window.__badocOnholdExportsLoaded===true,
     fullSyncRebuildReady:cfr1FullSyncRebuildReady,
     fullSyncRebuildGeneration:Number(cfr1Ledger._fullSyncRebuildGeneration??0),
     fullSyncRebuiltCount:cfr1FullSyncRebuiltKeys.size,
