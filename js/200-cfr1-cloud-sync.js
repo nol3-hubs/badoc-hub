@@ -136,6 +136,9 @@
       catch(error){console.warn("CFR1 reset-priority lease release deferred:",error);}
     }
   }
+  function isCurrentManilaDayLedger(ledger,today){
+    return !!ledger&&typeof ledger==="object"&&String(ledger.date||"")===String(today||"");
+  }
   async function downloadLedger(){
     // Recover an interrupted reset only after its fenced lease is absent or
     // expired. An active reset owner is never bypassed by this recovery.
@@ -157,6 +160,15 @@
       return null;
     }
     if(state?.ledger&&typeof state.ledger==="object"){
+      const today=String(__badocTime.dayKey()||"");
+      if(!isCurrentManilaDayLedger(state.ledger,today)){
+        // A same-generation snapshot from an earlier Manila date must never
+        // replace today's in-memory CFR1 rebuild. Treat it like no active ledger
+        // and let the current day's successful Sync All rebuild/publish instead.
+        if(generation>0)window.__badocCfr1AwaitingFullSyncGeneration=generation;
+        console.warn("Ignoring stale CFR1 cloud ledger dated",String(state.ledger.date||"(blank)"),"while current Manila date is",today);
+        return null;
+      }
       window.__badocCfr1AwaitingFullSyncGeneration=-1;
       return {...state.ledger,_resetGeneration:generation,_ledgerRevision:Number(state.ledgerRevision||0)};
     }
