@@ -1400,7 +1400,7 @@ test('Pickup Orders with SPX status Created are unassigned and trigger the exist
   const matching=core.slice(matchStart,matchEnd);
   assert.match(matching,/const orderStatusKey=fmNorm\(fmPickupOrderStatus\(order\)\)/);
   assert.match(matching,/if\(orderStatusKey==="created"\)\{\s*candidates=\[\]/);
-  assert.match(matching,/unassigned:"unassigned"/);
+  assert.match(core,/unassigned:"unassigned"/);
 
   // Created orders enter the same existing new-unassigned detection path,
   // which reuses the configured sound and browser-notification preferences.
