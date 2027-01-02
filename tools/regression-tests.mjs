@@ -649,7 +649,7 @@ test('CFR1 Rule B uses original per-row upload provenance after cloud synchroniz
   assert.match(cloud,/_badoc_sourceUploadedAt/);
 });
 
-test('Daily History uses Dashboard Today Volume and Backlogs in the EOD cards and snapshot',()=>{
+test('EOD save uses Dashboard Today Volume and Backlogs in the EOD cards and snapshot',()=>{
   const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
   const popup=readFileSync(resolve(root,'js/600-yesterday-summary.js'),'utf8');
   assert.match(history,/const dashboardTotalVolume=readDashboardCount\("opTodayVolume",0\)/,'Total Volume reads the dashboard Today\'s Volume card');
