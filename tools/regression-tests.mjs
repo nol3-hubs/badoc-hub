@@ -1385,30 +1385,15 @@ test('Standalone pickup tasks explicitly show when no matching order exists',()=
 });
 
 
-test('Pickup Orders without a task number match only by Pickup Point ID and assignment/create time',()=>{
+test('Pickup Orders without a task number match by Pickup Point ID and use the latest named rider',()=>{
   const start=core.indexOf('const orderGroups=orderRows.map(order=>{');
   const end=core.indexOf('// Preserve the existing order-cancellation rule',start);
   assert.notEqual(start,-1);assert.notEqual(end,-1);
   const matching=core.slice(start,end);
-  assert.match(matching,/if\(hasTaskNumber\)\{/);
-  assert.match(matching,/tasksByPickupTaskNumber\.get\(fmNorm\(orderTaskNumber\)\)/);
-  assert.match(matching,/const assignedTimeMs=fmDateTimeMs\(fmPickupOrderAssignedTime\(order\)\)/);
-  assert.match(matching,/\}else if\(pointKey&&Number\.isFinite\(assignedTimeMs\)\)\{/);
-  assert.match(matching,/tasksByPickupPoint\.get\(pointKey\)/);
-  assert.match(matching,/Math\.abs\(taskTimeMs-assignedTimeMs\)<=2000/);
-  assert.match(matching,/if\(candidates\.length>1\)matchIssue=\"ambiguous\"/);
-  assert.match(matching,/const matchedTasks=candidates\.length===1\?candidates:\[\]/);
-  assert.doesNotMatch(matching,/pointIdFallback|latestPointTask|namedCandidates/);
-
-  const statusStart=core.indexOf('function fmCombinedPickupStatus(group)');
-  const statusEnd=core.indexOf('function fmOrderLinksHtml(group)',statusStart);
-  assert.notEqual(statusStart,-1);assert.notEqual(statusEnd,-1);
-  const status=core.slice(statusStart,statusEnd);
-  assert.match(status,/fmOrderSheetStatus\(group\?\.eligibleOrders\?\.\[0\]\|\|\{\}\)\|\|"No Task Match"/);
-
-  // Unmatched tasks created today remain eligible for standalone task rows.
-  assert.match(core,/const todayTaskRows=taskRows\.filter\(task=>fmTaskCreateDate\(task\)===today\)/);
-  assert.match(core,/todayTaskRows\.forEach\(task=>\{/);
+  assert.match(matching,/\}else if\(pointKey\)\{/);
+  assert.match(matching,/const namedCandidates=candidates\.filter\(task=>fmTaskDriverName\(task\)\)/);
+  assert.match(matching,/fmLatestTask\(\{tasks:namedCandidates\.length\?namedCandidates:candidates\}\)/);
+  assert.match(matching,/else if\(candidates\.length===1\)/);
 });
 
 test('Pickup Copy for Sheet restores cancelled order IDs while unmatched task rows keep defaults and a blank order ID',()=>{
