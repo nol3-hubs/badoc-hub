@@ -3233,7 +3233,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const matchedTask=fmLatestTask(group);
       const taskStatus=matchedTask?fmTaskStatusRaw(matchedTask):"";
       if(group.matchIssue==="ambiguous")return "Ambiguous Task Match";
-      return taskStatus?fmTaskStatusLabel(taskStatus):"No Task Match";
+      // Without a unique exact task match, retain the SPX Pickup Order
+      // status instead of inheriting a status from an unrelated task.
+      return taskStatus?fmTaskStatusLabel(taskStatus):fmOrderSheetStatus(group?.eligibleOrders?.[0]||{})||"No Task Match";
     }
     const order=group?.eligibleOrders?.[0]||null;
     const latest=fmLatestTask(group);
@@ -3464,14 +3466,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     const taskRows=Array.isArray(tasksData?.rows)?tasksData.rows.filter(fmIsBadocPickupTask):[];
     const todayTaskRows=taskRows.filter(task=>fmTaskCreateDate(task)===today);
 
-    const tasksByPickupPoint=new Map();
+    // Only index tasks by their unique Pickup Task Number. Pickup Point ID
+    // identifies a seller/service point, not an individual order/task instance.
     const tasksByPickupTaskNumber=new Map();
     taskRows.forEach(task=>{
-      const pointKey=fmNorm(fmPickupPointId(task));
-      if(pointKey){
-        if(!tasksByPickupPoint.has(pointKey))tasksByPickupPoint.set(pointKey,[]);
-        tasksByPickupPoint.get(pointKey).push(task);
-      }
       const taskNumberKey=fmNorm(fmPickupTaskNumber(task));
       if(fmHasPickupTaskNumber(taskNumberKey)){
         if(!tasksByPickupTaskNumber.has(taskNumberKey))tasksByPickupTaskNumber.set(taskNumberKey,[]);
@@ -3483,12 +3481,13 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const pickupPointId=fmPickupPointId(order)||"";
       const pointKey=fmNorm(pickupPointId);
       const orderTaskNumber=fmPickupTaskNumber(order);
+      const hasTaskNumber=fmHasPickupTaskNumber(orderTaskNumber);
       let candidates=[];
       let matchIssue="";
 
-      if(fmHasPickupTaskNumber(orderTaskNumber)){
-        // Primary match: task number. A different pickup point is never
-        // accepted, even when the task number happens to exist elsewhere.
+      if(hasTaskNumber){
+        // Primary and only order/task association: exact task number plus the
+        // same Pickup Point ID. A point ID alone is not unique to an order.
         candidates=(tasksByPickupTaskNumber.get(fmNorm(orderTaskNumber))||[]).filter(task=>{
           const taskPointKey=fmNorm(fmPickupPointId(task));
           return !!pointKey&&!!taskPointKey&&taskPointKey===pointKey;
@@ -3503,25 +3502,12 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
           });
           if(timeMatches.length)candidates=timeMatches;
         }
-      }else if(pointKey){
-        // Fallback: when the order has no usable Pickup Task Number, use the
-        // exact Pickup Point ID. The latest task with a real driver name is
-        // selected below, preserving the previous Pickup matching behavior.
-        candidates=tasksByPickupPoint.get(pointKey)||[];
       }
 
-      // Exact task-number matches must remain unique. For point-ID fallback,
-      // multiple historical tasks are expected; use the latest task that has
-      // a valid driver name instead of rejecting the order as ambiguous.
-      const pointIdFallback=!fmHasPickupTaskNumber(orderTaskNumber);
-      let matchedTasks=[];
-      if(pointIdFallback){
-        const namedCandidates=candidates.filter(task=>fmTaskDriverName(task));
-        const latestPointTask=fmLatestTask({tasks:namedCandidates.length?namedCandidates:candidates});
-        if(latestPointTask)matchedTasks=[latestPointTask];
-      }else if(candidates.length===1){
-        matchedTasks=candidates;
-      }
+      // Do not infer an order's task from Pickup Point ID. Multiple orders and
+      // historical tasks can share a point, so that fallback can assign an
+      // unrelated rider/status (including a false Inbounded state).
+      const matchedTasks=hasTaskNumber&&candidates.length===1?candidates:[];
       const matchedTask=matchedTasks[0]||null;
       const taskDisabled=!!matchedTask&&fmIsDisabledPickupTask(matchedTask);
       return {
