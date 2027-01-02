@@ -1101,6 +1101,37 @@ test('daily reset targets the next Manila day at the 11 PM cutoff',()=>{
   assert.equal(sandbox.resetClearStartOpen('2026-12-07',new Date(2026,11,7,2,0,0)),false);
 });
 
+test('daily Pickup baseline retention keeps the just-closed date and prunes older Orders/Tasks files',()=>{
+  const cloud=readFileSync(resolve(root,'js/520-pickup-cloud-sync.js'),'utf8');
+  const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
+  const helperStart=cloud.indexOf('  function pickupBaselinePathsToDelete(');
+  const helperEnd=cloud.indexOf('  async function pruneCloudBaselines(',helperStart);
+  assert.notEqual(helperStart,-1,'Pickup baseline retention selector exists');
+  assert.notEqual(helperEnd,-1,'Pickup baseline cloud cleanup follows the selector');
+  const sandbox={BASELINE_PREFIX:'current/pickup-baselines'};
+  vm.createContext(sandbox);
+  vm.runInContext(cloud.slice(helperStart,helperEnd),sandbox);
+  const paths=sandbox.pickupBaselinePathsToDelete([
+    {name:'2027-01-01-orders.json'},
+    {name:'2027-01-01-tasks.json'},
+    {name:'2027-01-02-orders.json'},
+    {name:'2027-01-02-tasks.json'},
+    {name:'2027-01-03-orders.json'},
+    {name:'2027-01-01-other.json'},
+    {name:'folder'}
+  ],'2027-01-02');
+  assert.deepEqual(Array.from(paths),[
+    'current/pickup-baselines/2027-01-01-orders.json',
+    'current/pickup-baselines/2027-01-01-tasks.json'
+  ]);
+  assert.match(cloud,/storage\(\)\.list\(BASELINE_PREFIX,\{limit,offset/,'cloud cleanup lists baseline files with pagination');
+  assert.match(cloud,/storage\(\)\.remove\(batch\)/,'old baseline files are deleted from shared cloud');
+  assert.match(reset,/const BASELINE_PRUNE_LOCAL=/,'successful cleanup is remembered per reset day');
+  assert.match(reset,/const retainFromDate=shiftDay\(resetDay,-1\)/,'the operational date is retained for Copy for Sheet');
+  assert.match(reset,/await pruneOldPickupBaselines\(today\)/,'daily reset retries cleanup after the reset is already complete');
+  assert.match(reset,/await pruneOldPickupBaselines\(resetDay\)/,'peer-device reset recovery also runs cleanup');
+});
+
 test('daily reset verifies one paired EOD capture before clearing operational sources',()=>{
   const reset=readFileSync(resolve(root,'js/360-daily-operational-reset.js'),'utf8');
   const pairedSave=reset.indexOf('await window.__badocCaptureDailyEod("pre-reset",operationalDate)');
