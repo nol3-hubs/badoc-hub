@@ -649,6 +649,20 @@ test('CFR1 Rule B uses original per-row upload provenance after cloud synchroniz
   assert.match(cloud,/_badoc_sourceUploadedAt/);
 });
 
+test('Daily History uses Dashboard Today Volume and Backlogs in the EOD cards and snapshot',()=>{
+  const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
+  const popup=readFileSync(resolve(root,'js/600-yesterday-summary.js'),'utf8');
+  assert.match(history,/const dashboardTotalVolume=readDashboardCount\("opTodayVolume",0\)/,'Total Volume reads the dashboard Today\'s Volume card');
+  assert.match(history,/const dashboardBacklogs=readDashboardCount\("opBacklogs",0\)/,'Backlogs reads the dashboard Backlogs card');
+  assert.match(history,/totalVolume:dashboardTotalVolume/,'the Daily History snapshot saves Today\'s Volume');
+  assert.match(history,/backlogs:dashboardBacklogs/,'the Daily History snapshot saves Backlogs');
+  assert.match(history,/card\("Backlogs",m\.backlogs==null\?"—":fmt\(m\.backlogs\)/,'the EOD Data summary includes a Backlogs card');
+  assert.match(history,/\["totalVolume","backlogs","delivered"/,'read-back verification includes Backlogs');
+  assert.match(history,/backlogs:Number\(m\.backlogs\)\|\|0/,'Capture Now preview includes Backlogs');
+  assert.match(history,/\{label:"Backlogs",value:preview\.backlogs\.toLocaleString\(\)\}/,'Capture Now review displays Backlogs');
+  assert.match(popup,/\['Total volume',num\(m\.totalVolume\)\]/,'the Yesterday popup displays the corrected saved Total Volume metric');
+});
+
 test('EOD save: Daily History and CFR summary retry, verify read-back, and share one capture ID',()=>{
   const history=readFileSync(resolve(root,'js/410-cloud-daily-history.js'),'utf8');
   assert.match(history,/async function retryEodWrite/);
