@@ -1130,6 +1130,10 @@ test('daily Pickup baseline retention keeps the just-closed date and prunes olde
   assert.match(reset,/const retainFromDate=shiftDay\(resetDay,-1\)/,'the operational date is retained for Copy for Sheet');
   assert.match(reset,/await pruneOldPickupBaselines\(today\)/,'daily reset retries cleanup after the reset is already complete');
   assert.match(reset,/await pruneOldPickupBaselines\(resetDay\)/,'peer-device reset recovery also runs cleanup');
+  assert.match(reset,/await pruneOldPickupBaselines\(resetDay\);\s*setResetStatus\("done",\{method:"settings-clear-all-data"/,'Settings Clear All Data also runs cleanup after the verified EOD marker');
+  const index=readFileSync(resolve(root,'index.html'),'utf8');
+  assert.match(index,/Historical cloud First Mile baselines keep the just-closed operational date for Copy for Sheet and the next reset date/,'Settings explains the two-date retention window');
+  assert.match(index,/Older Orders\/Tasks baseline files are automatically removed during daily reset/,'Settings explains automatic deletion of older baselines');
 });
 
 test('daily reset verifies one paired EOD capture before clearing operational sources',()=>{
