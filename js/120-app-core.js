@@ -3233,9 +3233,9 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     }
     if(group?.pickupOrderOnly){
       const order=group?.eligibleOrders?.[0]||group?.orders?.[0]||{};
-      // SPX status Created means no pickup task has been assigned. It is an
-      // actionable Unassigned pickup, not a task-derived Inbounded status.
-      if(fmNorm(fmPickupOrderStatus(order))==="created")return "Unassigned";
+      // Preserve the original SPX status in the Status column. The
+      // Assigned Rider column is independently normalized to Unassigned.
+      if(fmNorm(fmPickupOrderStatus(order))==="created")return fmPickupOrderStatus(order)||"Created";
       // The safely matched Pickup Task is the source of the displayed status.
       // Pickup No Order is normalized to OnHold and Disabled to Cancelled.
       const matchedTask=fmLatestTask(group);
