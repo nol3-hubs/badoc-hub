@@ -1767,8 +1767,31 @@ test('CFR1 reset barrier blocks stale source rows until a successful post-reset 
 test('CFR1 full post-reset rebuild is one-time, generation-bound, and requires all Sync All tasks to succeed',()=>{
   const runtime=readFileSync(resolve(root,'js/240-operation-runtime.js'),'utf8');
   const syncAll=readFileSync(resolve(root,'js/480-sync-all.js'),'utf8');
-  assert.match(runtime,/cfr1FreshFullSyncAfterReset=cfr1CloudResetGeneration>0/);
-  assert.match(runtime,/cfr1SyncAllReadyAt>cfr1ResetObservedAt/);
+  const helperStart=runtime.indexOf('function badocCfr1CanRebuildAfterFullSync(');
+  const helperEnd=runtime.indexOf('window.__badocCfr1CanRebuildAfterFullSync=',helperStart);
+  assert.notEqual(helperStart,-1);assert.notEqual(helperEnd,-1);
+  const helperContext={};vm.createContext(helperContext);
+  vm.runInContext(runtime.slice(helperStart,helperEnd)+';globalThis.canRebuild=badocCfr1CanRebuildAfterFullSync;',helperContext);
+  assert.equal(helperContext.canRebuild({resetGeneration:4,resetObservedAt:100,readyAt:200,readyGeneration:4,dashboardRows:1576}),true,
+    'a successful Sync All rebuilds from merged dashboard rows without requiring a local batch or local restore flag');
+  assert.equal(helperContext.canRebuild({resetGeneration:4,resetObservedAt:100,readyAt:200,readyGeneration:3,dashboardRows:1576}),false,
+    'a completion marker from another reset generation cannot rebuild CFR1');
+  assert.equal(helperContext.canRebuild({resetGeneration:4,resetObservedAt:100,readyAt:90,readyGeneration:4,dashboardRows:1576}),false,
+    'a Sync All completed before the reset cannot rebuild CFR1');
+  assert.equal(helperContext.canRebuild({resetGeneration:4,resetObservedAt:100,readyAt:200,readyGeneration:4,dashboardRows:0}),false,
+    'an empty merged dashboard population cannot rebuild CFR1');
+  const townStart=runtime.indexOf('function badocCfr1NormalizeTown(');
+  const townEnd=runtime.indexOf('window.__badocCfr1NormalizeTown=',townStart);
+  const townContext={};vm.createContext(townContext);
+  vm.runInContext(runtime.slice(townStart,townEnd)+';globalThis.normalizeTown=badocCfr1NormalizeTown;',townContext);
+  assert.equal(townContext.normalizeTown('Alay-Nangbabaan (Alay 15-B)'),townContext.normalizeTown('ALAY-NANGBABAAAN (ALAY 15-B)'),
+    'SPX and configured Alay 15-B spellings resolve to the same town');
+  assert.match(runtime,/cfr1SyncAllReadyAt=Number\(window\.__badocCfr1LastFullSyncReadyAt\|\|0\)/);
+  assert.doesNotMatch(runtime,/window\.__badocOnholdExportsLoaded===true&&cfr1BatchRows\.length>0/,
+    'local restore state and an original upload batch are not prerequisites for Rule A recovery');
+  assert.match(syncAll,/window\.__badocCfr1LastFullSyncReadyAt=readyAt/);
+  assert.match(syncAll,/window\.__badocCfr1LastFullSyncResetGeneration=Number\(window\.__badocCfr1ResetGeneration\|\|0\)/);
+  assert.match(runtime,/if\(cfr1FreshFullSyncAfterReset\)window\.__badocCfr1AwaitingFullSyncGeneration=-1/);
   assert.match(runtime,/if\(cfr1FreshFullSyncAfterReset&&Number\(cfr1Ledger\._resetGeneration\?\?0\)!==cfr1CloudResetGeneration\)/);
   assert.match(runtime,/cfr1FullSyncRebuildReady=cfr1FreshFullSyncAfterReset&&/);
   assert.match(runtime,/Number\(cfr1Ledger\._fullSyncRebuildGeneration\?\?-1\)!==cfr1ResetGeneration/);
