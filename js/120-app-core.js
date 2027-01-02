@@ -3062,6 +3062,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
     return key==='canceled'||key==='cancelled'||key==='disabled'||key.startsWith('canceled')||key.startsWith('cancelled');
   }
   function fmAssignedRiderDisplay(group){
+    // An SPX Pickup Order with status Created has not been assigned yet.
+    // Never inherit a rider from an older task at the same Pickup Point ID.
+    const order=group?.eligibleOrders?.[0]||group?.orders?.[0]||null;
+    if(order&&fmNorm(fmPickupOrderStatus(order))==="created")return "Unassigned";
     // Show the rider recorded by SPX even when the task/order was later
     // Disabled/Cancelled. The separate Status column remains authoritative
     // for whether the pickup is active; hiding this name would erase history.
@@ -3228,6 +3232,10 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       return fmTaskStatusLabel(raw)||"Unknown";
     }
     if(group?.pickupOrderOnly){
+      const order=group?.eligibleOrders?.[0]||group?.orders?.[0]||{};
+      // SPX status Created means no pickup task has been assigned. It is an
+      // actionable Unassigned pickup, not a task-derived Inbounded status.
+      if(fmNorm(fmPickupOrderStatus(order))==="created")return "Unassigned";
       // The safely matched Pickup Task is the source of the displayed status.
       // Pickup No Order is normalized to OnHold and Disabled to Cancelled.
       const matchedTask=fmLatestTask(group);
@@ -3485,8 +3493,14 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
       const orderTaskNumber=fmPickupTaskNumber(order);
       let candidates=[];
       let matchIssue="";
+      const orderStatusKey=fmNorm(fmPickupOrderStatus(order));
 
-      if(fmHasPickupTaskNumber(orderTaskNumber)){
+      // A Created order is not assigned. Do not attach a historical task just
+      // because it shares the Pickup Point ID; that can create false Inbounded
+      // statuses and suppress the new-unassigned notification.
+      if(orderStatusKey==="created"){
+        candidates=[];
+      }else if(fmHasPickupTaskNumber(orderTaskNumber)){
         // Primary match: task number. A different pickup point is never
         // accepted, even when the task number happens to exist elsewhere.
         candidates=(tasksByPickupTaskNumber.get(fmNorm(orderTaskNumber))||[]).filter(task=>{
@@ -3699,7 +3713,7 @@ $("riderPerformanceSearch")?.addEventListener("input",renderRiderPerformance);
           const value=c[1](g);
           if(c[0]==="Status"){
             const key=fmNorm(value);
-            const tone=({assigned:"assigned",accepted:"assigned",pickedup:"done",pickupdone:"done",onhold:"onhold",pickupnoorder:"onhold",inbounded:"inbounded",cancelled:"cancelled",canceled:"cancelled",disabled:"cancelled",cancelledafterassigned:"cancelled",cancelledtaskdisabled:"cancelled",ambiguoustaskmatch:"onhold"})[key]||"other";
+            const tone=({assigned:"assigned",accepted:"assigned",unassigned:"unassigned",pickedup:"done",pickupdone:"done",onhold:"onhold",pickupnoorder:"onhold",inbounded:"inbounded",cancelled:"cancelled",canceled:"cancelled",disabled:"cancelled",cancelledafterassigned:"cancelled",cancelledtaskdisabled:"cancelled",ambiguoustaskmatch:"onhold"})[key]||"other";
             const detail=g.matchIssue==="ambiguous"?"More than one task matched this Pickup Point ID and assignment time. No task status or driver was copied.":"";
             return '<td title="'+fmEsc(detail||value)+'"><span class="fm-task-pill fm-task-'+tone+'">'+fmEsc(value)+'</span></td>';
           }
